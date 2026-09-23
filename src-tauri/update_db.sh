@@ -2,7 +2,7 @@
 
 # 1. Entities generieren (wie gehabt)
 sea-orm-cli generate entity \
-    --database-url sqlite://./dev.sqlite \
+    --database-url sqlite://./dev.db \
     --output-dir src/entities \
     --with-serde both \
     --expanded-format \
