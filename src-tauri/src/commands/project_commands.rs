@@ -1,5 +1,5 @@
 use log;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::dtos::project::ProjectDTO;
 use crate::error::MyError;
@@ -18,8 +18,9 @@ pub async fn get_projects(
 pub async fn save_project(
     state: State<'_, DbState>,
     project_data: ProjectDTO,
+    app: AppHandle,
 ) -> Result<ProjectDTO, MyError> {
     log::debug!("prodec_data is: {:?}", &project_data);
     let db = &state.db;
-    project_data.save_project(db).await
+    project_data.save_project(db, &app).await
 }

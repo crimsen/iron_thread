@@ -27,12 +27,17 @@ import GenericInputs from 'src/components/generic/GenericInputs.vue';
 import { emitCancel, emitSave, emptyProject, schema } from 'src/components/projects/models';
 import { ref } from 'vue';
 import { Project } from 'src/types/extendenProject';
+import { toBase64 } from 'src/utils';
 
 const fab = ref({ ...emptyProject });
 
 const showAddProjectDialog = ref<boolean>(false);
 
 const save = async (project: Project, file: File | undefined = undefined) => {
+  if (file) {
+    const fileData = await toBase64(file);
+    project.fileData = fileData;
+  }
   await emitSave(project, file, showAddProjectDialog);
 };
 

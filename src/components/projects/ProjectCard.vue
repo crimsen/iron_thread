@@ -31,28 +31,14 @@
 
 <script setup lang="ts">
 import type { Project } from 'src/types/extendenProject';
-import { computed, onBeforeMount, ref } from 'vue';
-// import { convertFileSrc } from '@tauri-apps/api/core';
-// import { debug } from '@tauri-apps/plugin-log';
+import { computed, ref } from 'vue';
+import { convertFileSrc } from '@tauri-apps/api/core';
 import GenericInputs from '../generic/GenericInputs.vue';
-// TODO: emits must be rewrite
-// import { emitSave, schema, emitCancel, emitDelete } from './models';
 import { schema, emitCancel, emitSave } from './models';
+import { toBase64 } from 'src/utils';
 import { info } from '@tauri-apps/plugin-log';
 
-onBeforeMount(async () => {
-  // await kindOfProjectStore.loadKindOfProjects();
-  // if (props.project.fotoPath) await debug(props.project.fotoPath);
-  // TODO: loading of fabric_x_projects
-  await info(`fabric: ${JSON.stringify(props.project)}`);
-});
-
 const props = defineProps<{ project: Project }>();
-
-// TODO: replace with fabric_x_project
-// const kindOfProject = computed(() => {
-//   return kindOfProjectStore.getKindOfProjectById(props.project.kindOfProjectId || -1);
-// });
 
 const showDialog = ref(false);
 const modifyProject = ref<Project>();
@@ -63,19 +49,17 @@ const openProject = () => {
 };
 
 const image = computed(() => {
-  // TODO: Project has no fotos yet.
-  // if (props.project.fotoPath) {
-  //   const letVal = convertFileSrc(props.project.fotoPath);
-  //   return letVal;
-  // }
+  if (props.project.fotoPath) {
+    return convertFileSrc(props.project.fotoPath);
+  }
   return '/upload_fabric.png';
 });
 
-// TODO: replace with fabric_x_project
-// const kindOfProjectStore = useKindOfProjectStore();
-/* eslint-disable */
-// TODO: does not work yet.
 const save = async (project: Project, file: File | undefined = undefined) => {
+  if (file) {
+    const full_base64 = await toBase64(file);
+    project.fileData = full_base64.split(',')[1] as string;
+  }
   await emitSave(project, file, showDialog);
   await info('click save');
 };
@@ -83,9 +67,7 @@ const cancel = () => {
   emitCancel(modifyProject, showDialog);
 };
 const deleteProject = async (project: Project) => {
-  // await emitDelete(project, showDialog);
   await info('click delete');
 };
-/* eslint-enable */
 </script>
 <style lang="scss" scoped></style>

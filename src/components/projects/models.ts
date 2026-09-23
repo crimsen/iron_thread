@@ -7,7 +7,7 @@ import { useProjectStore } from 'src/stores/projectStore';
 /* eslint-disable */
 
 export const schema: FieldConfigProject[] = [
-  // { key: 'fotoPath', label: 'Foto', type: 'fotoPath' },
+  { key: 'fotoPath', label: 'Foto', type: 'fotoPath' },
   { key: 'name', label: 'Name', type: 'text' },
   { key: 'size', label: 'Size', type: 'number' },
   { key: 'fabrics', label: 'Fabrics', type: 'ModifyFabrics' },
@@ -18,6 +18,8 @@ export const emptyProject: Project = {
   name: '',
   size: null,
   fabrics: [],
+  fotoPath: null,
+  fileData: null,
 };
 
 export const emitCancel = (

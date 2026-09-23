@@ -7,6 +7,6 @@ export type FieldConfigFabric = {
 export type FieldConfigProject = {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'ModifyFabrics';
+  type: 'text' | 'number' | 'fotoPath' | 'ModifyFabrics';
   readonly?: boolean;
 };
