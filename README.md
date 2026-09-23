@@ -31,6 +31,20 @@ Optionally, install the SeaORM CLI to create migration files:
 cargo install sea-orm-cli --version "^1.1.19" --locked
 ```
 
+### Platform-specific prerequisites
+
+**Android**
+
+- [Android Studio](https://developer.android.com/studio) (or the Android SDK command-line tools) with the Android SDK installed
+- Java Development Kit (JDK) 17 or newer – make sure `JAVA_HOME` is set accordingly
+
+**iOS** (macOS only)
+
+- macOS with the latest [Xcode](https://developer.apple.com/xcode/), including the iOS SDK and Command Line Tools
+- [CocoaPods](https://cocoapods.org), e.g. via `sudo gem install cocoapods`
+
+> On the first run, `cargo tauri …` generates the platform projects under `src-tauri/gen/` (`android/` and `apple/`).
+
 ### Start the app in development mode (hot-code reloading, error reporting, etc.)
 
 Run the app on the primary mobile platforms:
