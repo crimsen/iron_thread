@@ -68,7 +68,7 @@ const image = computed(() => {
   //   const letVal = convertFileSrc(props.project.fotoPath);
   //   return letVal;
   // }
-  return '/public/updload_fabric.png';
+  return '/updload_fabric.png';
 });
 
 // TODO: replace with fabric_x_project

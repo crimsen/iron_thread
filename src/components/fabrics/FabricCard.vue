@@ -64,7 +64,7 @@ const image = computed(() => {
     const letVal = convertFileSrc(props.fabric.fotoPath);
     return letVal;
   }
-  return '/public/updload_fabric.png';
+  return '/updload_fabric.png';
 });
 
 const save = async (fabric: Fabric, file: File | undefined = undefined) => {
