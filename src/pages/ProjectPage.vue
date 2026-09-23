@@ -36,7 +36,7 @@ const showAddProjectDialog = ref<boolean>(false);
 const save = async (project: Project, file: File | undefined = undefined) => {
   if (file) {
     const fileData = await toBase64(file);
-    project.fileData = fileData;
+    project.fileData = fileData.split(',')[1] as string;
   }
   await emitSave(project, file, showAddProjectDialog);
 };

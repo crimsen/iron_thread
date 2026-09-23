@@ -26,7 +26,7 @@ const showAddFabricDialog = ref<boolean>(false);
 const save = async (fabric: Fabric, file: File | undefined = undefined) => {
   if (file) {
     const fileData = await toBase64(file);
-    fabric.fileData = fileData;
+    fabric.fileData = fileData.split(',')[1] as string;
   }
   await emitSave(fabric, showAddFabricDialog);
 };
