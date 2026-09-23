@@ -36,7 +36,7 @@ const computedImage = computed(() => {
     ? imageURL.value
     : modelValue.value
       ? convertFileSrc(modelValue.value)
-      : '/updload_fabric.png';
+      : '/upload_fabric.png';
 });
 
 const triggerUpload = () => {
