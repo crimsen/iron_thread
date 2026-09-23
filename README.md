@@ -1,6 +1,16 @@
 # Iron Thread (iron-thread)
 
-An App written in Rust and TypeScript based on Tauri.app and Quasar.dev to manage your fabrics.
+An app written in Rust and TypeScript, built with [Tauri](https://tauri.app) and [Quasar](https://quasar.dev), to manage your fabrics.
+
+The primary target platforms are **Android and iOS** (mobile-first). Desktop builds are possible, but the app is optimized for mobile devices.
+
+## Platforms
+
+| Platform | Status |
+| -------- | ------ |
+| Android  | ✅ Primary target – development and builds via `cargo tauri android …` |
+| iOS      | ✅ Primary target – development and builds via `cargo tauri ios …` (macOS + Xcode required) |
+| Desktop  | Secondary – possible, but not the main focus |
 
 ## Install the dependencies
 
@@ -22,6 +32,8 @@ cargo install sea-orm-cli --version "^1.1.19" --locked
 ```
 
 ### Start the app in development mode (hot-code reloading, error reporting, etc.)
+
+Run the app on the primary mobile platforms:
 
 ```bash
 cargo tauri android dev
@@ -58,6 +70,8 @@ cd src-tauri && cargo fmt
 ```
 
 ### Build the app for production
+
+Create production builds for the primary mobile platforms:
 
 ```bash
 cargo tauri android build
