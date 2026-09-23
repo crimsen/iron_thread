@@ -4,18 +4,18 @@ An App written in Rust and TypeScript based on Tauri.app and Quasar.dev to manag
 
 ## Install the dependencies
 
-| dependencies | version |
-| ------------ | ------- |
-| rustc        | 1.93.1  |
-| node         | 22.15.1 |
-| yarn         | 1.22.19 |
-| cargo        | 1.93.1  |
+| dependencies | version                                   |
+| ------------ | ----------------------------------------- |
+| rustc        | 1.94.1 (minimum: 1.77.2, see Cargo.toml) |
+| cargo        | 1.94.1                                    |
+| node         | 22.15.1                                   |
+| yarn         | 1.22.19                                   |
 
 ```bash
 cargo install tauri-cli --version "^2.1.0" --locked
 ```
 
-Optional you install cli's to create migration files with sea-orm-cli
+Optionally, install the SeaORM CLI to create migration files:
 
 ```bash
 cargo install sea-orm-cli --version "^1.1.19" --locked
@@ -25,7 +25,7 @@ cargo install sea-orm-cli --version "^1.1.19" --locked
 
 ```bash
 cargo tauri android dev
-# or for iOS (but not yet included)
+# and for iOS (requires macOS with Xcode):
 cargo tauri ios dev
 ```
 
@@ -45,18 +45,22 @@ cd src-tauri && cargo check
 
 ### Format the files
 
-To format file in frontend:
+To format files in the frontend (JavaScript, TypeScript, Vue, SCSS, HTML, Markdown, JSON):
 
 ```bash
 yarn format
 ```
 
-To format files backend use rustfmt:
+To format files in the backend use rustfmt:
+
+```bash
+cd src-tauri && cargo fmt
+```
 
 ### Build the app for production
 
 ```bash
 cargo tauri android build
-# or for iOS (but not yet included)
+# and for iOS (requires macOS with Xcode):
 cargo tauri ios build
 ```
