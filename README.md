@@ -12,6 +12,28 @@ The primary target platforms are **Android and iOS** (mobile-first). Desktop bui
 | iOS      | ✅ Primary target – development and builds via `cargo tauri ios …` (macOS + Xcode required) |
 | Desktop  | Secondary – possible, but not the main focus |
 
+## Features
+
+- Manage your fabric collection – name, length, width, price, producer and date of purchase
+- Categorize fabrics with a built-in catalog of fabric kinds (e.g. cotton, linen, denim, silk, …) and add your own categories
+- Attach photos to fabrics, captured directly with the device camera
+- Plan sewing projects and assign fabrics to them, including the fabric length consumed per project
+- Local SQLite database via SeaORM – all data stays on your device and works offline
+- TypeScript types generated automatically from the Rust entities (single source of truth)
+
+## Project structure
+
+```
+iron-thread/
+├── src/                 # Frontend (Vue 3, Quasar, Pinia, TypeScript)
+├── src-tauri/           # Backend (Rust, Tauri 2, SeaORM, SQLite)
+│   ├── src/commands/    #   Tauri commands (get/save/delete …)
+│   ├── src/dtos/        #   Data transfer objects + business logic
+│   ├── src/entities/    #   SeaORM entities (auto-generated)
+│   └── migration/       #   Database migrations
+└── quasar.config.ts     # Quasar/Vite configuration
+```
+
 ## Install the dependencies
 
 | dependencies | version                                   |
@@ -92,3 +114,17 @@ cargo tauri android build
 # and for iOS (requires macOS with Xcode):
 cargo tauri ios build
 ```
+
+## Working with the Android database
+
+While developing on Android, you can copy the SQLite database between a connected device and your machine:
+
+```bash
+# Pull the database from a connected Android device
+./pull_database_from_adb.sh
+
+# Push the local database back to the Android device
+./push_database_to_adb.sh
+```
+
+> Both scripts use `adb` and rely on the app identifier `de.iron_thread.app`.
