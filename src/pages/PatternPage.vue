@@ -37,7 +37,7 @@ import GenericInputs from 'src/components/generic/GenericInputs.vue';
 import { emitCancel, emitSave, emptyPattern, schema } from 'src/components/patterns/models';
 import { ref } from 'vue';
 import type { Pattern } from 'src/types/extendedPattern';
-import { toBase64 } from 'src/utils';
+import { savePdfToDisk } from 'src/utils';
 
 const fab = ref({ ...emptyPattern });
 
@@ -45,14 +45,20 @@ const showAddPatternDialog = ref<boolean>(false);
 
 /**
  * Save a new pattern with optional PDF file upload.
+ *
+ * Uses direct-to-disk file writing to avoid OOM on large PDFs.
+ * See {@link savePdfToDisk} for details.
+ *
  * @param pattern - The new pattern data
  * @param file - Optional File object for PDF upload
  */
 const save = async (pattern: Pattern, file: File | undefined = undefined) => {
   if (file) {
-    const fileData = await toBase64(file);
-    pattern.fileData = fileData.split(',')[1] as string;
+    // Write the file directly to disk — avoids base64 memory overhead
+    pattern.filePath = await savePdfToDisk(file);
   }
+  // fileData is no longer used (replaced by filePath)
+  delete (pattern as Record<string, unknown>).fileData;
   await emitSave(pattern, showAddPatternDialog);
 };
 

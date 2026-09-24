@@ -12,8 +12,12 @@ export type ProjectForPattern = { project_id: number };
 export type Pattern = OP & {
   /** Array of project IDs this pattern is assigned to */
   projects: Array<ProjectForPattern>;
-  /** Base64-encoded PDF data for upload (not persisted) */
-  fileData?: string | null;
+  /**
+   * File path of a newly uploaded PDF (set by `savePdfToDisk` before saving to backend).
+   * This replaces the old `fileData` base64 approach to avoid OOM on large PDFs.
+   * Not persisted on the backend pattern DTO — used transiently during save.
+   */
+  filePath?: string | null;
   /** File paths of uploaded PDFs (loaded from backend) */
   filePaths?: string[] | null;
 };
