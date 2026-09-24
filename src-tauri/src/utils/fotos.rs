@@ -6,7 +6,8 @@
 use std::{fmt::Display, fs, path::PathBuf};
 
 use sea_orm::{
-    ActiveModelBehavior, ActiveModelTrait, ActiveValue::Set, DbConn,
+    ActiveModelBehavior, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbConn,
+    EntityTrait, QueryFilter,
 };
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
@@ -99,4 +100,64 @@ pub async fn create_file_record_from_path(
         file_model.path
     );
     Ok(file_model)
+}
+
+/// Delete all files associated with a pattern from disk (not the DB).
+///
+/// The DB records are cascade-deleted when the pattern is deleted (FK `on_delete`),
+/// but the physical files on disk must be removed manually to avoid orphaned files.
+///
+/// # Arguments
+/// * `pattern_id` - The ID of the pattern whose files should be deleted
+/// * `db` - Database connection
+///
+/// # Returns
+/// Number of files deleted from disk
+pub async fn delete_files_for_pattern(
+    pattern_id: i32,
+    db: &DbConn,
+) -> Result<usize, MyError> {
+    log::debug!(
+        "delete_files_for_pattern: looking up files for pattern {}",
+        pattern_id
+    );
+
+    // Find all file records associated with this pattern
+    let files: Vec<file::Model> = File::find()
+        .filter(file::Column::PatternId.eq(Some(pattern_id)))
+        .all(db)
+        .await?;
+
+    log::debug!(
+        "delete_files_for_pattern: found {} file(s) to delete",
+        files.len()
+    );
+
+    let mut deleted_count = 0usize;
+    for file_record in &files {
+        let path = &file_record.path;
+        match fs::remove_file(path) {
+            Ok(_) => {
+                log::debug!("delete_files_for_pattern: deleted file {}", path);
+                deleted_count += 1;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // File already gone — that's fine
+                log::warn!(
+                    "delete_files_for_pattern: file not found on disk: {}",
+                    path
+                );
+            }
+            Err(e) => {
+                // Log but continue with other files
+                log::error!(
+                    "delete_files_for_pattern: failed to delete {}: {}",
+                    path,
+                    e
+                );
+            }
+        }
+    }
+
+    Ok(deleted_count)
 }

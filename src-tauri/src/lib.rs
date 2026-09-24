@@ -48,6 +48,7 @@ pub fn run() {
             commands::fabric_x_project_commands::get_fabric_x_projects,
             commands::pattern_commands::get_patterns,
             commands::pattern_commands::save_pattern,
+            commands::pattern_commands::delete_pattern,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
