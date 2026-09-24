@@ -97,8 +97,7 @@ impl From<FabricDTO> for ActiveModel {
             producer: Set(value.producer),
             kind_of_fabric_id: Set(value.kind_of_fabric_id),
             date_of_purchase: Set(value.date_of_purchase),
-            file_id: Set(value.file_id),
-        }
+            }
     }
 }
 
@@ -112,7 +111,6 @@ impl From<Model> for FabricDTO {
             producer: value.producer,
             kind_of_fabric_id: value.kind_of_fabric_id,
             date_of_purchase: value.date_of_purchase,
-            file_id: value.file_id,
             ..Default::default()
         }
     }
@@ -185,17 +183,19 @@ impl FabricDTO {
         app: &AppHandle,
     ) -> Result<Self, MyError> {
         let mut active_model: fabric::ActiveModel = self.clone().into();
-        if let Some(file_data) = self.clone().file_data {
-            let file =
-                create_file(FileUseCase::Fabric, &file_data, db, app).await?;
-            active_model.file_id = Set(Some(file.id));
-        }
         let saved_model = if active_model.id == NotSet {
             active_model.insert(db).await?
         } else {
             active_model.update(db).await?
         };
         let final_id = saved_model.id;
+        if let Some(file_data) = self.clone().file_data {
+            let file_model =
+                create_file(FileUseCase::Fabric, &file_data, db, app).await?;
+            let mut file_active: crate::entities::file::ActiveModel = file_model.into();
+            file_active.fabric_id = Set(Some(final_id));
+            file_active.update(db).await?;
+        }
         if self.id >= 0 {
             let current_relations = FabricXProject::find()
                 .filter(fabric_x_project::Column::FabricId.eq(self.id))

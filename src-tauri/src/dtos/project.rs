@@ -2,11 +2,14 @@
 //!
 //! Handles database operations for projects including:
 //! - CRUD operations
-//! - File (photo) management via the unified `file` table
-//! - Fabric assignments via `fabric_x_project` junction
+//! - Multiple photos via the unified `file` table (file.project_id)
+//! - Fabric assignments via `fabric_x_project` junction with length
+//! - Pattern assignments via `pattern_x_project` junction
+//! - Cost calculation per fabric and total
 
-use crate::entities::prelude::{FabricXProject, File, Project};
-use crate::entities::{fabric_x_project, file, project, project::{ActiveModel, Model}};
+use crate::entities::prelude::{FabricXProject, File, PatternXProject, Project};
+use crate::entities::{fabric, fabric_x_project, file, pattern_x_project, project};
+use crate::entities::project::{ActiveModel, Model};
 use itertools::izip;
 use migration::OnConflict;
 use sea_orm::{
@@ -23,6 +26,7 @@ use tauri::AppHandle;
 
 use crate::{error::MyError, utils::fotos::{create_file, FileUseCase}};
 
+/// A fabric linked to a project with optional used length.
 #[serde_as]
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Copy)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +35,21 @@ pub struct FabricsArrayWithLength {
     #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
     #[serde(default)]
     pub length: Option<f32>,
+}
+
+/// Cost breakdown for a single fabric in a project.
+#[serde_as]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FabricCostDTO {
+    pub fabric_id: i32,
+    pub fabric_name: Option<String>,
+    /// Price per unit (e.g., per meter)
+    pub price_per_unit: Option<f32>,
+    /// How much was used (from fabric_x_project)
+    pub length_used: Option<f32>,
+    /// Calculated: price_per_unit * length_used
+    pub cost: Option<f32>,
 }
 
 #[serde_as]
@@ -46,16 +65,23 @@ pub struct ProjectDTO {
     #[serde_as(as = "DefaultOnError")]
     #[serde(default)]
     pub fabrics: Vec<FabricsArrayWithLength>,
-    #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
+    #[sea_orm(skip)]
     #[serde(default)]
-    pub file_id: Option<i32>,
-    #[serde_as(as = "NoneAsEmptyString")]
+    pub patterns: Vec<i32>,
+    /// Multiple photo paths (main is first)
+    #[sea_orm(skip)]
     #[serde(default)]
-    pub foto_path: Option<String>,
+    pub foto_paths: Vec<String>,
     #[sea_orm(skip)]
     #[serde_as(as = "Option<Base64>")]
     #[serde(default)]
     pub file_data: Option<Vec<u8>>,
+    #[sea_orm(skip)]
+    #[serde(default)]
+    pub total_costs: Option<f32>,
+    #[sea_orm(skip)]
+    #[serde(default)]
+    pub fabric_costs: Vec<FabricCostDTO>,
 }
 
 impl From<ProjectDTO> for ActiveModel {
@@ -64,7 +90,6 @@ impl From<ProjectDTO> for ActiveModel {
             id: if value.id < 0 { NotSet } else { Set(value.id) },
             name: Set(value.name),
             size: Set(value.size),
-            file_id: Set(value.file_id),
         }
     }
 }
@@ -75,118 +100,141 @@ impl From<Model> for ProjectDTO {
             id: value.id,
             name: value.name,
             size: value.size,
-            file_id: value.file_id,
             ..Default::default()
         }
     }
 }
 
 impl ProjectDTO {
-    /// Find a project by ID, including its associated file path and fabric assignments.
+    /// Calculate cost for a single fabric based on price and used length.
+    fn calculate_fabric_cost(
+        fabric_model: &fabric::Model,
+        used_length: Option<f32>,
+    ) -> FabricCostDTO {
+        let cost = match (fabric_model.costs, used_length) {
+            (Some(price), Some(len)) => Some(price * len),
+            _ => None,
+        };
+        FabricCostDTO {
+            fabric_id: fabric_model.id,
+            fabric_name: fabric_model.name.clone(),
+            price_per_unit: fabric_model.costs,
+            length_used: used_length,
+            cost,
+        }
+    }
+
+    /// Find a project by ID with photos, fabrics (incl. costs), and patterns.
     pub async fn find_by_id(db: &DbConn, id: i32) -> Result<Self, MyError> {
         let mut project_base = Project::find_by_id(id)
             .into_model::<ProjectDTO>()
             .one(db)
             .await?
             .ok_or_else(|| MyError::Validation("project not found".into()))?;
-        if let Some(file_id) = project_base.file_id {
-            let project_file: Option<file::Model> = File::find()
-                .filter(file::Column::Id.eq(file_id))
-                .one(db)
-                .await?;
-            if let Some(foto) = project_file {
-                project_base.foto_path = Some(foto.path);
-            }
+
+        // Load photos (project_id set in file table)
+        let project_files: Vec<file::Model> = File::find()
+            .filter(file::Column::ProjectId.eq(project_base.id))
+            .all(db)
+            .await?;
+        for f in &project_files {
+            project_base.foto_paths.push(f.path.clone());
         }
-        let relations: Vec<fabric_x_project::Model> = FabricXProject::find()
+
+        // Load fabrics + calculate costs
+        let fxp_relations: Vec<fabric_x_project::Model> = FabricXProject::find()
             .filter(fabric_x_project::Column::ProjectId.eq(project_base.id))
             .all(db)
             .await?;
-        let fabrics: Vec<FabricsArrayWithLength> = relations
-            .into_iter()
-            .map(|rel| FabricsArrayWithLength {
+        let mut total: f32 = 0.0;
+        for rel in &fxp_relations {
+            let fab_opt = crate::entities::prelude::Fabric::find_by_id(rel.fabric_id)
+                .one(db)
+                .await?;
+            project_base.fabrics.push(FabricsArrayWithLength {
                 fabric_id: rel.fabric_id,
                 length: rel.fabric_length,
-            })
+            });
+            if let Some(fab_model) = fab_opt {
+                let cost_dto = Self::calculate_fabric_cost(&fab_model, rel.fabric_length);
+                if let Some(c) = cost_dto.cost {
+                    total += c;
+                }
+                project_base.fabric_costs.push(cost_dto);
+            }
+        }
+        project_base.total_costs = if total > 0.0 { Some(total) } else { None };
+
+        // Load patterns
+        let pxp_relations = PatternXProject::find()
+            .filter(pattern_x_project::Column::ProjectId.eq(project_base.id))
+            .all(db)
+            .await?;
+        project_base.patterns = pxp_relations
+            .into_iter()
+            .map(|r| r.pattern_id)
             .collect();
-        project_base.fabrics = fabrics;
+
         Ok(project_base)
     }
 
-    /// Find all projects with their associated file paths and fabric assignments.
+    /// Find all projects with their photos, fabrics, patterns, and costs.
     pub async fn find_all(db: &DbConn) -> Result<Vec<Self>, MyError> {
         let projects: Vec<Model> = Project::find().all(db).await?;
-        let project_files: Vec<Option<file::Model>> = projects.load_one(File, db).await?;
-        let fabrics_x_projects: Vec<Vec<fabric_x_project::Model>> = projects.load_many(FabricXProject, db).await?;
         let mut result: Vec<Self> = vec![];
-        for (project, file_opt, fxp) in izip!(&projects, &project_files, &fabrics_x_projects) {
-            let mut project_dto = ProjectDTO::from(project.clone());
-            if let Some(file_opt) = file_opt {
-                project_dto.foto_path = Some(file_opt.path.clone());
-            }
-            project_dto.fabrics = fxp
-                .iter()
-                .map(|rel| FabricsArrayWithLength {
-                    fabric_id: rel.fabric_id,
-                    length: rel.fabric_length,
-                })
-                .collect();
-            result.push(project_dto);
+        for project in &projects {
+            result.push(Self::find_by_id(db, project.id).await?);
         }
         Ok(result)
     }
 
-    // TODO: handle multiple fotos:
-    // Need to set main foto and other fotos
+    /// Save a project: insert/update, manage photos, fabrics, and patterns.
     pub async fn save_project(self, db: &DbConn, app: &AppHandle) -> Result<Self, MyError> {
-        let mut active_model: project::ActiveModel = self.clone().into();
-        if let Some(file_data) = self.clone().file_data {
-            let file = create_file(FileUseCase::Project, &file_data, db, app).await?;
-            active_model.file_id = Set(Some(file.id));
-        }
+        let active_model: project::ActiveModel = self.clone().into();
         log::debug!("save project with active_model: {:?}", active_model);
+
         let saved_project = if active_model.id == NotSet {
             active_model.insert(db).await?
         } else {
             active_model.update(db).await?
         };
-        log::debug!("saved_project: {:?}", saved_project);
         let final_id = saved_project.id;
+
+        // Handle photo: save file_data if provided
+        if let Some(file_data) = self.clone().file_data {
+            let file = create_file(FileUseCase::Project, &file_data, db, app).await?;
+            // Link file to project: set project_id on the file record
+            let mut file_active: file::ActiveModel = file.into();
+            file_active.project_id = Set(Some(final_id));
+            file_active.is_main = Set(true);
+            file_active.update(db).await?;
+        }
+
+        // Sync fabrics (fabric_x_project)
         if self.id >= 0 {
             let current_relations = FabricXProject::find()
                 .filter(fabric_x_project::Column::ProjectId.eq(self.id))
                 .all(db)
                 .await?;
-            let to_delete_relations: Vec<i32> = current_relations
+            let to_delete: Vec<i32> = current_relations
                 .iter()
                 .filter_map(|f| {
-                    if !self
-                        .clone()
-                        .fabrics
-                        .into_iter()
-                        .map(|_f| _f.fabric_id)
-                        .collect::<Vec<i32>>()
-                        .contains(&f.fabric_id)
-                    {
+                    if !self.fabrics.iter().any(|nf| nf.fabric_id == f.fabric_id) {
                         Some(f.fabric_id)
                     } else {
                         None
                     }
                 })
                 .collect();
-            if !to_delete_relations.is_empty() {
+            if !to_delete.is_empty() {
                 FabricXProject::delete_many()
                     .filter(fabric_x_project::Column::ProjectId.eq(self.id))
-                    .filter(
-                        fabric_x_project::Column::FabricId
-                            .is_in(to_delete_relations),
-                    )
+                    .filter(fabric_x_project::Column::FabricId.is_in(to_delete))
                     .exec(db)
                     .await?;
             }
         }
-
-        for f in self.fabrics {
+        for f in &self.fabrics {
             let model = fabric_x_project::ActiveModel {
                 fabric_id: Set(f.fabric_id),
                 project_id: Set(final_id),
@@ -204,6 +252,49 @@ impl ProjectDTO {
                 .exec(db)
                 .await?;
         }
+
+        // Sync patterns (pattern_x_project)
+        if self.id >= 0 {
+            let current_patterns = PatternXProject::find()
+                .filter(pattern_x_project::Column::ProjectId.eq(self.id))
+                .all(db)
+                .await?;
+            let to_delete_patterns: Vec<i32> = current_patterns
+                .iter()
+                .filter_map(|p| {
+                    if !self.patterns.contains(&p.pattern_id) {
+                        Some(p.pattern_id)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if !to_delete_patterns.is_empty() {
+                PatternXProject::delete_many()
+                    .filter(pattern_x_project::Column::ProjectId.eq(self.id))
+                    .filter(pattern_x_project::Column::PatternId.is_in(to_delete_patterns))
+                    .exec(db)
+                    .await?;
+            }
+        }
+        for &pattern_id in &self.patterns {
+            let model = pattern_x_project::ActiveModel {
+                pattern_id: Set(pattern_id),
+                project_id: Set(final_id),
+            };
+            PatternXProject::insert(model)
+                .on_conflict(
+                    OnConflict::columns([
+                        pattern_x_project::Column::ProjectId,
+                        pattern_x_project::Column::PatternId,
+                    ])
+                    .do_nothing()
+                    .to_owned(),
+                )
+                .exec(db)
+                .await?;
+        }
+
         ProjectDTO::find_by_id(db, final_id).await
     }
 }

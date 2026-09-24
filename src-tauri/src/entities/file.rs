@@ -1,9 +1,9 @@
 //! SeaORM Entity for the unified `file` table.
 //!
-//! Stores file paths for all entity types:
-//! - Fabric photos (`fabric.file_id` → `file.id`, `pattern_id` = NULL)
-//! - Project photos (`project.file_id` → `file.id`, `pattern_id` = NULL)
-//! - Pattern PDFs (`file.pattern_id` → `pattern.id`)
+//! Stores file paths for all entity types using Single-Table Inheritance:
+//! - `fabric_id` set → Fabric photo
+//! - `project_id` set → Project photo (`is_main = 1` = Hauptfoto)
+//! - `pattern_id` set → Pattern PDF
 
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,9 @@ pub struct Model {
     pub id: i32,
     pub path: String,
     pub pattern_id: Option<i32>,
+    pub fabric_id: Option<i32>,
+    pub project_id: Option<i32>,
+    pub is_main: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -42,6 +45,9 @@ pub enum Column {
     Id,
     Path,
     PatternId,
+    FabricId,
+    ProjectId,
+    IsMain,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -70,6 +76,9 @@ impl ColumnTrait for Column {
             Self::Id => ColumnType::Integer.def(),
             Self::Path => ColumnType::String(StringLen::None).def(),
             Self::PatternId => ColumnType::Integer.def().null(),
+            Self::FabricId => ColumnType::Integer.def().null(),
+            Self::ProjectId => ColumnType::Integer.def().null(),
+            Self::IsMain => ColumnType::Boolean.def(),
         }
     }
 }
@@ -77,8 +86,14 @@ impl ColumnTrait for Column {
 impl RelationTrait for Relation {
     fn def(&self) -> RelationDef {
         match self {
-            Self::Fabric => Entity::has_many(super::fabric::Entity).into(),
-            Self::Project => Entity::has_many(super::project::Entity).into(),
+            Self::Fabric => Entity::belongs_to(super::fabric::Entity)
+                .from(Column::FabricId)
+                .to(super::fabric::Column::Id)
+                .into(),
+            Self::Project => Entity::belongs_to(super::project::Entity)
+                .from(Column::ProjectId)
+                .to(super::project::Column::Id)
+                .into(),
             Self::Pattern => Entity::belongs_to(super::pattern::Entity)
                 .from(Column::PatternId)
                 .to(super::pattern::Column::Id)
@@ -88,21 +103,15 @@ impl RelationTrait for Relation {
 }
 
 impl Related<super::fabric::Entity> for Entity {
-    fn to() -> RelationDef {
-        Relation::Fabric.def()
-    }
+    fn to() -> RelationDef { Relation::Fabric.def() }
 }
 
 impl Related<super::project::Entity> for Entity {
-    fn to() -> RelationDef {
-        Relation::Project.def()
-    }
+    fn to() -> RelationDef { Relation::Project.def() }
 }
 
 impl Related<super::pattern::Entity> for Entity {
-    fn to() -> RelationDef {
-        Relation::Pattern.def()
-    }
+    fn to() -> RelationDef { Relation::Pattern.def() }
 }
 
 impl ActiveModelBehavior for ActiveModel {}
