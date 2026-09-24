@@ -47,9 +47,18 @@ export const savePdfToDisk = async (file: File): Promise<string> => {
   const uuid = crypto.randomUUID();
   const filePath = await join(patternDir, `${uuid}.pdf`);
 
-  // Read the file as raw bytes (ArrayBuffer) and write directly to disk
-  const buffer = await file.arrayBuffer();
-  await writeFile(filePath, new Uint8Array(buffer));
+  // Stream the file directly to disk via Tauri's FS plugin.
+  //
+  // We use `file.stream()` (a ReadableStream) instead of `file.arrayBuffer()` to
+  // avoid loading the entire file into the V8 heap. On Android WebView (which has
+  // a ~512MB heap limit), loading a 78MB PDF via arrayBuffer() pushes the heap
+  // over the limit and causes a V8 OOM crash.
+  //
+  // `writeFile` from @tauri-apps/plugin-fs accepts a ReadableStream and pipes it
+  // to the filesystem in small chunks, keeping memory usage constant regardless
+  // of file size.
+  const readableStream = file.stream();
+  await writeFile(filePath, readableStream);
 
   return filePath;
 };
