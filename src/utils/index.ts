@@ -31,18 +31,21 @@ export const toBase64 = (file: File): Promise<string> =>
  * - New (savePdfToDisk): ~80MB peak (ArrayBuffer + writeFile)
  */
 export const savePdfToDisk = async (file: File): Promise<string> => {
-  const { appDataDir } = await import('@tauri-apps/api/path');
+  const { appDataDir, join } = await import('@tauri-apps/api/path');
   const { mkdir, writeFile } = await import('@tauri-apps/plugin-fs');
 
   const appDataPath = await appDataDir();
-  const patternDir = `${appDataPath}pattern`;
+  const patternDir = await join(appDataPath, 'pattern');
 
   // Ensure the pattern directory exists (recursive = create parents too)
+  // Note: `appDataDir` returns a path WITHOUT trailing slash (e.g. `/data/.../app`),
+  // so we MUST use `join()` to append subdirectories. String concatenation like
+  // `${appDataPath}pattern` would produce `/data/.../apppattern` (missing separator).
   await mkdir(patternDir, { recursive: true });
 
   // Generate a unique filename using Crypto API (available in all modern browsers)
   const uuid = crypto.randomUUID();
-  const filePath = `${patternDir}/${uuid}.pdf`;
+  const filePath = await join(patternDir, `${uuid}.pdf`);
 
   // Read the file as raw bytes (ArrayBuffer) and write directly to disk
   const buffer = await file.arrayBuffer();
