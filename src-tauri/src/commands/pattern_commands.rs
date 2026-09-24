@@ -7,7 +7,10 @@ use tauri::{AppHandle, State};
 
 use crate::dtos::pattern::PatternDTO;
 use crate::error::MyError;
+use crate::utils::fotos::delete_files_for_pattern;
+use crate::entities::prelude::Pattern;
 use crate::DbState;
+use sea_orm::EntityTrait;
 
 /// Retrieve all patterns with their associated files and project assignments.
 #[tauri::command]
@@ -28,4 +31,30 @@ pub async fn save_pattern(
     log::debug!("pattern_data is: {:?}", &pattern_data);
     let db = &state.db;
     pattern_data.save(db, &app).await
+}
+
+/// Delete a pattern and its associated PDF files.
+///
+/// 1. Deletes the physical PDF files from disk
+/// 2. Deletes the pattern (DB cascade handles `file` and `pattern_x_project` records)
+#[tauri::command]
+pub async fn delete_pattern(
+    db_state: State<'_, DbState>,
+    pattern_id: i32,
+) -> Result<i32, String> {
+    let db = &db_state.db;
+
+    // 1. Delete associated files from disk (DB cascade handles the file records)
+    delete_files_for_pattern(pattern_id, db)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // 2. Delete the pattern itself — FK cascade removes file + pattern_x_project records
+    Pattern::delete_by_id(pattern_id)
+        .exec(db)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    log::debug!("delete_pattern: deleted pattern {}", pattern_id);
+    Ok(pattern_id)
 }
