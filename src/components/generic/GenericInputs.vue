@@ -21,6 +21,13 @@
           :label="field.label"
           :type="field.type"
         />
+        <!-- Placeholder for project selection (TODO: implement ProjectSelect component) -->
+        <div v-else-if="field.type == 'ModifyProjects'" class="q-pa-sm text-grey text-center">
+          <q-chip v-if="modelCopy[field.key]?.length > 0" color="primary" text-color="white">
+            {{ modelCopy[field.key].length }} Projekt(e) zugeordnet
+          </q-chip>
+          <div v-else class="text-caption">Keine Projekte zugeordnet</div>
+        </div>
         <q-input
           v-else-if="field.type == 'number'"
           v-model.number="modelCopy[field.key]"
