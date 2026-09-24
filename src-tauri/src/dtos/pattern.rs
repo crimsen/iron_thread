@@ -162,7 +162,7 @@ impl PatternDTO {
             self.file_path.is_some()
         );
 
-        let mut active_model: pattern::ActiveModel = self.clone().into();
+        let active_model: pattern::ActiveModel = self.clone().into();
 
         // 1. Insert or update the pattern itself
         let saved_model = if active_model.id == NotSet {

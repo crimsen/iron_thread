@@ -1,4 +1,4 @@
-use sea_orm::ActiveValue::{NotSet, Set};
+use sea_orm::ActiveValue::Set;
 use serde::{Deserialize, Serialize};
 use serde_with::{serde_as, NoneAsEmptyString, PickFirst};
 

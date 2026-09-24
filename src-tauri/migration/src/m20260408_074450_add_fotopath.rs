@@ -194,6 +194,7 @@ enum Pattern {
     Id,
 }
 
+#[allow(dead_code)]
 #[derive(DeriveIden)]
 enum Project {
     Table,

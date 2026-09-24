@@ -5,7 +5,6 @@
 //! - File (photo) management via the unified `file` table
 //! - Project assignment via `fabric_x_project` junction
 
-use std::{fs, path::Path};
 
 use migration::OnConflict;
 use sea_orm::{
@@ -177,7 +176,7 @@ impl FabricDTO {
         db: &DbConn,
         app: &AppHandle,
     ) -> Result<Self, MyError> {
-        let mut active_model: fabric::ActiveModel = self.clone().into();
+        let active_model: fabric::ActiveModel = self.clone().into();
         let saved_model = if active_model.id == NotSet {
             active_model.insert(db).await?
         } else {

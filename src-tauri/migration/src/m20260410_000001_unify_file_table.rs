@@ -102,9 +102,11 @@ enum FileNew { Table, Id, Path, PatternId, FabricId, ProjectId, IsMain }
 #[derive(DeriveIden)]
 enum FabNew { Table, Id, Name, Length, Width, Costs, Producer, KindOfFabricId, DateOfPurchase }
 
+#[allow(dead_code)]
 #[derive(DeriveIden)]
 enum ProjNew { Table, Id, Name, Size }
 
+#[allow(dead_code)]
 #[derive(DeriveIden)]
 enum ProjOld { Table, Id, Name, Size, FileId }
 

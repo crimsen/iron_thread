@@ -1,13 +1,11 @@
 use crate::dtos::fabric::FabricDTO;
 use crate::error::MyError;
 use crate::DbState;
-use sea_orm::ActiveValue::Set;
 use sea_orm::{
-    ActiveModelTrait, EntityTrait, IntoActiveModel, ModelTrait, TryIntoModel,
+    EntityTrait, ModelTrait,
 };
 use tauri::{AppHandle, State};
 
-use crate::entities::fabric;
 use crate::entities::prelude::Fabric;
 use log;
 

@@ -10,10 +10,9 @@
 use crate::entities::prelude::{FabricXProject, File, PatternXProject, Project};
 use crate::entities::{fabric, fabric_x_project, file, pattern_x_project, project};
 use crate::entities::project::{ActiveModel, Model};
-use itertools::izip;
 use migration::OnConflict;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, LoaderTrait, QueryFilter,
+    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter,
 };
 use sea_orm::{
     ActiveValue::{NotSet, Set},

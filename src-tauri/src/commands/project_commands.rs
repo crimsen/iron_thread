@@ -26,7 +26,7 @@ pub async fn save_project(
 }
 
 use crate::entities::prelude::{File, Project};
-use crate::entities::{file, project};
+use crate::entities::file;
 use sea_orm::{ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
 
 #[tauri::command]

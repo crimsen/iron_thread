@@ -3,7 +3,7 @@
 //! Supports multiple file types (images for fabrics/projects, PDFs for patterns)
 //! stored in the unified `file` table.
 
-use std::{fmt::Display, fs, path::PathBuf};
+use std::{fmt::Display, fs};
 
 use sea_orm::{
     ActiveModelBehavior, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbConn,
@@ -19,6 +19,7 @@ use crate::{
 
 /// Identifies what entity type a file belongs to.
 /// Determines the subdirectory where the file is stored.
+#[allow(dead_code)]
 pub enum FileUseCase {
     /// Photo for a fabric
     Fabric,
@@ -56,7 +57,7 @@ pub async fn create_file(
 ) -> Result<file::Model, MyError> {
     let app_dir = app_handle.path().app_data_dir()?;
     let _path = app_dir.join(_type.to_string());
-    fs::create_dir_all(&_path);
+    let _ = fs::create_dir_all(&_path);
     let extension = match _type {
         FileUseCase::Pattern => "pdf",
         _ => "png",
