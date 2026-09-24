@@ -12,14 +12,21 @@
 // to match your app's branding.
 // Tip: Use the "Theme Builder" on Quasar's documentation website.
 
-$primary: #1976d2;
-$secondary: #26a69a;
-$accent: #9c27b0;
+// ============================================================
+// Iron Thread – Quasar SCSS Variables (Glass/Glossy Theme)
+// ============================================================
+// A harmonised colour palette that pairs well with the frosted
+// glass aesthetic.  All values are intentionally slightly muted
+// so they don't overpower the translucent layers.
 
-$dark: #1d1d1d;
-$dark-page: #121212;
+$primary:   #3b82f6; // softer blue – matches the glass glow
+$secondary: #14b8a6; // teal – friendly accent for chips / tags
+$accent:    #8b5cf6; // violet – used for photo badges etc.
 
-$positive: #21ba45;
-$negative: #c10015;
-$info: #31ccec;
-$warning: #f2c037;
+$dark:      #1a1a2e;
+$dark-page: #0f0f1a;
+
+$positive: #22c55e;
+$negative: #ef4444;
+$info:     #06b6d4;
+$warning:  #f59e0b;

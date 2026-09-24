@@ -70,7 +70,7 @@
         @click="emits('cancel')"
       />
       <q-btn
-        class="glass-btn glass-bg-pirmary glass-text border-radius-all"
+        class="glass-btn glass-bg-primary glass-text border-radius-all"
         label="Save"
         @click="saveModelValue"
       ></q-btn>

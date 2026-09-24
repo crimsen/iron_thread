@@ -22,7 +22,7 @@ for adding new patterns via a dialog.
     <!-- Floating action button -->
     <q-page-sticky position="bottom-right" :offset="[18, 18]">
       <q-btn
-        class="glass-btn glass-bg-primary glass-text"
+        class="glass-btn fab-glass glass-text"
         fab
         icon="add"
         @click="showAddPatternDialog = !showAddPatternDialog"

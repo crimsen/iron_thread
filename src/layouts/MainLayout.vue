@@ -6,17 +6,26 @@
       </q-toolbar>
     </q-header>
 
-    <q-drawer class="glass-drawer" v-model="leftDrawerOpen">
+    <q-drawer class="glass-drawer" v-model="leftDrawerOpen" :width="200">
       <q-list>
-        <q-item-label header>Navagation </q-item-label>
-        <q-item clickable v-ripple :to="{ name: 'fabrics' }">
+        <q-item-label header class="text-weight-bold text-uppercase text-grey-8 q-mt-md">Navigation</q-item-label>
+        <q-item clickable v-ripple :to="{ name: 'fabrics' }" exact>
+          <q-item-section avatar>
+            <q-icon name="inventory_2" />
+          </q-item-section>
           <q-item-section>Fabrics</q-item-section>
         </q-item>
-        <q-item clickable v-ripple :to="{ name: 'patterns' }">
+        <q-item clickable v-ripple :to="{ name: 'patterns' }" exact>
+          <q-item-section avatar>
+            <q-icon name="content_paste" />
+          </q-item-section>
           <q-item-section>Patterns</q-item-section>
         </q-item>
-        <q-item clickable v-ripple :to="{ name: 'projects' }">
-          <q-item-section>Projects </q-item-section>
+        <q-item clickable v-ripple :to="{ name: 'projects' }" exact>
+          <q-item-section avatar>
+            <q-icon name="folder" />
+          </q-item-section>
+          <q-item-section>Projects</q-item-section>
         </q-item>
       </q-list>
     </q-drawer>

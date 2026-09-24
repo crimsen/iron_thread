@@ -5,7 +5,7 @@
       <GenericInputs v-model="fab" :schema="schema" @save="save" @cancel="cancel" title="New Fabric" />
     </q-dialog>
     <q-page-sticky position="bottom-right" :offset="[18, 18]">
-      <q-btn class="glass-btn glass-bg-primary glass-text" fab icon="add"
+      <q-btn class="glass-btn fab-glass glass-text" fab icon="add"
         @click="showAddFabricDialog = !showAddFabricDialog" />
     </q-page-sticky>
   </q-page>

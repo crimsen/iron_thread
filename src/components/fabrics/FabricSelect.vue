@@ -18,7 +18,7 @@
         <q-card-section>
           <generic-photo :model-value="scope.opt.fotoPath" readonly thumpnail> </generic-photo>
           <q-btn
-            class="class-btn glass-bg-negative absolute-top-right q-ma-sm"
+            class="glass-btn glass-bg-negative absolute-top-right q-ma-sm"
             icon="delete"
             round
             size="sm"
