@@ -15,10 +15,12 @@
     "core:image:allow-from-bytes",
     "fs:allow-appdata-read",
     "fs:allow-appdata-write",
+    "fs:allow-mkdir",
     "fs:allow-read-file",
     "fs:allow-write-file",
     "fs:allow-appdata-read-recursive",
     "fs:allow-appdata-write-recursive",
+    "fs:allow-appdata-mkdir",
     {
       "identifier": "fs:scope",
       "allow": [
