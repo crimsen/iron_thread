@@ -144,20 +144,16 @@ impl FabricDTO {
     /// Find all fabrics with their associated file paths and project assignments.
     pub async fn find_all(db: &DbConn) -> Result<Vec<Self>, MyError> {
         let fabrics: Vec<Model> = Fabric::find().all(db).await?;
-        let fabric_files: Vec<Option<file::Model>> =
-            fabrics.load_one(File, db).await?;
+        let fabric_files: Vec<Vec<file::Model>> =
+            fabrics.load_many(File, db).await?;
         let fabric_x_projects: Vec<Vec<fabric_x_project::Model>> =
             fabrics.load_many(FabricXProject, db).await?;
         let mut result: Vec<Self> = vec![];
-        for (fabric, file, _fabric_x_project) in
+        for (fabric, files, _fabric_x_project) in
             izip!(&fabrics, &fabric_files, &fabric_x_projects)
         {
             let mut fabric: FabricDTO = FabricDTO::from(fabric.clone());
-            fabric.foto_path = if let Some(file) = file.clone() {
-                Some(file.path)
-            } else {
-                None
-            };
+            fabric.foto_path = files.first().map(|f| f.path.clone());
             fabric.projects = _fabric_x_project
                 .iter()
                 .map(|project| ProjectArrayWithLength {
