@@ -5,15 +5,12 @@
 //! - PDF file management via the unified `file` table
 //! - Project assignments via `pattern_x_project` junction
 
-use std::fs;
-
 use migration::OnConflict;
-use itertools::izip;
 use sea_orm::{
     ActiveValue::{NotSet, Set},
     DbConn, EntityTrait, FromQueryResult, LoaderTrait, QueryFilter,
 };
-use sea_orm::{ActiveModelTrait, ColumnTrait, ModelTrait};
+use sea_orm::{ActiveModelTrait, ColumnTrait, IntoActiveModel};
 use serde::{Deserialize, Serialize};
 use serde_with::base64::Base64;
 use serde_with::{serde_as, DefaultOnError, NoneAsEmptyString, PickFirst};
@@ -21,7 +18,7 @@ use tauri::AppHandle;
 
 use crate::entities::{
     file, pattern, pattern_x_project,
-    prelude::{File, Pattern, PatternXProject, Project},
+    prelude::{File, Pattern, PatternXProject},
 };
 use crate::{
     entities::pattern::{ActiveModel, Model},
@@ -90,6 +87,7 @@ impl From<Model> for PatternDTO {
 impl PatternDTO {
     /// Find a pattern by ID, including its file paths and project assignments.
     pub async fn find_by_id(db: &DbConn, id: i32) -> Result<Self, MyError> {
+        log::debug!("PatternDTO::find_by_id: looking up pattern {}", id);
         let mut pattern_base = Pattern::find_by_id(id)
             .into_model::<PatternDTO>()
             .one(db)
@@ -102,6 +100,11 @@ impl PatternDTO {
             .all(db)
             .await?;
         pattern_base.file_paths = files.into_iter().map(|f| f.path).collect();
+        log::debug!(
+            "PatternDTO::find_by_id: found {} file(s) for pattern {}",
+            pattern_base.file_paths.len(),
+            id
+        );
 
         // Load associated projects
         let relations: Vec<pattern_x_project::Model> = PatternXProject::find()
@@ -119,7 +122,9 @@ impl PatternDTO {
 
     /// Find all patterns with their file paths and project assignments.
     pub async fn find_all(db: &DbConn) -> Result<Vec<Self>, MyError> {
+        log::debug!("PatternDTO::find_all");
         let patterns: Vec<Model> = Pattern::find().all(db).await?;
+        log::debug!("PatternDTO::find_all: found {} patterns", patterns.len());
         let pattern_files: Vec<Vec<file::Model>> =
             patterns.load_many(File, db).await?;
         let pattern_projects: Vec<Vec<pattern_x_project::Model>> =
@@ -148,34 +153,51 @@ impl PatternDTO {
         db: &DbConn,
         app: &AppHandle,
     ) -> Result<Self, MyError> {
+        log::debug!(
+            "PatternDTO::save: saving pattern id={}, name={:?}, has_file_data={}",
+            self.id,
+            self.name,
+            self.file_data.is_some()
+        );
+
         let mut active_model: pattern::ActiveModel = self.clone().into();
-        
-        // Handle PDF file upload
-        if let Some(file_data) = self.clone().file_data {
-            let file_model =
-                create_file(FileUseCase::Pattern, &file_data, db, app).await?;
-            // Set pattern_id after insert to associate with pattern
-            let mut file_active: file::ActiveModel = file_model.into();
-            // Store the file - we'll link it to the pattern after we have the pattern ID
-        }
-        
+
+        // 1. Insert or update the pattern itself
         let saved_model = if active_model.id == NotSet {
+            log::debug!("PatternDTO::save: inserting new pattern");
             active_model.insert(db).await?
         } else {
+            log::debug!("PatternDTO::save: updating pattern id={:?}", active_model.id);
             active_model.update(db).await?
         };
         let final_id = saved_model.id;
+        log::debug!("PatternDTO::save: pattern saved with id={}", final_id);
 
-        // Handle PDF file - now we know the pattern ID
-        if let Some(file_data) = self.clone().file_data {
+        // 2. Handle PDF file upload – create file record, then link to pattern
+        if let Some(ref file_data) = self.file_data {
+            log::debug!(
+                "PatternDTO::save: creating PDF file ({} bytes)",
+                file_data.len()
+            );
             let file_model =
-                create_file(FileUseCase::Pattern, &file_data, db, app).await?;
-            let mut file_active: file::ActiveModel = file_model.into();
+                create_file(FileUseCase::Pattern, file_data, db, app).await?;
+            log::debug!(
+                "PatternDTO::save: file created with id={}, path={:?}",
+                file_model.id,
+                file_model.path
+            );
+
+            // Link the file to the pattern via pattern_id
+            let mut file_active = file_model.into_active_model();
             file_active.pattern_id = Set(Some(final_id));
             file_active.update(db).await?;
+            log::debug!(
+                "PatternDTO::save: file linked to pattern {}",
+                final_id
+            );
         }
 
-        // Sync project assignments if updating existing pattern
+        // 3. Sync project assignments if updating existing pattern
         if self.id >= 0 {
             let current_relations = PatternXProject::find()
                 .filter(pattern_x_project::Column::PatternId.eq(self.id))
@@ -197,6 +219,10 @@ impl PatternDTO {
                 })
                 .collect();
             if !to_delete_relations.is_empty() {
+                log::debug!(
+                    "PatternDTO::save: removing {} stale project assignments",
+                    to_delete_relations.len()
+                );
                 PatternXProject::delete_many()
                     .filter(pattern_x_project::Column::PatternId.eq(self.id))
                     .filter(
@@ -208,8 +234,13 @@ impl PatternDTO {
             }
         }
 
-        // Insert/update project assignments
-        for p in self.projects {
+        // 4. Insert/update project assignments
+        for p in &self.projects {
+            log::debug!(
+                "PatternDTO::save: assigning pattern {} to project {}",
+                final_id,
+                p.project_id
+            );
             let model = pattern_x_project::ActiveModel {
                 pattern_id: Set(final_id),
                 project_id: Set(p.project_id),
@@ -227,6 +258,68 @@ impl PatternDTO {
                 .await?;
         }
 
+        log::debug!("PatternDTO::save: reloading saved pattern {}", final_id);
         PatternDTO::find_by_id(db, final_id).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_pattern_dto_roundtrip() {
+        // Verify that serialization/deserialization works correctly
+        let dto = PatternDTO {
+            id: 1,
+            name: Some(String::from("Test Pattern")),
+            designer: Some(String::from("Test Designer")),
+            price: Some(12.50),
+            projects: vec![ProjectForPattern { project_id: 1 }],
+            file_paths: vec![String::from("/path/to/test.pdf")],
+            file_data: None,
+        };
+
+        // Serialize to JSON
+        let json = serde_json::to_string(&dto).expect("serialize");
+        assert!(json.contains("\"name\":\"Test Pattern\""));
+        assert!(json.contains("\"price\":12.5"));
+        assert!(json.contains("\"projectId\":1"));
+
+        // Deserialize back
+        let deserialized: PatternDTO =
+            serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(deserialized.id, dto.id);
+        assert_eq!(deserialized.name, dto.name);
+        assert_eq!(deserialized.designer, dto.designer);
+        assert_eq!(deserialized.price, dto.price);
+        assert_eq!(deserialized.projects.len(), 1);
+        assert_eq!(deserialized.file_paths.len(), 1);
+    }
+
+    #[test]
+    fn test_pattern_dto_empty_fields() {
+        // Verify that optional fields can be null/missing
+        let dto = PatternDTO {
+            id: -1,
+            name: None,
+            designer: None,
+            price: None,
+            projects: vec![],
+            file_paths: vec![],
+            file_data: None,
+        };
+
+        let json = serde_json::to_string(&dto).expect("serialize");
+        // name is serialized as empty string due to NoneAsEmptyString
+        // price should be serialized as null since it uses PickFirst with NoneAsEmptyString fallback
+        assert!(json.contains("\"name\":\"\""));
+        assert!(json.contains("\"price\":null"));
+
+        let deserialized: PatternDTO =
+            serde_json::from_str(&json).expect("deserialize");
+        assert!(deserialized.name.is_none());
+        assert!(deserialized.price.is_none());
+        assert!(deserialized.projects.is_empty());
     }
 }
