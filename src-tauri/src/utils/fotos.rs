@@ -67,3 +67,36 @@ pub async fn create_file(
     let file_model = file_active_model.insert(db).await?;
     Ok(file_model)
 }
+
+/// Creates a `file` table record from an **already saved** file path.
+///
+/// This is the counterpart to `create_file` for the frontend-direct-write flow:
+/// instead of receiving raw bytes and writing them, the frontend saves the PDF
+/// directly via `@tauri-apps/plugin-fs`, and we only need to register the path
+/// in the database. This avoids the memory overhead of base64→IPC→decode→write
+/// for large PDFs (>20MB).
+///
+/// # Arguments
+/// * `file_path` - The absolute path of the already-written file on disk
+/// * `db` - Database connection
+///
+/// # Returns
+/// The created `file::Model`
+pub async fn create_file_record_from_path(
+    file_path: &str,
+    db: &DbConn,
+) -> Result<file::Model, MyError> {
+    log::debug!(
+        "create_file_record_from_path: creating DB record for {}",
+        file_path
+    );
+    let mut file_active_model = file::ActiveModel::new();
+    file_active_model.path = Set(file_path.to_owned());
+    let file_model = file_active_model.insert(db).await?;
+    log::debug!(
+        "create_file_record_from_path: created file id={}, path={}",
+        file_model.id,
+        file_model.path
+    );
+    Ok(file_model)
+}

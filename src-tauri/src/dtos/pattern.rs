@@ -12,7 +12,6 @@ use sea_orm::{
 };
 use sea_orm::{ActiveModelTrait, ColumnTrait, IntoActiveModel};
 use serde::{Deserialize, Serialize};
-use serde_with::base64::Base64;
 use serde_with::{serde_as, DefaultOnError, NoneAsEmptyString, PickFirst};
 use tauri::AppHandle;
 
@@ -23,7 +22,7 @@ use crate::entities::{
 use crate::{
     entities::pattern::{ActiveModel, Model},
     error::MyError,
-    utils::fotos::{create_file, FileUseCase},
+    utils::fotos::create_file_record_from_path,
 };
 
 /// A reference to a project assigned to a pattern.
@@ -56,9 +55,8 @@ pub struct PatternDTO {
     #[serde(default)]
     pub file_paths: Vec<String>,
     #[sea_orm(skip)]
-    #[serde_as(as = "Option<Base64>")]
     #[serde(default)]
-    pub file_data: Option<Vec<u8>>,
+    pub file_path: Option<String>,
 }
 
 impl From<PatternDTO> for ActiveModel {
@@ -147,17 +145,21 @@ impl PatternDTO {
         Ok(result)
     }
 
-    /// Save a pattern, handling PDF upload and project assignments.
+    /// Save a pattern, handling PDF file linking and project assignments.
+    ///
+    /// The `app` parameter is retained for Tauri command compatibility but is no
+    /// longer used for file I/O — files are pre-written by the frontend via
+    /// `@tauri-apps/plugin-fs` to avoid OOM on large PDFs.
     pub async fn save(
         self,
         db: &DbConn,
-        app: &AppHandle,
+        _app: &AppHandle,
     ) -> Result<Self, MyError> {
         log::debug!(
-            "PatternDTO::save: saving pattern id={}, name={:?}, has_file_data={}",
+            "PatternDTO::save: saving pattern id={}, name={:?}, has_file_path={}",
             self.id,
             self.name,
-            self.file_data.is_some()
+            self.file_path.is_some()
         );
 
         let mut active_model: pattern::ActiveModel = self.clone().into();
@@ -173,14 +175,16 @@ impl PatternDTO {
         let final_id = saved_model.id;
         log::debug!("PatternDTO::save: pattern saved with id={}", final_id);
 
-        // 2. Handle PDF file upload – create file record, then link to pattern
-        if let Some(ref file_data) = self.file_data {
+        // 2. Handle PDF file – link an already-saved file to this pattern.
+        //    The file was written directly by the frontend (via @tauri-apps/plugin-fs)
+        //    to avoid OOM crashes on large PDFs. We only create the DB record here.
+        if let Some(ref file_path) = self.file_path {
             log::debug!(
-                "PatternDTO::save: creating PDF file ({} bytes)",
-                file_data.len()
+                "PatternDTO::save: creating file record for path={}",
+                file_path
             );
             let file_model =
-                create_file(FileUseCase::Pattern, file_data, db, app).await?;
+                create_file_record_from_path(file_path, db).await?;
             log::debug!(
                 "PatternDTO::save: file created with id={}, path={:?}",
                 file_model.id,
@@ -277,7 +281,7 @@ mod tests {
             price: Some(12.50),
             projects: vec![ProjectForPattern { project_id: 1 }],
             file_paths: vec![String::from("/path/to/test.pdf")],
-            file_data: None,
+            file_path: None,
         };
 
         // Serialize to JSON
@@ -307,7 +311,7 @@ mod tests {
             price: None,
             projects: vec![],
             file_paths: vec![],
-            file_data: None,
+            file_path: None,
         };
 
         let json = serde_json::to_string(&dto).expect("serialize");
