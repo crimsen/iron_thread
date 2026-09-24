@@ -1,47 +1,84 @@
+// Pattern Pinia store - manages pattern state and CRUD operations.
+
 import { acceptHMRUpdate, defineStore } from 'pinia';
-import { fabricApi } from 'src/api/fabric';
-import type { Fabric } from 'src/types/extendedFabric';
+import { patternApi } from 'src/api/pattern';
+import type { Pattern } from 'src/types/extendedPattern';
 import { debug, error } from '@tauri-apps/plugin-log';
 
-export const useFabricStore = defineStore('fabricStore', {
+export const usePatternStore = defineStore('patternStore', {
   state: () => ({
-    fabrics: [] as Fabric[],
+    /** Array of all patterns loaded from the backend */
+    patterns: [] as Pattern[],
+    /** Whether a data-loading operation is in progress */
     isLoading: false,
+    /** Error message from the last failed operation, or null */
     hasError: null as string | null,
   }),
-  // getters: {},
   actions: {
-    async loadFabrics() {
+    /**
+     * Load all patterns from the backend.
+     * Updates the `patterns` array and handles loading/error states.
+     */
+    async loadPatterns() {
       this.isLoading = true;
-      await debug('loading Fabrics');
+      await debug('loading Patterns');
       try {
-        await debug('waiting for Fabrics');
-        this.fabrics = await fabricApi.getAll();
+        await debug('waiting for Patterns');
+        this.patterns = await patternApi.getAll();
       } catch (err) {
         this.hasError = err as string;
         await error(this.hasError);
       } finally {
-        await debug('finish loading Fabrics');
+        await debug('finish loading Patterns');
         this.isLoading = false;
       }
     },
-    async saveFabric(fabric: Fabric) {
+
+    /**
+     * Save (create or update) a pattern.
+     * Adds the saved pattern to the store or updates it in-place.
+     * @param pattern - The pattern data to save
+     */
+    async savePattern(pattern: Pattern) {
       this.isLoading = true;
-      await debug(`save Fabric ${JSON.stringify(fabric)}`);
+      await debug(`save Pattern ${JSON.stringify(pattern)}`);
       try {
-        await debug('wait to save Fabric');
-        this.fabrics.push(await fabricApi.save(fabric));
+        await debug('wait to save Pattern');
+        const newPattern = await patternApi.save(pattern);
+        const idx = this.patterns.findIndex((p) => p.id === newPattern.id);
+        if (idx < 0) {
+          this.patterns.push(newPattern);
+        } else {
+          this.patterns[idx] = { ...newPattern };
+        }
       } catch (err) {
         this.hasError = err as string;
         await error(this.hasError);
       } finally {
-        await debug('finish save Fabric');
+        await debug('finish save Pattern');
         this.isLoading = false;
+      }
+    },
+
+    /**
+     * Delete a pattern by its ID and remove it from the store.
+     * @param pattern - The pattern to delete
+     */
+    async deletePattern(pattern: Pattern) {
+      try {
+        const retVal = await patternApi.deletePattern(pattern);
+        await debug(`delete ${JSON.stringify(retVal)}`);
+        const idx = this.patterns.findIndex((p) => p.id === retVal);
+        if (idx >= 0) {
+          this.patterns.splice(idx, 1);
+        }
+      } catch (e) {
+        await error(`error: ${JSON.stringify(e)}`);
       }
     },
   },
 });
 
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useFabricStore, import.meta.hot));
+  import.meta.hot.accept(acceptHMRUpdate(usePatternStore, import.meta.hot));
 }

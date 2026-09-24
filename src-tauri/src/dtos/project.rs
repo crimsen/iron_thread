@@ -1,5 +1,12 @@
-use crate::entities::prelude::{FabricXProject, FotoPath, Project};
-use crate::entities::{fabric_x_project, foto_path, project, project::{ActiveModel, Model}};
+//! Data Transfer Object for Project entities.
+//!
+//! Handles database operations for projects including:
+//! - CRUD operations
+//! - File (photo) management via the unified `file` table
+//! - Fabric assignments via `fabric_x_project` junction
+
+use crate::entities::prelude::{FabricXProject, File, Project};
+use crate::entities::{fabric_x_project, file, project, project::{ActiveModel, Model}};
 use itertools::izip;
 use migration::OnConflict;
 use sea_orm::{
@@ -14,7 +21,7 @@ use serde_with::base64::Base64;
 use serde_with::{serde_as, DefaultOnError, NoneAsEmptyString, PickFirst};
 use tauri::AppHandle;
 
-use crate::{error::MyError, utils::fotos::{create_file, FotoType}};
+use crate::{error::MyError, utils::fotos::{create_file, FileUseCase}};
 
 #[serde_as]
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Copy)]
@@ -41,7 +48,7 @@ pub struct ProjectDTO {
     pub fabrics: Vec<FabricsArrayWithLength>,
     #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
     #[serde(default)]
-    pub foto_path_id: Option<i32>,
+    pub file_id: Option<i32>,
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     pub foto_path: Option<String>,
@@ -57,7 +64,7 @@ impl From<ProjectDTO> for ActiveModel {
             id: if value.id < 0 { NotSet } else { Set(value.id) },
             name: Set(value.name),
             size: Set(value.size),
-            foto_path_id: Set(value.foto_path_id),
+            file_id: Set(value.file_id),
         }
     }
 }
@@ -68,25 +75,26 @@ impl From<Model> for ProjectDTO {
             id: value.id,
             name: value.name,
             size: value.size,
-            foto_path_id: value.foto_path_id,
+            file_id: value.file_id,
             ..Default::default()
         }
     }
 }
 
 impl ProjectDTO {
+    /// Find a project by ID, including its associated file path and fabric assignments.
     pub async fn find_by_id(db: &DbConn, id: i32) -> Result<Self, MyError> {
         let mut project_base = Project::find_by_id(id)
             .into_model::<ProjectDTO>()
             .one(db)
             .await?
             .ok_or_else(|| MyError::Validation("project not found".into()))?;
-        if let Some(foto_path_id) = project_base.foto_path_id {
-            let project_foto: Option<foto_path::Model> = FotoPath::find()
-                .filter(foto_path::Column::Id.eq(foto_path_id))
+        if let Some(file_id) = project_base.file_id {
+            let project_file: Option<file::Model> = File::find()
+                .filter(file::Column::Id.eq(file_id))
                 .one(db)
                 .await?;
-            if let Some(foto) = project_foto {
+            if let Some(foto) = project_file {
                 project_base.foto_path = Some(foto.path);
             }
         }
@@ -105,15 +113,16 @@ impl ProjectDTO {
         Ok(project_base)
     }
 
+    /// Find all projects with their associated file paths and fabric assignments.
     pub async fn find_all(db: &DbConn) -> Result<Vec<Self>, MyError> {
         let projects: Vec<Model> = Project::find().all(db).await?;
-        let project_fotos: Vec<Option<foto_path::Model>> = projects.load_one(FotoPath, db).await?;
+        let project_files: Vec<Option<file::Model>> = projects.load_one(File, db).await?;
         let fabrics_x_projects: Vec<Vec<fabric_x_project::Model>> = projects.load_many(FabricXProject, db).await?;
         let mut result: Vec<Self> = vec![];
-        for (project, foto, fxp) in izip!(&projects, &project_fotos, &fabrics_x_projects) {
+        for (project, file_opt, fxp) in izip!(&projects, &project_files, &fabrics_x_projects) {
             let mut project_dto = ProjectDTO::from(project.clone());
-            if let Some(foto) = foto {
-                project_dto.foto_path = Some(foto.path.clone());
+            if let Some(file_opt) = file_opt {
+                project_dto.foto_path = Some(file_opt.path.clone());
             }
             project_dto.fabrics = fxp
                 .iter()
@@ -132,8 +141,8 @@ impl ProjectDTO {
     pub async fn save_project(self, db: &DbConn, app: &AppHandle) -> Result<Self, MyError> {
         let mut active_model: project::ActiveModel = self.clone().into();
         if let Some(file_data) = self.clone().file_data {
-            let foto = create_file(FotoType::Project, &file_data, db, app).await?;
-            active_model.foto_path_id = Set(Some(foto.id));
+            let file = create_file(FileUseCase::Project, &file_data, db, app).await?;
+            active_model.file_id = Set(Some(file.id));
         }
         log::debug!("save project with active_model: {:?}", active_model);
         let saved_project = if active_model.id == NotSet {

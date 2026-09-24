@@ -12,6 +12,9 @@
         <q-item clickable v-ripple :to="{ name: 'fabrics' }">
           <q-item-section>Fabrics</q-item-section>
         </q-item>
+        <q-item clickable v-ripple :to="{ name: 'patterns' }">
+          <q-item-section>Patterns</q-item-section>
+        </q-item>
         <q-item clickable v-ripple :to="{ name: 'projects' }">
           <q-item-section>Projects </q-item-section>
         </q-item>

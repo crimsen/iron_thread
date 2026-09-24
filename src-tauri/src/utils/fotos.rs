@@ -1,3 +1,8 @@
+//! Utility for creating and managing file storage.
+//!
+//! Supports multiple file types (images for fabrics/projects, PDFs for patterns)
+//! stored in the unified `file` table.
+
 use std::{fmt::Display, fs, path::PathBuf};
 
 use sea_orm::{
@@ -7,37 +12,58 @@ use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 use crate::{
-    entities::{foto_path, prelude::FotoPath},
+    entities::{file, prelude::File},
     error::MyError,
 };
 
-pub enum FotoType {
+/// Identifies what entity type a file belongs to.
+/// Determines the subdirectory where the file is stored.
+pub enum FileUseCase {
+    /// Photo for a fabric
     Fabric,
+    /// Photo for a project
     Project,
+    /// PDF for a pattern
+    Pattern,
 }
 
-impl Display for FotoType {
+impl Display for FileUseCase {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FotoType::Fabric => write!(f, "fabric"),
-            FotoType::Project => write!(f, "project"),
+            FileUseCase::Fabric => write!(f, "fabric"),
+            FileUseCase::Project => write!(f, "project"),
+            FileUseCase::Pattern => write!(f, "pattern"),
         }
     }
 }
 
+/// Creates a file on disk and stores its path in the `file` table.
+///
+/// # Arguments
+/// * `_type` - The entity type (determines subdirectory)
+/// * `data` - Raw file bytes
+/// * `db` - Database connection
+/// * `app_handle` - Tauri app handle for resolving app data directory
+///
+/// # Returns
+/// The created `file::Model` with the stored path
 pub async fn create_file(
-    _type: FotoType,
+    _type: FileUseCase,
     data: &Vec<u8>,
     db: &DbConn,
     app_handle: &AppHandle,
-) -> Result<foto_path::Model, MyError> {
+) -> Result<file::Model, MyError> {
     let app_dir = app_handle.path().app_data_dir()?;
     let _path = app_dir.join(_type.to_string());
     fs::create_dir_all(&_path);
-    let file_path = _path.join(format!("{}.png", Uuid::new_v4()));
+    let extension = match _type {
+        FileUseCase::Pattern => "pdf",
+        _ => "png",
+    };
+    let file_path = _path.join(format!("{}.{}", Uuid::new_v4(), extension));
     fs::write(&file_path, data)?;
-    let mut foto_active_model = foto_path::ActiveModel::new();
-    foto_active_model.path = Set(file_path.to_string_lossy().into_owned());
-    let foto_path = foto_active_model.insert(db).await?;
-    Ok(foto_path)
+    let mut file_active_model = file::ActiveModel::new();
+    file_active_model.path = Set(file_path.to_string_lossy().into_owned());
+    let file_model = file_active_model.insert(db).await?;
+    Ok(file_model)
 }

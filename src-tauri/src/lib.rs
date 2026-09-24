@@ -45,7 +45,9 @@ pub fn run() {
             commands::project_commands::get_projects,
             commands::project_commands::save_project,
             commands::fabric_x_project_commands::save_fabric_x_project,
-            commands::fabric_x_project_commands::get_fabric_x_projects
+            commands::fabric_x_project_commands::get_fabric_x_projects,
+            commands::pattern_commands::get_patterns,
+            commands::pattern_commands::save_pattern,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -65,7 +67,6 @@ mod tests {
         let _ = pattern::Model::export_all(&config);
         let _ = pattern_x_project::Model::export_all(&config);
         let _ = kind_of_fabric::Model::export_all(&config);
-        let _ = foto_path::Model::export_all(&config);
-        let _ = pattern_path::Model::export_all(&config);
+        let _ = file::Model::export_all(&config);
     }
 }

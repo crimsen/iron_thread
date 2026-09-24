@@ -34,7 +34,7 @@ pub struct Model {
     pub producer: Option<String>,
     pub kind_of_fabric_id: Option<i32>,
     pub date_of_purchase: Option<Date>,
-    pub foto_path_id: Option<i32>,
+    pub file_id: Option<i32>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -47,7 +47,7 @@ pub enum Column {
     Producer,
     KindOfFabricId,
     DateOfPurchase,
-    FotoPathId,
+    FileId,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -65,7 +65,7 @@ impl PrimaryKeyTrait for PrimaryKey {
 #[derive(Copy, Clone, Debug, EnumIter)]
 pub enum Relation {
     FabricXProject,
-    FotoPath,
+    File,
     KindOfFabric,
 }
 
@@ -81,7 +81,7 @@ impl ColumnTrait for Column {
             Self::Producer => ColumnType::String(StringLen::None).def().null(),
             Self::KindOfFabricId => ColumnType::Integer.def().null(),
             Self::DateOfPurchase => ColumnType::Date.def().null(),
-            Self::FotoPathId => ColumnType::Integer.def().null(),
+            Self::FileId => ColumnType::Integer.def().null(),
         }
     }
 }
@@ -92,9 +92,9 @@ impl RelationTrait for Relation {
             Self::FabricXProject => {
                 Entity::has_many(super::fabric_x_project::Entity).into()
             }
-            Self::FotoPath => Entity::belongs_to(super::foto_path::Entity)
-                .from(Column::FotoPathId)
-                .to(super::foto_path::Column::Id)
+            Self::File => Entity::belongs_to(super::file::Entity)
+                .from(Column::FileId)
+                .to(super::file::Column::Id)
                 .into(),
             Self::KindOfFabric => {
                 Entity::belongs_to(super::kind_of_fabric::Entity)
@@ -112,9 +112,9 @@ impl Related<super::fabric_x_project::Entity> for Entity {
     }
 }
 
-impl Related<super::foto_path::Entity> for Entity {
+impl Related<super::file::Entity> for Entity {
     fn to() -> RelationDef {
-        Relation::FotoPath.def()
+        Relation::File.def()
     }
 }
 

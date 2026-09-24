@@ -1,3 +1,8 @@
+//! Migration: Add `file_id` column to the `project` table.
+//!
+//! Replaces the previous `foto_path_id` approach with a generic `file_id`
+//! that references the unified `file` table.
+
 use sea_orm_migration::{prelude::*, schema::*};
 
 #[derive(DeriveMigrationName)]
@@ -16,19 +21,22 @@ impl MigrationTrait for Migration {
                     .col(pk_auto(Project::Id))
                     .col(string(Project::Name))
                     .col(integer_null(Project::Size))
-                    .col(integer_null(Project::FotoPathId))
+                    .col(integer_null(Project::FileId))
                     .foreign_key(
                         ForeignKey::create()
-                            .name("fk-project-foto-path-id")
-                            .from(Project::Table, Project::FotoPathId)
-                            .to(FotoPath::Table, FotoPath::Id)
+                            .name("fk-project-file-id")
+                            .from(Project::Table, Project::FileId)
+                            .to(File::Table, File::Id)
                             .on_update(ForeignKeyAction::Cascade)
                             .on_delete(ForeignKeyAction::Restrict),
                     )
                     .to_owned(),
             )
             .await?;
-        db.execute_unprepared("INSERT INTO project_new (id, name, size) SELECT id, name, size FROM project").await?;
+        db.execute_unprepared(
+            "INSERT INTO project_new (id, name, size) SELECT id, name, size FROM project",
+        )
+        .await?;
         manager
             .drop_table(Table::drop().table(Project::Table).to_owned())
             .await?;
@@ -57,7 +65,10 @@ impl MigrationTrait for Migration {
                     .to_owned(),
             )
             .await?;
-        db.execute_unprepared("INSERT INTO project_old (id, name, size) SELECT id, name, size FROM project").await?;
+        db.execute_unprepared(
+            "INSERT INTO project_old (id, name, size) SELECT id, name, size FROM project",
+        )
+        .await?;
         manager
             .drop_table(Table::drop().table(Project::Table).to_owned())
             .await?;
@@ -73,16 +84,19 @@ impl MigrationTrait for Migration {
     }
 }
 
+/// Schema identifiers for the `project` table.
 #[derive(DeriveIden)]
 enum Project {
     Table,
     Id,
     Name,
     Size,
-    FotoPathId,
+    FileId,
 }
+
+/// Schema identifiers for the `file` table.
 #[derive(DeriveIden)]
-enum FotoPath {
+enum File {
     Table,
     Id,
 }

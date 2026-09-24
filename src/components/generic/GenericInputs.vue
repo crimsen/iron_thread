@@ -3,7 +3,12 @@
     <q-toolbar v-if="title">{{ title }}</q-toolbar>
     <q-card-section class="column q-gutter-sm">
       <div v-for="field in schema" :key="field.key">
+        <!-- Photo/image upload for fabrics and projects -->
         <div v-if="field.type == 'fotoPath'" class="column items-center">
+          <GenericPhoto v-model="modelCopy[field.key]" @update:file="updateFile" />
+        </div>
+        <!-- File upload for pattern PDFs -->
+        <div v-else-if="field.type == 'filePath'" class="column items-center">
           <GenericPhoto v-model="modelCopy[field.key]" @update:file="updateFile" />
         </div>
         <KindOfFabricSelect
@@ -16,15 +21,6 @@
           :label="field.label"
           :type="field.type"
         />
-        <!-- <ModifyFabrics -->
-        <!--   v-else-if="field.type == 'ModifyFabrics'" -->
-        <!--   v-model="modelCopy[field.key]" -->
-        <!--   :label="field.label" -->
-        <!--   :type="field.type" -->
-        <!--   :readonly="field.readonly" -->
-        <!--   :classes="'column'" -->
-        <!--   :subclass="'q-gutter-sm'" -->
-        <!-- /> -->
         <q-input
           v-else-if="field.type == 'number'"
           v-model.number="modelCopy[field.key]"
@@ -65,9 +61,8 @@
 <script setup lang="ts" generic="T extends Record<string, any>">
 import { onBeforeMount, ref, watch } from 'vue';
 import KindOfFabricSelect from '../kindOfFabric/KindOfFabricSelect.vue';
-// import ModifyFabrics from '../projects/ModifyFabrics.vue';
 import GenericPhoto from './GenericPhoto.vue';
-import type { FieldConfigFabric, FieldConfigProject } from './genericType';
+import type { FieldConfigFabric, FieldConfigProject, FieldConfigPattern } from './genericType';
 import { debug, info } from '@tauri-apps/plugin-log';
 import FabricSelect from '../fabrics/FabricSelect.vue';
 
@@ -94,7 +89,7 @@ watch(
 );
 
 const props = defineProps<{
-  schema: FieldConfigFabric[] | FieldConfigProject[];
+  schema: FieldConfigFabric[] | FieldConfigProject[] | FieldConfigPattern[];
   title?: string;
   deletable?: boolean;
 }>();

@@ -1,3 +1,13 @@
+//! Initial database migration creating all core tables.
+//!
+//! # Tables created
+//! - `fabric`: fabrics with optional fields, FK to `kind_of_fabric`
+//! - `project`: projects with name and optional size
+//! - `fabric_x_project`: many-to-many junction between fabrics and projects
+//! - `kind_of_fabric`: reference table for fabric types
+//! - `pattern`: sewing patterns with optional name, designer, and price
+//! - `pattern_x_project`: many-to-many junction between patterns and projects
+
 use sea_orm_migration::{prelude::*, schema::*};
 
 #[derive(DeriveMigrationName)]
@@ -99,8 +109,9 @@ impl MigrationTrait for Migration {
                     .table(Pattern::Table)
                     .if_not_exists()
                     .col(pk_auto(Pattern::Id))
-                    .col(string(Pattern::Name))
+                    .col(string_null(Pattern::Name))
                     .col(string_null(Pattern::Designer))
+                    .col(float_null(Pattern::Price))
                     .to_owned(),
             )
             .await?;
@@ -206,12 +217,14 @@ pub enum KindOfFabric {
     Name,
 }
 
+/// Schema identifiers for the `pattern` table.
 #[derive(DeriveIden)]
 enum Pattern {
     Table,
     Id,
     Name,
     Designer,
+    Price,
 }
 
 #[derive(DeriveIden)]
