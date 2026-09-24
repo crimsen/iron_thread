@@ -33,7 +33,7 @@ export const patternApi = {
    */
   async save(pattern: Pattern): Promise<Pattern> {
     await debug(
-      `patternApi.save: saving pattern id=${pattern.id}, hasFileData=${pattern.fileData ? 'yes' : 'no'}, fileDataLength=${pattern.fileData ? pattern.fileData.length : 0}`,
+      `patternApi.save: saving pattern id=${pattern.id}, hasFilePath=${pattern.filePath ? 'yes' : 'no'}`,
     );
     if (typeof pattern.id !== 'number') pattern.id = -1;
     try {

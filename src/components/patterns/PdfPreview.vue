@@ -108,17 +108,13 @@ const pdfUrl = computed(() => {
   return convertFileSrc(props.filePath);
 });
 
-/** Open the PDF in the system's default application */
+/**
+ * Open the PDF in the system's default application.
+ * Requires `@tauri-apps/plugin-shell` to be installed and configured.
+ * TODO: Install tauri-plugin-shell and re-enable the toolbar button.
+ */
 const openInSystemViewer = async () => {
-  if (!props.filePath) return;
-  try {
-    // Use Tauri's shell plugin to open with the system PDF viewer
-    const { open } = await import('@tauri-apps/plugin-shell');
-    await open(props.filePath);
-  } catch (_e) {
-    // Fallback: use the asset protocol URL in a new window
-    console.warn('Shell plugin not available, PDF can be viewed in-browser only.');
-  }
+  console.warn('System viewer: @tauri-apps/plugin-shell not installed');
 };
 
 const close = () => {

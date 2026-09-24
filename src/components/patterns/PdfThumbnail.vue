@@ -9,7 +9,7 @@
   <div
     class="pdf-thumbnail border-radius-left column items-center justify-center bg-grey-3"
     style="width: 100px; height: 100px; cursor: pointer; overflow: hidden; position: relative"
-    @click="$emit('preview', filePath)"
+    @click="filePath && $emit('preview', filePath)"
   >
     <!-- PDF preview via <object> – shows first page if browser supports it -->
     <object
@@ -55,12 +55,15 @@
 import { computed, ref, watch } from 'vue';
 import { convertFileSrc } from '@tauri-apps/api/core';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   /** Absolute path to the PDF file on disk */
-  filePath?: string | null;
+  filePath: string | null;
   /** Total number of PDF files (for showing "+N" badge) */
   fileCount?: number;
-}>();
+}>(), {
+  filePath: null as string | null,
+  fileCount: 0,
+});
 
 defineEmits<{
   preview: [path: string];

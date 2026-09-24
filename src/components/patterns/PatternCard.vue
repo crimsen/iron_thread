@@ -11,7 +11,7 @@ Clicking the card opens an edit dialog with the pattern's form.
         <!-- PDF thumbnail preview (first page of PDF) or fallback icon -->
         <PdfThumbnail
           v-if="pattern.filePaths && pattern.filePaths.length > 0"
-          :filePath="pattern.filePaths[0]"
+          :filePath="(pattern.filePaths[0] ?? null)"
           :fileCount="pattern.filePaths.length"
           @preview="openPdfPreview"
         />
