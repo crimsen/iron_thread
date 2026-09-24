@@ -7,9 +7,9 @@
         <div v-if="field.type == 'fotoPath'" class="column items-center">
           <GenericPhoto v-model="modelCopy[field.key]" @update:file="updateFile" />
         </div>
-        <!-- File upload for pattern PDFs -->
+        <!-- PDF upload for patterns (GenericFile) -->
         <div v-else-if="field.type == 'filePath'" class="column items-center">
-          <GenericPhoto v-model="modelCopy[field.key]" @update:file="updateFile" />
+          <GenericFile v-model="modelCopy[field.key]" @update:file="updateFile" />
         </div>
         <KindOfFabricSelect
           v-else-if="field.type == 'KindOfFabricSelect'"
@@ -61,6 +61,7 @@
 import { onBeforeMount, ref, watch } from 'vue';
 import KindOfFabricSelect from '../kindOfFabric/KindOfFabricSelect.vue';
 import GenericPhoto from './GenericPhoto.vue';
+import GenericFile from './GenericFile.vue';
 import type { FieldConfigFabric, FieldConfigProject, FieldConfigPattern } from './genericType';
 import { debug, info } from '@tauri-apps/plugin-log';
 import FabricSelect from '../fabrics/FabricSelect.vue';

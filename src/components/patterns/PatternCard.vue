@@ -8,11 +8,20 @@ Clicking the card opens an edit dialog with the pattern's form.
   <q-card class="glass q-ma-sm border-radius-all" v-ripple @click="openPattern">
     <q-card-section horizontal>
       <div class="col-auto">
-        <!-- PDF icon placeholder (will be replaced with actual thumbnail) -->
-        <q-img
-          class="thumpnail border-radius-left"
-          :src="pattern.filePaths && pattern.filePaths.length > 0 ? '/pdf-icon.png' : '/upload_fabric.png'"
-        />
+        <!-- PDF icon display -->
+        <div
+          class="thumpnail border-radius-left column items-center justify-center bg-grey-3"
+          style="width: 100px; height: 100px"
+        >
+          <q-icon
+            name="picture_as_pdf"
+            size="40px"
+            :color="pattern.filePaths && pattern.filePaths.length > 0 ? 'red' : 'grey-5'"
+          />
+          <div class="text-caption text-center text-grey" v-if="pattern.filePaths && pattern.filePaths.length > 0">
+            {{ pattern.filePaths.length }} PDF(s)
+          </div>
+        </div>
       </div>
 
       <div class="col">
