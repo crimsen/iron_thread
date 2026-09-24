@@ -32,7 +32,6 @@
           v-else
           v-model="modelCopy[field.key]"
           :label="field.label"
-          :type="field.type"
           :readonly="field.readonly"
         />
       </div>
