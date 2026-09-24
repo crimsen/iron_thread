@@ -7,10 +7,11 @@ import { useProjectStore } from 'src/stores/projectStore';
 /* eslint-disable */
 
 export const schema: FieldConfigProject[] = [
-  { key: 'fotoPath', label: 'Foto', type: 'fotoPath' },
+  { key: 'fotoPaths', label: 'Fotos', type: 'MultipleFotos' },
   { key: 'name', label: 'Name', type: 'text' },
   { key: 'size', label: 'Size', type: 'number' },
   { key: 'fabrics', label: 'Fabrics', type: 'ModifyFabrics' },
+  { key: 'patterns', label: 'Patterns', type: 'ModifyPatterns' },
 ];
 
 export const emptyProject: Project = {
@@ -18,8 +19,11 @@ export const emptyProject: Project = {
   name: '',
   size: null,
   fabrics: [],
-  fotoPath: null,
+  patterns: [],
+  fotoPaths: [],
   fileData: null,
+  totalCosts: null,
+  fabricCosts: [],
 };
 
 export const emitCancel = (
@@ -45,6 +49,6 @@ export const emitDelete = async (
   showDialog: Ref<boolean> | undefined = undefined,
 ) => {
   const projectStore = useProjectStore();
-  // await projectStore.deleteProject(project);
+  await projectStore.deleteProject(project);
   if (showDialog) showDialog.value = false;
 };

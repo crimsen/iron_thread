@@ -2,7 +2,10 @@
   <q-card class="glass q-ma-sm border-radius-all" v-ripple @click="openProject">
     <q-card-section horizontal>
       <div class="col-auto">
-        <q-img class="thumpnail border-radius-left" :src="image" />
+        <q-img
+          class="thumpnail border-radius-left"
+          :src="mainImage"
+        />
       </div>
 
       <div class="col">
@@ -13,6 +16,15 @@
           <div class="col-6 q-px-sm q-py-xs">
             <q-input readonly :modelValue="project.size" label="Size" />
           </div>
+        </div>
+        <div class="row q-px-sm q-py-xs" v-if="project.totalCosts != null">
+          <q-input readonly :modelValue="`${project.totalCosts.toFixed(2)} \u20AC`" label="Total Costs" />
+        </div>
+        <div class="row q-px-sm q-py-xs" v-if="project.patterns?.length > 0">
+          <q-chip size="sm" color="secondary" text-color="white">{{ project.patterns.length }} Pattern(s)</q-chip>
+        </div>
+        <div class="row q-px-sm q-py-xs" v-if="(project.fotoPaths?.length ?? 0) > 1">
+          <q-chip size="sm" color="accent" text-color="white">{{ project.fotoPaths.length }} Foto(s)</q-chip>
         </div>
       </div>
     </q-card-section>
@@ -48,9 +60,10 @@ const openProject = () => {
   showDialog.value = true;
 };
 
-const image = computed(() => {
-  if (props.project.fotoPath) {
-    return convertFileSrc(props.project.fotoPath);
+const mainImage = computed(() => {
+  const paths = props.project.fotoPaths;
+  if (paths && paths.length > 0 && paths[0]) {
+    return convertFileSrc(paths[0]);
   }
   return '/upload_fabric.png';
 });

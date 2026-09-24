@@ -61,9 +61,6 @@ pub struct FabricDTO {
     #[serde_as(as = "PickFirst<(_,NoneAsEmptyString)>")]
     #[serde(default)]
     pub costs: Option<f32>,
-    #[serde_as(as = "PickFirst<(_,NoneAsEmptyString)>")]
-    #[serde(default)]
-    pub file_id: Option<i32>,
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     pub foto_path: Option<String>,
@@ -124,14 +121,12 @@ impl FabricDTO {
             .one(db)
             .await?
             .ok_or_else(|| MyError::Validation("fabric not found".into()))?;
-        if let Some(file_id) = fabric_base.file_id {
-            let fabric_file: Option<file::Model> = File::find()
-                .filter(file::Column::Id.eq(file_id))
-                .one(db)
-                .await?;
-            if let Some(fabric_file) = fabric_file {
-                fabric_base.foto_path = Some(fabric_file.path);
-            }
+        let fabric_file: Option<file::Model> = File::find()
+            .filter(file::Column::FabricId.eq(fabric_base.id))
+            .one(db)
+            .await?;
+        if let Some(fabric_file) = fabric_file {
+            fabric_base.foto_path = Some(fabric_file.path);
         }
         let projects = FabricXProject::find()
             .filter(fabric_x_project::Column::FabricId.eq(fabric_base.id))

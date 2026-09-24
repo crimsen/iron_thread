@@ -10,7 +10,6 @@ export const useProjectStore = defineStore('projectStore', {
     isLoading: false,
     hasError: null as string | null,
   }),
-  // getters: {},
   actions: {
     async loadProjects() {
       this.isLoading = true;
@@ -25,16 +24,6 @@ export const useProjectStore = defineStore('projectStore', {
         await debug('finish loading Projects');
         this.isLoading = false;
       }
-      // const fabricXProject = useFabricXProject();
-      // await fabricXProject.loadingFabricXProject();
-      // this.projects.forEach((p) => {
-      //   p.fabricIds = [
-      //     ...fabricXProject.fabricXProjects
-      //       .entries()
-      //       .filter(([key]) => key.projectId == p.id)
-      //       .map(([key]) => key.fabricId),
-      //   ];
-      // });
     },
     async saveProject(project: Project) {
       this.isLoading = true;
@@ -42,14 +31,6 @@ export const useProjectStore = defineStore('projectStore', {
       try {
         await debug('wait to save Project');
         const _project = await projectApi.save(project);
-        // const fabricXProjectStore = useFabricXProject();
-        // await fabricXProjectStore.loadingFabricXProject();
-        // _project.fabricIds = [
-        //   ...fabricXProjectStore.fabricXProjects
-        //     .entries()
-        //     .filter(([key]) => key.projectId == _project.id)
-        //     .map(([key]) => key.fabricId),
-        // ];
         await info(`project is ${JSON.stringify(_project)}`);
         const idx = this.projects.findIndex((p) => p.id == _project.id);
         if (idx > -1) {
@@ -62,6 +43,20 @@ export const useProjectStore = defineStore('projectStore', {
         await error(this.hasError);
       } finally {
         await debug('finish save Project');
+        this.isLoading = false;
+      }
+    },
+    async deleteProject(project: Project) {
+      this.isLoading = true;
+      await debug(`delete Project ${project.id}`);
+      try {
+        await projectApi.deleteProject(project);
+        this.projects = this.projects.filter((p) => p.id !== project.id);
+        await info(`deleted project ${project.id}`);
+      } catch (err) {
+        this.hasError = err as string;
+        await error(this.hasError);
+      } finally {
         this.isLoading = false;
       }
     },

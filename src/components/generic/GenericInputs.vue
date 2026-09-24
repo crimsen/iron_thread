@@ -21,6 +21,15 @@
           :label="field.label"
           :type="field.type"
         />
+        <div v-else-if="field.type == 'ModifyPatterns'" class="q-pa-sm">
+          <PatternSelect v-model="modelCopy[field.key]" />
+        </div>
+        <div v-else-if="field.type == 'MultipleFotos'" class="column items-center">
+          <GenericPhoto v-model="modelCopy[field.key]?.[0]" @update:file="updateFile" />
+          <q-chip v-if="(modelCopy[field.key]?.length ?? 0) > 1" color="secondary" text-color="white" class="q-mt-sm">
+            {{ modelCopy[field.key].length }} Foto(s)
+          </q-chip>
+        </div>
         <!-- Placeholder for project selection (TODO: implement ProjectSelect component) -->
         <div v-else-if="field.type == 'ModifyProjects'" class="q-pa-sm text-grey text-center">
           <q-chip v-if="modelCopy[field.key]?.length > 0" color="primary" text-color="white">
@@ -72,6 +81,7 @@ import GenericFile from './GenericFile.vue';
 import type { FieldConfigFabric, FieldConfigProject, FieldConfigPattern } from './genericType';
 import { debug, info } from '@tauri-apps/plugin-log';
 import FabricSelect from '../fabrics/FabricSelect.vue';
+import PatternSelect from '../patterns/PatternSelect.vue';
 
 onBeforeMount(async () => {
   await info(`mop: ${JSON.stringify(modelValue.value)}`);
