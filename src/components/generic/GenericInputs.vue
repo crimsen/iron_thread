@@ -25,7 +25,11 @@
           <PatternSelect v-model="modelCopy[field.key]" />
         </div>
         <div v-else-if="field.type == 'MultipleFotos'" class="column items-center">
-          <GenericPhoto v-model="modelCopy[field.key]?.[0]" @update:file="updateFile" />
+          <GenericPhoto
+            :model-value="modelCopy[field.key]?.[0]"
+            @update:model-value="(val: string | null | undefined) => { if (modelCopy[field.key]) { modelCopy[field.key][0] = val; } }"
+            @update:file="updateFile"
+          />
           <q-chip v-if="(modelCopy[field.key]?.length ?? 0) > 1" color="secondary" text-color="white" class="q-mt-sm">
             {{ modelCopy[field.key].length }} Foto(s)
           </q-chip>
