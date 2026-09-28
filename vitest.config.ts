@@ -24,6 +24,10 @@ export default defineConfig({
       'src/*': resolve(__dirname, 'src/*'),
       components: resolve(__dirname, 'src/components'),
       'components/*': resolve(__dirname, 'src/components/*'),
+      layouts: resolve(__dirname, 'src/layouts'),
+      'layouts/*': resolve(__dirname, 'src/layouts/*'),
+      pages: resolve(__dirname, 'src/pages'),
+      'pages/*': resolve(__dirname, 'src/pages/*'),
     },
   },
 });
