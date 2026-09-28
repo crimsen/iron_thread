@@ -322,6 +322,11 @@ $colors: (
 /* ── Dialogs ────────────────────────────────────────────── */
 .q-dialog {
   .q-card.glass {
+    /* Override overflow: hidden from .q-card.glass base rule so
+       that dialog content can scroll when it exceeds the viewport. */
+    overflow-y: auto;
+    max-height: 85vh;
+
     box-shadow:
       0 25px 60px rgba(0, 0, 0, 0.2),
       0 0 0 1px rgba(255, 255, 255, 0.1);
@@ -337,6 +342,12 @@ $colors: (
       font-weight: 600;
       font-size: 1.1rem;
       color: rgba(40, 40, 40, 0.9);
+    }
+
+    // Scrollable body section inside dialogs
+    .q-card__section {
+      max-height: 60vh;
+      overflow-y: auto;
     }
 
     // Dialog action buttons
