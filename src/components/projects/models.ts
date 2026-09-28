@@ -21,7 +21,7 @@ export const emptyProject: Project = {
   fabrics: [],
   patterns: [],
   fotoPaths: [],
-  fileData: null,
+  fileData: [],
   totalCosts: null,
   fabricCosts: [],
 };

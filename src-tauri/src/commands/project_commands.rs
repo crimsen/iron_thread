@@ -4,6 +4,9 @@ use tauri::{AppHandle, State};
 use crate::dtos::project::ProjectDTO;
 use crate::error::MyError;
 use crate::DbState;
+use crate::entities::prelude::{File, Project};
+use crate::entities::file;
+use sea_orm::{ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
 
 #[tauri::command]
 pub async fn get_projects(
@@ -25,9 +28,45 @@ pub async fn save_project(
     project_data.save_project(db, &app).await
 }
 
-use crate::entities::prelude::{File, Project};
-use crate::entities::file;
-use sea_orm::{ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
+/// Delete a single photo file from a project.
+///
+/// Removes the file from disk and deletes its database record.
+/// This is used when the user removes an individual photo in the frontend gallery.
+#[tauri::command]
+pub async fn delete_project_photo(
+    state: State<'_, DbState>,
+    file_path: String,
+) -> Result<(), MyError> {
+    log::debug!("delete_project_photo: deleting file {}", file_path);
+    let db = &state.db;
+
+    // Find the file record by path
+    let file_record: Option<file::Model> = File::find()
+        .filter(file::Column::Path.eq(&file_path))
+        .one(db)
+        .await?;
+
+    if let Some(file_record) = file_record {
+        // Remove from disk
+        let path = std::path::Path::new(&file_record.path);
+        if path.exists() {
+            std::fs::remove_file(path)?;
+        }
+        // Delete DB record
+        let file_active: file::ActiveModel = file_record.clone().into();
+        file::Entity::delete(file_active).exec(db).await?;
+        log::debug!("delete_project_photo: deleted file record {}", file_path);
+    } else {
+        log::warn!("delete_project_photo: file not found in DB: {}", file_path);
+        // Still try to remove from disk if it exists
+        let path = std::path::Path::new(&file_path);
+        if path.exists() {
+            std::fs::remove_file(path)?;
+        }
+    }
+
+    Ok(())
+}
 
 #[tauri::command]
 pub async fn delete_project(

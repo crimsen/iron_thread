@@ -45,6 +45,7 @@ pub fn run() {
             commands::project_commands::get_projects,
             commands::project_commands::save_project,
             commands::project_commands::delete_project,
+            commands::project_commands::delete_project_photo,
             commands::fabric_x_project_commands::save_fabric_x_project,
             commands::fabric_x_project_commands::get_fabric_x_projects,
             commands::pattern_commands::get_patterns,

@@ -24,15 +24,11 @@
         <div v-else-if="field.type == 'ModifyPatterns'" class="q-pa-sm">
           <PatternSelect v-model="modelCopy[field.key]" />
         </div>
-        <div v-else-if="field.type == 'MultipleFotos'" class="column items-center">
-          <GenericPhoto
-            :model-value="modelCopy[field.key]?.[0]"
-            @update:model-value="(val: string | null | undefined) => { if (modelCopy[field.key]) { modelCopy[field.key][0] = val; } }"
-            @update:file="updateFile"
+        <div v-else-if="field.type == 'MultipleFotos'" class="column items-center" style="width: 100%">
+          <GenericMultiPhoto
+            v-model="modelCopy[field.key]"
+            @update:base64="updateMultiBase64"
           />
-          <q-chip v-if="(modelCopy[field.key]?.length ?? 0) > 1" color="secondary" text-color="white" class="q-mt-sm">
-            {{ modelCopy[field.key].length }} Foto(s)
-          </q-chip>
         </div>
         <!-- Placeholder for project selection (TODO: implement ProjectSelect component) -->
         <div v-else-if="field.type == 'ModifyProjects'" class="q-pa-sm text-grey text-center">
@@ -82,10 +78,12 @@ import { onBeforeMount, ref, watch } from 'vue';
 import KindOfFabricSelect from '../kindOfFabric/KindOfFabricSelect.vue';
 import GenericPhoto from './GenericPhoto.vue';
 import GenericFile from './GenericFile.vue';
+import GenericMultiPhoto from './GenericMultiPhoto.vue';
 import type { FieldConfigFabric, FieldConfigProject, FieldConfigPattern } from './genericType';
 import { debug, info } from '@tauri-apps/plugin-log';
 import FabricSelect from '../fabrics/FabricSelect.vue';
 import PatternSelect from '../patterns/PatternSelect.vue';
+
 
 onBeforeMount(async () => {
   await info(`mop: ${JSON.stringify(modelValue.value)}`);
@@ -100,6 +98,17 @@ const updateFile = (value: File | undefined) => {
 };
 
 const file = ref<File>();
+
+/**
+ * Pending base64-encoded new photos for MultipleFotos (GenericMultiPhoto).
+ * These are converted to base64 immediately when the user selects files.
+ */
+const pendingBase64Array = ref<string[]>([]);
+
+/** Update handler for multiple photo base64 data from GenericMultiPhoto. */
+const updateMultiBase64 = (base64Arr: string[]) => {
+  pendingBase64Array.value = base64Arr;
+};
 
 watch(
   () => modelValue.value,
@@ -121,6 +130,10 @@ const emits = defineEmits<{
   cancel: [];
 }>();
 const saveModelValue = () => {
+  // Copy pending multi-photo base64 data into the model's fileData field
+  if (pendingBase64Array.value.length > 0) {
+    (modelCopy.value as Record<string, any>).fileData = [...pendingBase64Array.value];
+  }
   modelValue.value = { ...modelCopy.value };
   debug(
     `hier bin ich ? ${JSON.stringify(modelValue.value)} ${JSON.stringify(modelCopy.value)}`,

@@ -2,9 +2,20 @@
   <q-card class="glass q-ma-sm border-radius-all" v-ripple @click="openProject">
     <q-card-section horizontal>
       <div class="col-auto">
+        <!-- Gallery of all photos as thumbnails -->
+        <div class="row q-gutter-xs q-pa-xs" style="max-width: 160px" v-if="allPhotos.length > 0">
+          <q-img
+            v-for="(path, index) in allPhotos"
+            :key="index"
+            class="thumpnail border-radius-all cursor-pointer"
+            :src="convertFileSrc(path)"
+            style="width: 60px; height: 60px; object-fit: cover"
+          />
+        </div>
         <q-img
+          v-else
           class="thumpnail border-radius-left"
-          :src="mainImage"
+          src="/upload_fabric.png"
         />
       </div>
 
@@ -56,29 +67,48 @@ const showDialog = ref(false);
 const modifyProject = ref<Project>();
 
 const openProject = () => {
-  modifyProject.value = props.project;
+  // Create a deep copy to avoid mutating the original project
+  modifyProject.value = JSON.parse(JSON.stringify(props.project));
   showDialog.value = true;
 };
 
-const mainImage = computed(() => {
+/** All photo paths to display, limited to a reasonable preview count (up to 3). */
+const allPhotos = computed(() => {
   const paths = props.project.fotoPaths;
-  if (paths && paths.length > 0 && paths[0]) {
-    return convertFileSrc(paths[0]);
+  if (paths && paths.length > 0) {
+    return paths.slice(0, 3);
   }
-  return '/upload_fabric.png';
+  return [];
 });
 
+/**
+ * Save handler: converts pending file data to base64 and persists.
+ * Supports both single photo (legacy fabric-style) and multiple photos.
+ *
+ * When saving a project with multiple photos:
+ * - Existing photos are kept via `fotoPaths` (list of paths)
+ * - New photos are uploaded via `fileData` (array of base64 strings)
+ * - Photos removed by user are already filtered out of `fotoPaths`
+ */
 const save = async (project: Project, file: File | undefined = undefined) => {
+  // Handle single file upload (fotoPath) - legacy support for fabric-style single photo
   if (file) {
     const full_base64 = await toBase64(file);
-    project.fileData = full_base64.split(',')[1] as string;
+    project.fileData = [full_base64.split(',')[1] as string];
   }
-  await emitSave(project, file, showDialog);
+
+  // Convert new multiple photos if any are pending
+  // GenericMultiPhoto manages new photos via fileData field already set on modelCopy
+  // The parent store handles the rest via projectApi.save()
+
+  await emitSave(project, undefined, showDialog);
   await info('click save');
 };
+
 const cancel = () => {
   emitCancel(modifyProject, showDialog);
 };
+
 const deleteProject = async (project: Project) => {
   await info('click delete');
 };

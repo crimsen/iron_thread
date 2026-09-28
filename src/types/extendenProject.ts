@@ -14,7 +14,8 @@ export type Project = OP & {
   fabrics: Array<FabricForProject>;
   patterns: Array<number>;
   fotoPaths: Array<string>;
-  fileData?: string | null;
+  /** Base64-encoded new photo data (without data:image/... prefix). Multiple photos supported. */
+  fileData?: string[];
   totalCosts?: number | null;
   fabricCosts: Array<FabricCost>;
 };

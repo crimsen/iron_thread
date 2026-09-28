@@ -19,7 +19,6 @@ use sea_orm::{
     DbConn, FromQueryResult,
 };
 use serde::{Deserialize, Serialize};
-use serde_with::base64::Base64;
 use serde_with::{serde_as, DefaultOnError, NoneAsEmptyString, PickFirst};
 use tauri::AppHandle;
 
@@ -71,10 +70,11 @@ pub struct ProjectDTO {
     #[sea_orm(skip)]
     #[serde(default)]
     pub foto_paths: Vec<String>,
+    /// Multiple new photo file data (base64-decoded bytes) to be uploaded.
+    /// Existing photos are referenced by `foto_paths` and are NOT re-uploaded.
     #[sea_orm(skip)]
-    #[serde_as(as = "Option<Base64>")]
     #[serde(default)]
-    pub file_data: Option<Vec<u8>>,
+    pub file_data: Vec<Vec<u8>>,
     #[sea_orm(skip)]
     #[serde(default)]
     pub total_costs: Option<f32>,
@@ -199,14 +199,43 @@ impl ProjectDTO {
         };
         let final_id = saved_project.id;
 
-        // Handle photo: save file_data if provided
-        if let Some(file_data) = self.clone().file_data {
+        // Handle multiple photos: save all new file_data
+        let mut new_photo_paths: Vec<String> = vec![];
+        for file_data in self.clone().file_data {
             let file = create_file(FileUseCase::Project, &file_data, db, app).await?;
             // Link file to project: set project_id on the file record
             let mut file_active: file::ActiveModel = file.into();
             file_active.project_id = Set(Some(final_id));
-            file_active.is_main = Set(true);
-            file_active.update(db).await?;
+            // First photo is main, rest are not
+            file_active.is_main = Set(new_photo_paths.is_empty());
+            let saved_file = file_active.update(db).await?;
+            new_photo_paths.push(saved_file.path);
+        }
+
+        // Remove files that are in the DB but no longer referenced in foto_paths
+        // Only do this when foto_paths was explicitly provided (not default empty)
+        if self.id >= 0 && !self.foto_paths.is_empty() || !new_photo_paths.is_empty() {
+            let db_files: Vec<file::Model> = File::find()
+                .filter(file::Column::ProjectId.eq(final_id))
+                .all(db)
+                .await?;
+            // Collect all paths that should be kept
+            let mut keep_paths: Vec<String> = self.foto_paths.clone();
+            keep_paths.extend(new_photo_paths);
+            
+            for db_file in &db_files {
+                if !keep_paths.contains(&db_file.path) {
+                    // Remove from disk
+                    let path = std::path::Path::new(&db_file.path);
+                    if path.exists() {
+                        std::fs::remove_file(path)?;
+                    }
+                    // Delete DB record using Entity::delete (ActiveModelTrait Method in scope)
+                    let file_active: file::ActiveModel = db_file.clone().into();
+                    file::Entity::delete(file_active).exec(db).await?;
+                    log::debug!("save_project: deleted orphaned file {}", db_file.path);
+                }
+            }
         }
 
         // Sync fabrics (fabric_x_project)
