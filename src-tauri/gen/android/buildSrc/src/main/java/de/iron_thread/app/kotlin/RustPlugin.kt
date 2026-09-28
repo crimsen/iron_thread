@@ -1,3 +1,16 @@
+/**
+ * RustPlugin.kt
+ *
+ * Benutzerdefiniertes Gradle-Plugin für Tauri-Android-Builds.
+ *
+ * Dieses Plugin wird im buildSrc-Projekt definiert und über die `id("rust")`
+ * im app/build.gradle.kts aktiviert. Es erstellt Rust-Build-Tasks für jede
+ * Android-ABI (arm64-v8a, armeabi-v7a, x86, x86_64) und konfiguriert
+ * Android Product Flavors basierend auf diesen ABIs.
+ *
+ * Siehe: buildSrc/build.gradle.kts für die Plugin-Registrierung
+ * Siehe: BuildTask.kt für die eigentliche Build-Logik
+ */
 import com.android.build.api.dsl.ApplicationExtension
 import org.gradle.api.DefaultTask
 import org.gradle.api.Plugin

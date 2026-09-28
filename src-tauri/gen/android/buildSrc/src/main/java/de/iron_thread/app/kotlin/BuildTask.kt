@@ -1,3 +1,17 @@
+/**
+ * BuildTask.kt
+ *
+ * Gradle-Build-Task, der den Rust/Tauri-CLI-Befehl ausführt, um die
+ * native dynamische Bibliothek (.so) für die Android-Zielplattform zu kompilieren.
+ *
+ * Der Task führt folgendes Kommando aus:
+ *   cargo tauri android android-studio-script
+ *
+ * Abhängigkeiten:
+ * - Rust- und Cargo-Installation (rustup)
+ * - Tauri CLI (cargo install tauri-cli)
+ * - Android NDK für Cross-Kompilierung
+ */
 import java.io.File
 import org.apache.tools.ant.taskdefs.condition.Os
 import org.gradle.api.DefaultTask
