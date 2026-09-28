@@ -21,3 +21,11 @@ export type FieldConfigPattern = {
   type: 'text' | 'number' | 'filePath' | 'ModifyProjects';
   readonly?: boolean;
 };
+
+/** Field configuration for KindOfFabric input forms. */
+export type FieldConfigKindOfFabric = {
+  key: string;
+  label: string;
+  type: 'text';
+  readonly?: boolean;
+};

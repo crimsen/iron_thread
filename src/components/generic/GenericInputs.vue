@@ -79,7 +79,7 @@ import KindOfFabricSelect from '../kindOfFabric/KindOfFabricSelect.vue';
 import GenericPhoto from './GenericPhoto.vue';
 import GenericFile from './GenericFile.vue';
 import GenericMultiPhoto from './GenericMultiPhoto.vue';
-import type { FieldConfigFabric, FieldConfigProject, FieldConfigPattern } from './genericType';
+import type { FieldConfigFabric, FieldConfigKindOfFabric, FieldConfigProject, FieldConfigPattern } from './genericType';
 import { debug, info } from '@tauri-apps/plugin-log';
 import FabricSelect from '../fabrics/FabricSelect.vue';
 import PatternSelect from '../patterns/PatternSelect.vue';
@@ -119,7 +119,7 @@ watch(
 );
 
 const props = defineProps<{
-  schema: FieldConfigFabric[] | FieldConfigProject[] | FieldConfigPattern[];
+  schema: FieldConfigFabric[] | FieldConfigProject[] | FieldConfigPattern[] | FieldConfigKindOfFabric[];
   title?: string;
   deletable?: boolean;
 }>();

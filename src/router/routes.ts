@@ -17,6 +17,11 @@ const routes: RouteRecordRaw[] = [
         name: 'projects',
         component: () => import('pages/ProjectPage.vue'),
       },
+      {
+        path: 'kind-of-fabrics',
+        name: 'kindOfFabrics',
+        component: () => import('pages/KindOfFabricPage.vue'),
+      },
     ],
   },
 

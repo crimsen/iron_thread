@@ -33,6 +33,12 @@
           </q-item-section>
           <q-item-section>Projects</q-item-section>
         </q-item>
+        <q-item clickable v-ripple :to="{ name: 'kindOfFabrics' }" exact>
+          <q-item-section avatar>
+            <q-icon name="category" />
+          </q-item-section>
+          <q-item-section>Kind of Fabrics</q-item-section>
+        </q-item>
       </q-list>
     </q-drawer>
 
