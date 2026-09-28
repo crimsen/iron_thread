@@ -42,6 +42,7 @@ pub fn run() {
             commands::fabric_commands::delete_fabric,
             commands::kind_of_fabric_commands::get_kind_of_fabrics,
             commands::kind_of_fabric_commands::save_kind_of_fabric,
+            commands::kind_of_fabric_commands::delete_kind_of_fabric,
             commands::project_commands::get_projects,
             commands::project_commands::save_project,
             commands::project_commands::delete_project,
