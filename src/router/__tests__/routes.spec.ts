@@ -19,7 +19,10 @@ describe('Router-Konfiguration', () => {
 
   it('definiert die Catch-All-Route als letzte Route', () => {
     const lastRoute = routes[routes.length - 1];
-    expect(lastRoute.path).toBe('/:catchAll(.*)*');
+    // Guard-Prüfung: Stelle sicher, dass die Route existiert,
+    // bevor auf ihre Eigenschaften zugegriffen wird.
+    expect(lastRoute).toBeDefined();
+    expect(lastRoute!.path).toBe('/:catchAll(.*)*');
   });
 
   describe('Kind-of-Fabrics-Route', () => {
