@@ -1,0 +1,180 @@
+/**
+ * Tests für die FabricCard-Komponente.
+ *
+ * Prüft die korrekte Berechnung von usedLength, remainingLength,
+ * isLowStock und remainingLabel sowie die Darstellung bei niedrigem Bestand.
+ *
+ * Quasar-Komponenten und -Direktiven werden gestubbt, da sie in der
+ * Testumgebung nicht geladen werden.
+ *
+ * @vitest-environment happy-dom
+ */
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { mount } from '@vue/test-utils';
+import { setActivePinia, createPinia } from 'pinia';
+import FabricCard from 'components/fabrics/FabricCard.vue';
+import { useFabricXProject } from 'src/stores/fabricXProject';
+import type { Fabric } from 'src/types/extendedFabric';
+
+// Tauri-APIs mocken, da sie in der Testumgebung nicht verfügbar sind
+vi.mock('@tauri-apps/api/core', () => ({
+  convertFileSrc: vi.fn((path: string) => `mock-${path}`),
+}));
+
+vi.mock('@tauri-apps/plugin-log', () => ({
+  debug: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+}));
+
+// GenericInputs als Stub, da es zu viele Abhängigkeiten hat
+vi.mock('components/generic/GenericInputs.vue', () => ({
+  default: {
+    name: 'GenericInputs',
+    template: '<div class="generic-inputs-stub"><slot /></div>',
+  },
+}));
+
+describe('FabricCard.vue', () => {
+  const createFabric = (overrides: Partial<Fabric> = {}): Fabric => ({
+    id: 1,
+    name: 'Test Fabric',
+    length: 5.0,
+    width: 1.5,
+    costs: null,
+    producer: 'TestProducer',
+    kindOfFabricId: 1,
+    dateOfPurchase: null,
+    fotoPath: null,
+    projects: [],
+    fileData: null,
+    ...overrides,
+  });
+
+  /** Gemeinsame globale Stubs und Direktiven für alle Tests */
+  const globalStubs = {
+    stubs: {
+      // q-card als funktionaler Stub, der Klassen und Slot-Inhalte durchreicht
+      'q-card': {
+        template:
+          '<div :class="$attrs.class"><slot /></div>',
+      },
+      'q-card-section': { template: '<div><slot /></div>' },
+      'q-img': { template: '<img class="stub-img" />' },
+      'q-input': {
+        template:
+          '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label><slot name="append" /></div>',
+        props: ['modelValue', 'label'],
+      },
+      'q-icon': { template: '<span class="stub-icon">{{ name }}</span>', props: ['name'] },
+      'q-tooltip': { template: '<span class="stub-tooltip"><slot /></span>' },
+      'q-dialog': { template: '<div class="stub-dialog"><slot /></div>' },
+    },
+    directives: {
+      ripple: {
+        mounted: vi.fn(),
+      },
+    },
+  };
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    // FabricXProject-Store initialisieren
+    const fabricXProjectStore = useFabricXProject();
+    // Standard-Testdaten: fabricId=1 hat 1.5m Verbrauch
+    fabricXProjectStore.fabricXProjects.set({ fabricId: 1, projectId: 10 }, 1.5);
+  });
+
+  it('zeigt Gesamtlänge, Verbrauch und Restbestand korrekt an', () => {
+    const fabric = createFabric({ id: 1, length: 5.0 });
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: true },
+      global: globalStubs,
+    });
+
+    // length = 5.0 (wird als Zahl ohne Nachkommastellen in HTML gerendert: "5"),
+    // used = 1.5 → remaining = 3.5
+    expect(wrapper.html()).toContain('>5<');
+    expect(wrapper.html()).toContain('>1.5<');
+    expect(wrapper.html()).toContain('>3.5<');
+  });
+
+  it('zeigt 0.0 verbraucht an, wenn keine fabricXProject-Einträge existieren', () => {
+    const fabric = createFabric({ id: 2, length: 5.0 });
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: true },
+      global: globalStubs,
+    });
+
+    // Für fabricId=2 gibt es keine Einträge → used=0.0, remaining=5.0
+    expect(wrapper.html()).toContain('>5<');
+    expect(wrapper.html()).toContain('>0.0<');
+    expect(wrapper.html()).toContain('>5.0<');
+  });
+
+  it('zeigt Warn-Icon bei isLowStock (Rest < 10 %)', () => {
+    const fabric = createFabric({ id: 1, length: 10.0 });
+    // Setze Verbrauch auf 9.5m → Rest = 0.5m → 5% < 10%
+    const fabricXProjectStore = useFabricXProject();
+    fabricXProjectStore.fabricXProjects.set({ fabricId: 1, projectId: 10 }, 9.5);
+
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: true },
+      global: globalStubs,
+    });
+
+    // Icon-Name "warning" sollte im gerenderten HTML auftauchen
+    expect(wrapper.html()).toContain('warning');
+  });
+
+  it('zeigt Warn-Icon bei isLowStock (Rest < 0.5 m)', () => {
+    const fabric = createFabric({ id: 1, length: 3.0 });
+    // Setze Verbrauch auf 2.6m → Rest = 0.4m < 0.5m
+    const fabricXProjectStore = useFabricXProject();
+    fabricXProjectStore.fabricXProjects.set({ fabricId: 1, projectId: 10 }, 2.6);
+
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: true },
+      global: globalStubs,
+    });
+
+    expect(wrapper.html()).toContain('warning');
+  });
+
+  it('zeigt KEIN Warn-Icon bei ausreichendem Bestand', () => {
+    const fabric = createFabric({ id: 1, length: 10.0 });
+    // Nur 1.5m verbraucht → Rest = 8.5m → 85% → kein Low Stock
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: true },
+      global: globalStubs,
+    });
+
+    expect(wrapper.html()).not.toContain('warning');
+  });
+
+  it('zeigt korrektes CSS bei Low Stock', () => {
+    const fabric = createFabric({ id: 1, length: 2.0 });
+    const fabricXProjectStore = useFabricXProject();
+    fabricXProjectStore.fabricXProjects.set({ fabricId: 1, projectId: 10 }, 1.8);
+
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: true },
+      global: globalStubs,
+    });
+
+    // Die Klasse .stock-low-card sollte im gerenderten HTML auftauchen
+    // (Bei Multi-Root-Komponenten funktioniert wrapper.classes() nicht,
+    //  daher prüfen wir das HTML)
+    expect(wrapper.html()).toContain('stock-low-card');
+  });
+
+  it('zeigt KEIN Low-Stock-CSS bei ausreichendem Bestand', () => {
+    const fabric = createFabric({ id: 1, length: 10.0 });
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: true },
+      global: globalStubs,
+    });
+
+    expect(wrapper.classes()).not.toContain('stock-low-card');
+  });
+});

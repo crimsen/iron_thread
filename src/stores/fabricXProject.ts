@@ -9,7 +9,28 @@ export const useFabricXProject = defineStore('fabricXProjectStore', {
     isLoading: false,
     hasError: null as string | null,
   }),
-  getters: {},
+  getters: {
+    /**
+     * Berechnet die insgesamt verbrauchte Stoffmenge für eine bestimmte Fabric-ID.
+     *
+     * Durchläuft alle Einträge im `fabricXProjects`-Map, filtert nach der
+     * übergebenen `fabricId` und summiert die `fabricLength`-Werte auf.
+     *
+     * @param {number} fabricId - Die ID des Stoffes, für den der Verbrauch ermittelt werden soll.
+     * @returns {number} Die summierte verbrauchte Länge in Metern. 0, wenn keine Einträge existieren.
+     */
+    getUsageByFabricId:
+      (state) =>
+      (fabricId: number): number => {
+        let totalUsed = 0;
+        state.fabricXProjects.forEach((fabricLength, key) => {
+          if (key.fabricId === fabricId && fabricLength !== null) {
+            totalUsed += fabricLength;
+          }
+        });
+        return totalUsed;
+      },
+  },
   actions: {
     async loadingFabricXProject() {
       this.isLoading = true;
