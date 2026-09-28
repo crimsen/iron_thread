@@ -62,6 +62,7 @@ pub struct FabricDTO {
     pub costs: Option<f32>,
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
+    #[sea_orm(skip)]
     pub foto_path: Option<String>,
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
@@ -102,6 +103,7 @@ impl From<Model> for FabricDTO {
         Self {
             id: value.id,
             name: value.name,
+            length: value.length,
             width: value.width,
             costs: value.costs,
             producer: value.producer,
@@ -115,11 +117,14 @@ impl From<Model> for FabricDTO {
 impl FabricDTO {
     /// Find a fabric by ID, including its associated file path and project assignments.
     pub async fn find_by_id(db: &DbConn, id: i32) -> Result<Self, MyError> {
-        let mut fabric_base = Fabric::find_by_id(id)
-            .into_model::<FabricDTO>()
+        // Verwende manuelle Konvertierung (From<Model>) statt into_model::<FabricDTO>(),
+        // da FabricDTO Nicht-DB-Felder wie foto_path, projects und file_data enthält
+        // und die fabric-Tabelle keine Spalte "foto_path" besitzt.
+        let model: Model = Fabric::find_by_id(id)
             .one(db)
             .await?
             .ok_or_else(|| MyError::Validation("fabric not found".into()))?;
+        let mut fabric_base = FabricDTO::from(model);
         let fabric_file: Option<file::Model> = File::find()
             .filter(file::Column::FabricId.eq(fabric_base.id))
             .one(db)
@@ -240,5 +245,173 @@ impl FabricDTO {
         }
 
         FabricDTO::find_by_id(db, final_id).await
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Testet, dass ein FabricDTO mit allen Feldern korrekt serialisiert und deserialisiert wird.
+    /// Stellt sicher, dass `serde`-Attribute wie `rename_all = "camelCase"` und
+    /// `NoneAsEmptyString` korrekt funktionieren.
+    #[test]
+    fn test_fabric_dto_roundtrip() {
+        let dto = FabricDTO {
+            id: 1,
+            name: Some(String::from("Test Fabric")),
+            length: Some(5.0),
+            width: Some(1.5),
+            costs: Some(12.99),
+            foto_path: Some(String::from("/path/to/foto.png")),
+            producer: Some(String::from("TestProducer")),
+            kind_of_fabric_id: Some(1),
+            date_of_purchase: None,
+            projects: vec![ProjectArrayWithLength {
+                project_id: 10,
+                length: Some(2.5),
+            }],
+            file_data: None,
+        };
+
+        // Serialize to JSON
+        let json = serde_json::to_string(&dto).expect("serialize");
+        // Prüfe camelCase-Konvention (Rust `foto_path` → JSON `fotoPath`)
+        assert!(json.contains("\"fotoPath\""));
+        assert!(json.contains("\"kindOfFabricId\""));
+        assert!(json.contains("\"projectId\""));
+        assert!(json.contains("\"Test Fabric\""));
+        assert!(json.contains("\"TestProducer\""));
+
+        // Deserialize back
+        let deserialized: FabricDTO =
+            serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(deserialized.id, dto.id);
+        assert_eq!(deserialized.name, dto.name);
+        assert_eq!(deserialized.length, dto.length);
+        assert_eq!(deserialized.width, dto.width);
+        assert_eq!(deserialized.costs, dto.costs);
+        assert_eq!(deserialized.foto_path, dto.foto_path);
+        assert_eq!(deserialized.producer, dto.producer);
+        assert_eq!(deserialized.kind_of_fabric_id, dto.kind_of_fabric_id);
+        assert_eq!(deserialized.projects.len(), 1);
+        assert_eq!(deserialized.projects[0].project_id, 10);
+        assert_eq!(deserialized.projects[0].length, Some(2.5));
+}
+
+    /// Testet, dass ein FabricDTO mit leeren/Null-Feldern korrekt serialisiert wird.
+    #[test]
+    fn test_fabric_dto_empty_fields() {
+        let dto = FabricDTO {
+            id: -1,
+            name: None,
+            length: None,
+            width: None,
+            costs: None,
+            foto_path: None,
+            producer: None,
+            kind_of_fabric_id: None,
+            date_of_purchase: None,
+            projects: vec![],
+            file_data: None,
+        };
+
+        let json = serde_json::to_string(&dto).expect("serialize");
+        assert!(json.contains("\"name\":\"\""));
+        assert!(json.contains("\"length\":null"));
+        assert!(json.contains("\"fotoPath\":\"\""));
+        assert!(json.contains("\"producer\":\""));
+
+        let deserialized: FabricDTO =
+            serde_json::from_str(&json).expect("deserialize");
+        assert!(deserialized.name.is_none());
+        assert!(deserialized.length.is_none());
+        assert!(deserialized.foto_path.is_none());
+        assert!(deserialized.projects.is_empty());
+    }
+
+    /// Testet die Konvertierung von Fabric::Model zu FabricDTO (From<Model>).
+    #[test]
+    fn test_from_model_conversion() {
+        let model = Model {
+            id: 42,
+            name: Some(String::from("Model Fabric")),
+            length: Some(3.5),
+            width: Some(1.2),
+            costs: Some(9.99),
+            producer: Some(String::from("ModelProducer")),
+            kind_of_fabric_id: Some(2),
+            date_of_purchase: None,
+        };
+
+        let dto = FabricDTO::from(model);
+
+        assert_eq!(dto.id, 42);
+        assert_eq!(dto.name.as_deref(), Some("Model Fabric"));
+        // LENGTH muss korrekt übernommen werden (war vor dem Fix nicht der Fall!)
+        assert_eq!(dto.length, Some(3.5));
+        assert_eq!(dto.width, Some(1.2));
+        assert_eq!(dto.costs, Some(9.99));
+        assert_eq!(dto.producer.as_deref(), Some("ModelProducer"));
+        assert_eq!(dto.kind_of_fabric_id, Some(2));
+        assert!(dto.foto_path.is_none());
+        assert!(dto.projects.is_empty());
+    }
+
+    /// Testet die Konvertierung von FabricDTO zu ActiveModel.
+    #[test]
+    fn test_to_active_model_conversion() {
+        let dto_new = FabricDTO {
+            id: -1,
+            name: Some(String::from("New Fabric")),
+            length: Some(2.0),
+            ..Default::default()
+        };
+        let active_new: fabric::ActiveModel = dto_new.into();
+        let is_not_set = matches!(active_new.id, sea_orm::ActiveValue::NotSet);
+        assert!(is_not_set, "id < 0 sollte NotSet sein");
+
+        let dto_existing = FabricDTO {
+            id: 5,
+            name: Some(String::from("Existing Fabric")),
+            length: Some(3.0),
+            ..Default::default()
+        };
+        let active_existing: fabric::ActiveModel = dto_existing.into();
+        if let sea_orm::ActiveValue::Set(v) = active_existing.id {
+            assert_eq!(v, 5, "id >= 0 sollte Set(5) sein");
+        } else {
+            panic!("ActiveValue sollte Set(5) sein");
+        }
+    }
+
+    /// Testet die JSON-Serialisierung von `foto_path` mit `#[sea_orm(skip)]`.
+    #[test]
+    fn test_foto_path_serialization() {
+        let dto = FabricDTO {
+            id: 1,
+            foto_path: Some(String::from("/data/iron-thread/fabric/abc.png")),
+            ..Default::default()
+        };
+
+        let json = serde_json::to_string(&dto).expect("serialize");
+        assert!(json.contains("\"fotoPath\":\"/data/iron-thread/fabric/abc.png\""));
+
+        let dto_no_foto = FabricDTO {
+            id: 2,
+            foto_path: None,
+            ..Default::default()
+        };
+        let json_no_foto =
+            serde_json::to_string(&dto_no_foto).expect("serialize");
+        assert!(json_no_foto.contains("\"fotoPath\":\"\""));
+
+        let dto_empty = FabricDTO {
+            id: 3,
+            foto_path: Some(String::new()),
+            ..Default::default()
+        };
+        let json_empty =
+            serde_json::to_string(&dto_empty).expect("serialize");
+        assert!(json_empty.contains("\"fotoPath\":\"\""));
     }
 }
