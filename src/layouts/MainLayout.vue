@@ -9,6 +9,12 @@
     <q-drawer class="glass-drawer" v-model="leftDrawerOpen" :width="200">
       <q-list>
         <q-item-label header class="text-weight-bold text-uppercase text-grey-8 q-mt-md">Navigation</q-item-label>
+        <q-item clickable v-ripple :to="{ name: 'dashboard' }" exact>
+          <q-item-section avatar>
+            <q-icon name="dashboard" />
+          </q-item-section>
+          <q-item-section>Dashboard</q-item-section>
+        </q-item>
         <q-item clickable v-ripple :to="{ name: 'fabrics' }" exact>
           <q-item-section avatar>
             <q-icon name="inventory_2" />

@@ -5,7 +5,7 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     component: () => import('layouts/MainLayout.vue'),
     children: [
-      { path: '', redirect: { name: 'fabrics' } },
+      { path: '', component: () => import('pages/DashboardPage.vue'), name: 'dashboard' },
       { path: 'fabrics', component: () => import('pages/FabricPage.vue'), name: 'fabrics' },
       {
         path: 'patterns',
