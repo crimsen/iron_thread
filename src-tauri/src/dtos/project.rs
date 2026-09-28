@@ -19,6 +19,7 @@ use sea_orm::{
     DbConn, FromQueryResult,
 };
 use serde::{Deserialize, Serialize};
+use serde_with::base64::Base64;
 use serde_with::{serde_as, DefaultOnError, NoneAsEmptyString, PickFirst};
 use tauri::AppHandle;
 
@@ -72,7 +73,10 @@ pub struct ProjectDTO {
     pub foto_paths: Vec<String>,
     /// Multiple new photo file data (base64-decoded bytes) to be uploaded.
     /// Existing photos are referenced by `foto_paths` and are NOT re-uploaded.
+    /// Each element in the JSON array is a base64-encoded string that gets decoded
+    /// into raw bytes via `serde_with::base64::Base64`.
     #[sea_orm(skip)]
+    #[serde_as(as = "Vec<Base64>")]
     #[serde(default)]
     pub file_data: Vec<Vec<u8>>,
     #[sea_orm(skip)]
@@ -324,5 +328,169 @@ impl ProjectDTO {
         }
 
         ProjectDTO::find_by_id(db, final_id).await
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json;
+
+    /// Test that a ProjectDTO with a single base64-encoded file in `file_data`
+    /// deserializes correctly into a `Vec<Vec<u8>>`.
+    ///
+    /// The frontend sends `fileData: ["base64string"]`, and the backend must
+    /// decode each base64 string into raw bytes via `serde_with::base64::Base64`.
+    #[test]
+    fn test_project_dto_deserialize_single_file_data() {
+        // Arrange: a valid base64-encoded string ("hello" in base64)
+        let base64_hello = "aGVsbG8=";
+        let json = format!(
+            r#"{{
+                "id": 1,
+                "name": "Test Project",
+                "size": 42,
+                "fabrics": [],
+                "patterns": [],
+                "fotoPaths": [],
+                "fileData": ["{}"],
+                "totalCosts": null,
+                "fabricCosts": []
+            }}"#,
+            base64_hello
+        );
+
+        // Act
+        let project: ProjectDTO = serde_json::from_str(&json)
+            .expect("ProjectDTO should deserialize from valid JSON");
+
+        // Assert
+        assert_eq!(project.id, 1);
+        assert_eq!(project.name, "Test Project");
+        assert_eq!(project.size, Some(42));
+        assert_eq!(project.file_data.len(), 1);
+        // "hello" in bytes
+        assert_eq!(project.file_data[0], vec![104, 101, 108, 108, 111]);
+    }
+
+    /// Test that a ProjectDTO with multiple base64-encoded files in `file_data`
+    /// deserializes correctly.
+    #[test]
+    fn test_project_dto_deserialize_multiple_file_data() {
+        // Arrange: two base64 strings ("foo" and "bar")
+        let base64_foo = "Zm9v";   // "foo" in base64
+        let base64_bar = "YmFy";   // "bar" in base64
+        let json = format!(
+            r#"{{
+                "id": -1,
+                "name": "Multi Photo Project",
+                "size": null,
+                "fabrics": [],
+                "patterns": [],
+                "fotoPaths": [],
+                "fileData": ["{}", "{}"],
+                "totalCosts": null,
+                "fabricCosts": []
+            }}"#,
+            base64_foo, base64_bar
+        );
+
+        // Act
+        let project: ProjectDTO = serde_json::from_str(&json)
+            .expect("ProjectDTO should deserialize with multiple fileData entries");
+
+        // Assert
+        assert_eq!(project.id, -1);
+        assert_eq!(project.file_data.len(), 2);
+        // "foo" in bytes
+        assert_eq!(project.file_data[0], vec![102, 111, 111]);
+        // "bar" in bytes
+        assert_eq!(project.file_data[1], vec![98, 97, 114]);
+    }
+
+    /// Test that a ProjectDTO with empty `fileData` works correctly.
+    #[test]
+    fn test_project_dto_empty_file_data() {
+        // Arrange
+        let json = r#"{
+            "id": 0,
+            "name": "No Photos",
+            "size": null,
+            "fabrics": [],
+            "patterns": [],
+            "fotoPaths": [],
+            "fileData": [],
+            "totalCosts": null,
+            "fabricCosts": []
+        }"#;
+
+        // Act
+        let project: ProjectDTO = serde_json::from_str(&json)
+            .expect("ProjectDTO should deserialize with empty fileData array");
+
+        // Assert
+        assert!(project.file_data.is_empty());
+    }
+
+    /// Test that a ProjectDTO with missing `fileData` defaults to empty vec.
+    #[test]
+    fn test_project_dto_missing_file_data_defaults_to_empty() {
+        // Arrange: JSON without fileData field
+        let json = r#"{
+            "id": 5,
+            "name": "Default Test",
+            "size": null,
+            "fabrics": [],
+            "patterns": [],
+            "fotoPaths": [],
+            "totalCosts": null,
+            "fabricCosts": []
+        }"#;
+
+        // Act
+        let project: ProjectDTO = serde_json::from_str(&json)
+            .expect("ProjectDTO should deserialize without fileData");
+
+        // Assert
+        assert!(project.file_data.is_empty(), "file_data should default to empty Vec");
+    }
+
+    /// Test roundtrip: serialize a ProjectDTO with file_data and verify it
+    /// comes back as base64 strings in JSON.
+    #[test]
+    fn test_project_dto_roundtrip_file_data() {
+        // Arrange
+        let project = ProjectDTO {
+            id: 10,
+            name: "Roundtrip".to_string(),
+            size: Some(100),
+            fabrics: vec![],
+            patterns: vec![],
+            foto_paths: vec![],
+            file_data: vec![
+                // "test" in bytes
+                vec![116, 101, 115, 116],
+            ],
+            total_costs: None,
+            fabric_costs: vec![],
+        };
+
+        // Act: serialize to JSON
+        let json = serde_json::to_string(&project)
+            .expect("ProjectDTO should serialize");
+        // The file_data should appear as a base64-encoded string in JSON
+        assert!(
+            json.contains("\"fileData\":[\"dGVzdA==\"]"),
+            "Expected base64-encoded 'dGVzdA==' in serialized JSON, got: {}",
+            json
+        );
+
+        // Act: deserialize back
+        let deserialized: ProjectDTO = serde_json::from_str(&json)
+            .expect("ProjectDTO should deserialize roundtrip");
+
+        // Assert
+        assert_eq!(deserialized.id, 10);
+        assert_eq!(deserialized.file_data.len(), 1);
+        assert_eq!(deserialized.file_data[0], vec![116, 101, 115, 116]);
     }
 }
