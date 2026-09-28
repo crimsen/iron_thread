@@ -328,6 +328,14 @@ const openAddProjectDialog = () => {
   showAddProjectDialog.value = true;
 };
 
+/**
+ * Speichert einen neuen Fabric-Eintrag.
+ * Konvertiert ein optionales Foto in Base64 und weist es `fabric.fileData` zu.
+ *
+ * @param fabric - Der zu speichernde Fabric-Eintrag
+ * @param file - Optionales Foto-File zum Base64-Kodieren
+ * @see {@link fabricSave} für den tatsächlichen Speichervorgang
+ */
 const saveFabric = async (fabric: Fabric, file: File | undefined = undefined) => {
   if (file) {
     const fileData = await toBase64(file);
@@ -336,6 +344,17 @@ const saveFabric = async (fabric: Fabric, file: File | undefined = undefined) =>
   await fabricSave(fabric, showAddFabricDialog);
 };
 
+/**
+ * Speichert einen neuen Pattern-Eintrag.
+ * PDF-Dateien werden direkt per `savePdfToDisk` auf der Festplatte gespeichert,
+ * um den Base64-Memory-Overhead zu vermeiden. Danach wird `fileData` gelöscht,
+ * da Patterns keine Base64-Bilddaten benötigen.
+ *
+ * @param pattern - Der zu speichernde Pattern-Eintrag
+ * @param file - Optionales PDF-File zum Speichern auf Disk
+ * @see {@link savePdfToDisk} für das platzsparende PDF-Handling
+ * @see {@link patternSave} für den tatsächlichen Speichervorgang
+ */
 const savePattern = async (pattern: Pattern, file: File | undefined = undefined) => {
   const { savePdfToDisk: savePatternPdf } = await import('src/utils');
   if (file) {
@@ -345,10 +364,29 @@ const savePattern = async (pattern: Pattern, file: File | undefined = undefined)
   await patternSave(pattern, showAddPatternDialog);
 };
 
+/**
+ * Speichert einen neuen Project-Eintrag.
+ * Konvertiert ein optionales Foto in Base64 und speichert es als Array
+ * in `project.fileData`, da das Typ-Feld `string[]` (Mehrfach-Foto-Unterstützung) erwartet.
+ *
+ * @param project - Der zu speichernde Project-Eintrag
+ * @param file - Optionales Foto-File zum Base64-Kodieren
+ * @see {@link projectSave} für den tatsächlichen Speichervorgang
+ * @see {@link Project.fileData} in `src/types/extendenProject.ts`
+ */
 const saveProject = async (project: Project, file: File | undefined = undefined) => {
   if (file) {
     const fullBase64 = await toBase64(file);
-    project.fileData = fullBase64.split(',')[1] as string;
+    /**
+     * Base64-String in ein Array wrappen, da `Project.fileData`
+     * als `string[]` (Mehrfach-Foto-Unterstützung) deklariert ist.
+     * Ein einzelnes Foto wird als Eintrag im Array abgelegt.
+     *
+     * @see {@link Project.fileData} in `src/types/extendenProject.ts`
+     */
+    // Non-null assertion (!) da das Split-Ergebnis garantiert existiert
+    // (toBase64 liefert eine gültige data:-URL)
+    project.fileData = [fullBase64.split(',')[1]!];
   }
   await projectSave(project, file, showAddProjectDialog);
 };
