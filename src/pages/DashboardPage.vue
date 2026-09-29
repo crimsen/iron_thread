@@ -2,19 +2,19 @@
 DashboardPage.vue — Dashboard-Startseite für Iron Thread.
 
 Bietet einen Schnellüberblick über den gesamten Bestand:
-- Hero-Statistik-Kacheln (Anzahl Fabrics, Patterns, Projekte)
-- Recently Added (die 5 neuesten Einträge pro Kategorie, sortiert nach ID absteigend)
-- Low Stock Fabrics (Stoffe mit length unter einem konfigurierbaren Schwellwert)
-- Active Projects (die 3 neuesten Projekte mit Gesamtkosten und Hauptfoto)
+- Hero-Statistik-Kacheln (Anzahl Fabrics, Patterns, Projekte) — klickbar, navigieren zur jeweiligen Seite
+- Recently Added (die 5 neuesten Einträge pro Kategorie, sortiert nach ID absteigend) — klickbar, navigieren zur Seite
+- Low Stock Fabrics (Stoffe mit length unter einem konfigurierbaren Schwellwert) — klickbar, navigiert zu /fabrics
+- Active Projects (die 3 neuesten Projekte mit Gesamtkosten und Hauptfoto) — klickbar, navigiert zu /projects
 - Floating Action Buttons zum schnellen Hinzufügen neuer Einträge
 -->
 
 <template>
   <q-page class="dashboard-page q-pa-md">
-    <!-- Hero-Statistik-Kacheln (3 nebeneinander) -->
+    <!-- Hero-Statistik-Kacheln (3 nebeneinander) — klickbar -->
     <div class="row q-col-gutter-md q-mb-lg">
       <div class="col-xs-12 col-sm-4">
-        <q-card class="glass glass-strong stat-card" flat>
+        <q-card class="glass glass-strong stat-card clickable" flat @click="navigateTo('/fabrics')" v-ripple>
           <q-card-section class="row items-center no-wrap">
             <q-icon name="inventory_2" size="40px" class="stat-icon text-primary q-mr-md" />
             <div>
@@ -25,7 +25,7 @@ Bietet einen Schnellüberblick über den gesamten Bestand:
         </q-card>
       </div>
       <div class="col-xs-12 col-sm-4">
-        <q-card class="glass glass-strong stat-card" flat>
+        <q-card class="glass glass-strong stat-card clickable" flat @click="navigateTo('/patterns')" v-ripple>
           <q-card-section class="row items-center no-wrap">
             <q-icon name="content_paste" size="40px" class="stat-icon text-secondary q-mr-md" />
             <div>
@@ -36,7 +36,7 @@ Bietet einen Schnellüberblick über den gesamten Bestand:
         </q-card>
       </div>
       <div class="col-xs-12 col-sm-4">
-        <q-card class="glass glass-strong stat-card" flat>
+        <q-card class="glass glass-strong stat-card clickable" flat @click="navigateTo('/projects')" v-ripple>
           <q-card-section class="row items-center no-wrap">
             <q-icon name="folder" size="40px" class="stat-icon text-accent q-mr-md" />
             <div>
@@ -59,7 +59,7 @@ Bietet einen Schnellüberblick über den gesamten Bestand:
             </div>
           </q-card-section>
           <q-list dense separator class="recent-list">
-            <q-item v-for="fab in recentFabrics" :key="'rf-' + fab.id" class="recent-item" v-ripple>
+            <q-item v-for="fab in recentFabrics" :key="'rf-' + fab.id" class="recent-item clickable" v-ripple @click="navigateTo('/fabrics')">
               <q-item-section avatar class="q-py-xs">
                 <q-avatar rounded size="40px" class="thumbnail-avatar">
                   <q-img v-if="fab.fotoPath" :src="convertFileSrc(fab.fotoPath)" class="thumbnail-img" fit="cover" />
@@ -87,7 +87,7 @@ Bietet einen Schnellüberblick über den gesamten Bestand:
             </div>
           </q-card-section>
           <q-list dense separator class="recent-list">
-            <q-item v-for="pat in recentPatterns" :key="'rp-' + pat.id" class="recent-item" v-ripple>
+            <q-item v-for="pat in recentPatterns" :key="'rp-' + pat.id" class="recent-item clickable" v-ripple @click="navigateTo('/patterns')">
               <q-item-section avatar class="q-py-xs">
                 <q-avatar rounded size="40px" class="thumbnail-avatar">
                   <q-icon name="picture_as_pdf" size="24px" color="grey-5" />
@@ -114,7 +114,7 @@ Bietet einen Schnellüberblick über den gesamten Bestand:
             </div>
           </q-card-section>
           <q-list dense separator class="recent-list">
-            <q-item v-for="proj in recentProjects" :key="'rproj-' + proj.id" class="recent-item" v-ripple>
+            <q-item v-for="proj in recentProjects" :key="'rproj-' + proj.id" class="recent-item clickable" v-ripple @click="navigateTo('/projects')">
               <q-item-section avatar class="q-py-xs">
                 <q-avatar rounded size="40px" class="thumbnail-avatar">
                   <q-img v-if="proj.fotoPaths && proj.fotoPaths.length > 0" :src="convertFileSrc(proj.fotoPaths[0]!)" class="thumbnail-img" fit="cover" />
@@ -143,7 +143,7 @@ Bietet einen Schnellüberblick über den gesamten Bestand:
       </q-card-section>
       <q-card-section class="q-pt-none" v-if="lowStockFabrics.length > 0">
         <q-list dense separator>
-          <q-item v-for="fab in lowStockFabrics" :key="'ls-' + fab.id" class="low-stock-item" v-ripple>
+          <q-item v-for="fab in lowStockFabrics" :key="'ls-' + fab.id" class="low-stock-item clickable" v-ripple @click="navigateTo('/fabrics')">
             <q-item-section avatar>
               <q-avatar rounded size="40px" class="thumbnail-avatar">
                 <q-img v-if="fab.fotoPath" :src="convertFileSrc(fab.fotoPath)" class="thumbnail-img" fit="cover" />
@@ -173,7 +173,7 @@ Bietet einen Schnellüberblick über den gesamten Bestand:
     <h6 class="section-title text-grey-8 q-mt-lg q-mb-sm">Active Projects</h6>
     <div class="row q-col-gutter-md q-mb-lg">
       <div v-for="proj in activeProjects" :key="'ap-' + proj.id" class="col-xs-12 col-md-4">
-        <q-card class="glass border-radius-all project-card" flat v-ripple>
+        <q-card class="glass border-radius-all project-card clickable" flat v-ripple @click="navigateTo('/projects')">
           <q-img v-if="proj.fotoPaths && proj.fotoPaths.length > 0" :src="convertFileSrc(proj.fotoPaths[0]!)" class="project-card-image border-radius-top" fit="cover" height="140px">
             <div class="absolute-bottom text-subtitle2 text-weight-bold">{{ proj.name }}</div>
           </q-img>
@@ -226,9 +226,12 @@ Bietet einen Schnellüberblick über den gesamten Bestand:
  *
  * Lädt beim Mounten alle Daten aus den Pinia-Stores und stellt sie
  * in übersichtlichen Dashboard-Komponenten dar.
+ * Alle relevanten Elemente sind klickbar und navigieren per Vue-Router
+ * zur entsprechenden Detailseite.
  */
 
 import { onBeforeMount, ref, computed } from 'vue';
+import { useRouter } from 'vue-router';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { debug } from '@tauri-apps/plugin-log';
 
@@ -265,6 +268,19 @@ import {
 // Generic Inputs
 import GenericInputs from 'src/components/generic/GenericInputs.vue';
 import { toBase64 } from 'src/utils';
+
+// Router-Instanz für Navigation
+const router = useRouter();
+
+/**
+ * Navigiert zur angegebenen Route.
+ * Wird von allen klickbaren Dashboard-Elementen verwendet.
+ *
+ * @param path - Der Zielpfad (z. B. '/fabrics', '/patterns', '/projects')
+ */
+const navigateTo = (path: string): void => {
+  router.push(path);
+};
 
 // Store-Instanzen
 const fabricStore = useFabricStore();
@@ -401,6 +417,14 @@ const cancelAddProject = () => projectCancel(undefined, showAddProjectDialog);
  * DashboardPage – Spezifische Styles.
  * Glas-Effekte sind in src/css/app.scss definiert.
  */
+
+/**
+ * Klickbare Elemente erhalten einen Pointer-Cursor,
+ * um die Interaktivität visuell zu signalisieren.
+ */
+.clickable {
+  cursor: pointer;
+}
 
 .stat-card {
   transition: transform 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
