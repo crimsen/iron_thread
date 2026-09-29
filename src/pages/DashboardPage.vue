@@ -151,13 +151,17 @@ Bietet einen Schnellüberblick über den gesamten Bestand:
               </q-avatar>
             </q-item-section>
             <q-item-section>
-              <q-item-label class="text-weight-medium">{{ fab.name || 'Unnamed' }}</q-item-label>
+              <q-item-label class="text-weight-medium">
+                <!-- Warn-Icon als visuelle Hervorhebung des knappen Bestands -->
+                <q-icon name="warning" size="16px" color="orange" class="q-mr-xs" />
+                {{ fab.name || 'Unnamed' }}
+              </q-item-label>
               <q-item-label caption>{{ fab.producer || '—' }}</q-item-label>
             </q-item-section>
             <q-item-section side>
               <div class="column items-end">
-                <span class="text-weight-bold text-negative">{{ fab.length ?? '—' }} m</span>
-                <span class="text-caption text-grey-6">left</span>
+                <span class="text-caption text-grey-6">Used: {{ formatMeters(fab.usedLength) }}</span>
+                <span class="text-weight-bold text-negative">{{ formatMeters(fab.remainingLength) }} left</span>
               </div>
             </q-item-section>
           </q-item>
@@ -237,6 +241,7 @@ import { debug } from '@tauri-apps/plugin-log';
 
 // Stores
 import { useFabricStore } from 'src/stores/fabricStore';
+import { useFabricXProject } from 'src/stores/fabricXProject';
 import { usePatternStore } from 'src/stores/patternStore';
 import { useProjectStore } from 'src/stores/projectStore';
 
@@ -244,6 +249,9 @@ import { useProjectStore } from 'src/stores/projectStore';
 import type { Fabric } from 'src/types/extendedFabric';
 import type { Pattern } from 'src/types/extendedPattern';
 import type { Project } from 'src/types/extendenProject';
+
+// Low-Stock-Logik (geteilt mit FabricCard.vue)
+import { computeFabricStockUsage, isFabricLowStock } from 'src/utils/fabricStock';
 
 // Models (Schema + Empty + Save/Cancel-Helper)
 import {
@@ -284,24 +292,61 @@ const navigateTo = (path: string): void => {
 
 // Store-Instanzen
 const fabricStore = useFabricStore();
+const fabricXProjectStore = useFabricXProject();
 const patternStore = usePatternStore();
 const projectStore = useProjectStore();
 
-// Daten beim Mounten laden
+// Daten beim Mounten laden (inkl. Verbrauchsdaten für die Low-Stock-Bewertung)
 onBeforeMount(async () => {
   await debug('DashboardPage: loading all stores');
   await Promise.all([
     fabricStore.loadFabrics(),
+    fabricXProjectStore.loadingFabricXProject(),
     patternStore.loadPatterns(),
     projectStore.loadProjects(),
   ]);
   await debug('DashboardPage: all stores loaded');
 });
 
-// Low-Stock-Schwellwert
-const LOW_STOCK_THRESHOLD = 1.0;
+/**
+ * Ein Eintrag im Low-Stock-Widget: Ein Stoff erweitert um die berechneten
+ * Bestandskennzahlen (verbrauchte und verbleibende Länge in Metern).
+ */
+type LowStockFabric = Fabric & {
+  /** Über alle Projekte verbrauchte Länge in Metern. */
+  usedLength: number;
+  /** Verbleibende Länge in Metern (Gesamtlänge − Verbrauch, nie negativ). */
+  remainingLength: number;
+};
 
-// Recently Added (5 neueste pro Kategorie, nach ID absteigend)
+/**
+ * Low Stock Fabrics: Alle Stoffe, deren **Restbestand** knapp wird.
+ *
+ * Die Bewertung basiert – anders als früher – nicht auf der absoluten
+ * Gesamtlänge, sondern auf der verbleibenden Länge nach Abzug des Verbrauchs
+ * (`fabricLength` aus `fabric_x_project`). Die Schwellwerte sind zentral in
+ * `src/utils/fabricStock.ts` definiert und identisch zu `FabricCard.vue`.
+ * Die Liste wird nach dem kritischsten Restbestand (aufsteigend) sortiert.
+ */
+const lowStockFabrics = computed<LowStockFabric[]>(() =>
+  fabricStore.fabrics
+    .map((fabric) => {
+      const usedLength = fabricXProjectStore.getUsageByFabricId(fabric.id);
+      const { remainingLength } = computeFabricStockUsage(fabric.length ?? 0, usedLength);
+      return { ...fabric, usedLength, remainingLength };
+    })
+    .filter((fabric) => isFabricLowStock(fabric.length ?? 0, fabric.remainingLength))
+    .sort((a, b) => a.remainingLength - b.remainingLength),
+);
+
+/**
+ * Formatiert eine Meterangabe einheitlich mit einer Nachkommastelle.
+ *
+ * @param meters - Länge in Metern.
+ * @returns Formatierter String, z. B. `"3.5 m"`.
+ */
+const formatMeters = (meters: number): string => `${meters.toFixed(1)} m`;
+
 const recentFabrics = computed<Fabric[]>(() =>
   [...fabricStore.fabrics].sort((a, b) => b.id - a.id).slice(0, 5),
 );
@@ -310,11 +355,6 @@ const recentPatterns = computed<Pattern[]>(() =>
 );
 const recentProjects = computed<Project[]>(() =>
   [...projectStore.projects].sort((a, b) => b.id - a.id).slice(0, 5),
-);
-
-// Low Stock Fabrics
-const lowStockFabrics = computed<Fabric[]>(() =>
-  fabricStore.fabrics.filter((f) => f.length != null && f.length < LOW_STOCK_THRESHOLD),
 );
 
 // Active Projects (3 neueste)

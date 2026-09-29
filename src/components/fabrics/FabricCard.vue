@@ -169,6 +169,7 @@ import GenericInputs from '../generic/GenericInputs.vue';
 import LoadingOverlay from 'src/components/generic/LoadingOverlay.vue';
 import { emitSave, schema, emitCancel, emitDelete } from './models';
 import { toBase64 } from 'src/utils';
+import { isFabricLowStock } from 'src/utils/fabricStock';
 
 // ─── Stores ──────────────────────────────────────────────────
 const kindOfFabricStore = useKindOfFabricStore();
@@ -263,22 +264,22 @@ const usedLength = computed(() => {
 
 /**
  * Verbleibende Länge: Gesamtlänge minus verbrauchte Länge.
- * Kann negativ werden, falls mehr verbraucht als vorhanden ist.
+ * Wird nie negativ (Minimum 0).
+ * Die eigentliche Berechnungslogik liegt zentral in `src/utils/fabricStock.ts`,
+ * damit Dashboard und FabricCard identisch rechnen.
  */
 const remainingLength = computed(() => {
   return Math.max(0, (props.fabric.length ?? 0) - usedLength.value);
 });
 
 /**
- * Schwellwert für "Low Stock": 
+ * Kennzeichnet "Low Stock" über die zentrale Logik aus `src/utils/fabricStock.ts`:
  * - Weniger als 10 % der Gesamtlänge sind übrig ODER
- * - Weniger als 0.5 Meter sind übrig
+ * - Weniger als 0,5 Meter sind übrig
+ * Die Priorität hat der Restbestand (abzüglich Verbrauch), nicht die Gesamtlänge.
  */
 const isLowStock = computed(() => {
-  const total = props.fabric.length ?? 0;
-  if (total <= 0) return false;
-  const remaining = remainingLength.value;
-  return remaining < total * 0.1 || remaining < 0.5;
+  return isFabricLowStock(props.fabric.length ?? 0, remainingLength.value);
 });
 
 /**

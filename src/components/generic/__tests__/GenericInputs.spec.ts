@@ -80,7 +80,15 @@ describe('GenericInputs.vue', () => {
         template: '<button class="stub-btn" :disabled="disable">{{ label }}<slot /></button>',
         props: ['disable', 'label'],
       },
-const projectSchema: FieldConfigProject[] = [
+      'q-chip': { template: '<span class="stub-chip"><slot /></span>', props: ['color', 'text-color'] },
+    },
+    directives: {
+      ripple: { mounted: vi.fn() },
+      'close-popup': { mounted: vi.fn() },
+    },
+  };
+
+  const projectSchema: FieldConfigProject[] = [
     { key: 'name', label: 'Name', type: 'text' },
     { key: 'size', label: 'Size', type: 'number' },
   ];
@@ -162,7 +170,8 @@ const projectSchema: FieldConfigProject[] = [
       global: globalStubs,
     });
     const btns = wrapper.findAll('button.stub-btn');
-    const save = btns.filter((b) => b.text() === 'Save')[0];
+    // Non-null-Assertion: der Filter liefert den Save-Button garantiert
+    const save = btns.filter((b) => b.text() === 'Save')[0]!;
     expect(save).toBeDefined();
     expect(save.attributes('disabled')).toBeUndefined();
   });
@@ -207,10 +216,3 @@ const projectSchema: FieldConfigProject[] = [
     expect(wrapper.emitted('cancel')).toBeTruthy();
   });
 });
-      'q-chip': { template: '<span class="stub-chip"><slot /></span>', props: ['color', 'text-color'] },
-    },
-    directives: {
-      ripple: { mounted: vi.fn() },
-      'close-popup': { mounted: vi.fn() },
-    },
-  };
