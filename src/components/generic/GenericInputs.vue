@@ -15,78 +15,78 @@
 
     <q-card class="glass border-radius-all">
       <q-toolbar v-if="title">{{ title }}</q-toolbar>
-      <q-card-section class="column q-gutter-sm">
-        <div v-for="field in schema" :key="field.key">
-          <!-- Photo/image upload for fabrics and projects -->
-          <div v-if="field.type == 'fotoPath'" class="column items-center">
-            <GenericPhoto v-model="modelCopy[field.key]" @update:file="updateFile" />
-          </div>
-          <!-- PDF upload for patterns (GenericFile) -->
-          <div v-else-if="field.type == 'filePath'" class="column items-center">
-            <GenericFile v-model="modelCopy[field.key]" @update:file="updateFile" />
-          </div>
-          <KindOfFabricSelect
-            v-else-if="field.type == 'KindOfFabricSelect'"
+    <q-card-section class="column q-gutter-sm">
+      <div v-for="field in schema" :key="field.key">
+        <!-- Photo/image upload for fabrics and projects -->
+        <div v-if="field.type == 'fotoPath'" class="column items-center">
+          <GenericPhoto v-model="modelCopy[field.key]" @update:file="updateFile" />
+        </div>
+        <!-- PDF upload for patterns (GenericFile) -->
+        <div v-else-if="field.type == 'filePath'" class="column items-center">
+          <GenericFile v-model="modelCopy[field.key]" @update:file="updateFile" />
+        </div>
+        <KindOfFabricSelect
+          v-else-if="field.type == 'KindOfFabricSelect'"
+          v-model="modelCopy[field.key]"
+        />
+        <FabricSelect
+          v-else-if="field.type == 'ModifyFabrics'"
+          v-model="modelCopy[field.key]"
+          :label="field.label"
+          :type="field.type"
+        />
+        <div v-else-if="field.type == 'ModifyPatterns'" class="q-pa-sm">
+          <PatternSelect v-model="modelCopy[field.key]" />
+        </div>
+        <div v-else-if="field.type == 'MultipleFotos'" class="column items-center" style="width: 100%">
+          <GenericMultiPhoto
             v-model="modelCopy[field.key]"
-          />
-          <FabricSelect
-            v-else-if="field.type == 'ModifyFabrics'"
-            v-model="modelCopy[field.key]"
-            :label="field.label"
-            :type="field.type"
-          />
-          <div v-else-if="field.type == 'ModifyPatterns'" class="q-pa-sm">
-            <PatternSelect v-model="modelCopy[field.key]" />
-          </div>
-          <div v-else-if="field.type == 'MultipleFotos'" class="column items-center" style="width: 100%">
-            <GenericMultiPhoto
-              v-model="modelCopy[field.key]"
-              @update:base64="updateMultiBase64"
-            />
-          </div>
-          <!-- Placeholder for project selection (TODO: implement ProjectSelect component) -->
-          <div v-else-if="field.type == 'ModifyProjects'" class="q-pa-sm text-grey text-center">
-            <q-chip v-if="modelCopy[field.key]?.length > 0" color="primary" text-color="white">
-              {{ modelCopy[field.key].length }} Projekt(e) zugeordnet
-            </q-chip>
-            <div v-else class="text-caption">Keine Projekte zugeordnet</div>
-          </div>
-          <q-input
-            v-else-if="field.type == 'number'"
-            v-model.number="modelCopy[field.key]"
-            :label="field.label"
-            :type="field.type"
-            :readonly="field.readonly"
-          />
-          <q-input
-            v-else
-            v-model="modelCopy[field.key]"
-            :label="field.label"
-            :readonly="field.readonly"
+            @update:base64="updateMultiBase64"
           />
         </div>
-      </q-card-section>
-      <q-card-actions left>
-        <q-btn
-          v-if="deletable"
-          class="glass-btn glass-bg-negative glass-text border-radius-all"
-          label="Delete"
-          @click="deleteModelValue"
-        >
-        </q-btn>
-        <q-btn
-          class="glass-btn glass-bg-negative glass-text border-radius-all"
-          label="Cancel"
-          @click="emits('cancel')"
+        <!-- Placeholder for project selection (TODO: implement ProjectSelect component) -->
+        <div v-else-if="field.type == 'ModifyProjects'" class="q-pa-sm text-grey text-center">
+          <q-chip v-if="modelCopy[field.key]?.length > 0" color="primary" text-color="white">
+            {{ modelCopy[field.key].length }} Projekt(e) zugeordnet
+          </q-chip>
+          <div v-else class="text-caption">Keine Projekte zugeordnet</div>
+        </div>
+        <q-input
+          v-else-if="field.type == 'number'"
+          v-model.number="modelCopy[field.key]"
+          :label="field.label"
+          :type="field.type"
+          :readonly="field.readonly"
         />
-        <q-btn
-          class="glass-btn glass-bg-primary glass-text border-radius-all"
-          label="Save"
-          :disable="loading"
-          @click="saveModelValue"
-        ></q-btn>
-      </q-card-actions>
-    </q-card>
+        <q-input
+          v-else
+          v-model="modelCopy[field.key]"
+          :label="field.label"
+          :readonly="field.readonly"
+        />
+      </div>
+    </q-card-section>
+    <q-card-actions left>
+      <q-btn
+        v-if="deletable"
+        class="glass-btn glass-bg-negative glass-text border-radius-all"
+        label="Delete"
+        @click="deleteModelValue"
+      >
+      </q-btn>
+      <q-btn
+        class="glass-btn glass-bg-negative glass-text border-radius-all"
+        label="Cancel"
+        @click="emits('cancel')"
+      />
+      <q-btn
+        class="glass-btn glass-bg-primary glass-text border-radius-all"
+        label="Save"
+        :disable="loading"
+        @click="saveModelValue"
+      ></q-btn>
+    </q-card-actions>
+  </q-card>
   </div><!-- /.generic-inputs-wrapper -->
 </template>
 <script setup lang="ts" generic="T extends Record<string, any>">
@@ -139,9 +139,9 @@ const props = defineProps<{
   schema: FieldConfigFabric[] | FieldConfigProject[] | FieldConfigPattern[] | FieldConfigKindOfFabric[];
   title?: string;
   deletable?: boolean;
-  /** Wenn true, wird eine Lade-Überlagerung (LoadingOverlay) über dem Formular eingeblendet. */
+  /** Whether a loading overlay should be shown (e.g. during save/delete operations) */
   loading?: boolean;
-  /** Optionaler Label-Text für den LoadingOverlay; Standard ist "Saving..." */
+  /** Optional label text for the loading overlay */
   loadingLabel?: string;
 }>();
 
