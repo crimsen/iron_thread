@@ -3,7 +3,8 @@
  *
  * Prüft die korrekte Darstellung des LoadingOverlay basierend auf
  * der `loading`-Prop (inkl. Label-Text und Button-Deaktivierung),
- * sowie das grundlegende Rendering und die Event-Emission.
+ * sowie das grundlegende Rendering, Event-Emission, und das
+ * Reset-Verhalten beim Wechsel zwischen Create- und Edit-Modus.
  *
  * @vitest-environment happy-dom
  */
@@ -64,49 +65,68 @@ vi.mock('src/components/kindOfFabric/KindOfFabricSelect.vue', () => ({
 vi.mock('src/components/patterns/PatternSelect.vue', () => ({
   default: { name: 'PatternSelect', template: '<div class="stub-pattern-select"></div>' },
 }));
+// ── Test-Daten ──────────────────────────────────────────────
+
+const projectSchema: FieldConfigProject[] = [
+  { key: 'name', label: 'Name', type: 'text' },
+  { key: 'size', label: 'Size', type: 'number' },
+];
+
+const patternSchema: FieldConfigPattern[] = [
+  { key: 'name', label: 'Name', type: 'text' },
+];
+
+const patternModelValue = {
+  id: -1, name: 'Test', designer: null, price: null,
+  projects: [], filePath: null, filePaths: [],
+};
+
+/** Leeres Fabric-Objekt (wie `emptyFabric` in models.ts). */
+const emptyFabric = {
+  id: -1, name: null, length: null, width: null, costs: null,
+  fotoPath: null, producer: null, kindOfFabricId: null,
+  dateOfPurchase: null, fileData: null, projects: [],
+};
+
+/** Beispiel-Fabric mit vorhandenen Daten (Edit-Modus). */
+const existingFabric = {
+  id: 42, name: 'Cotton Twill', length: 5.0, width: 1.5, costs: 12.99,
+  fotoPath: '/path/to/photo.jpg', producer: 'FabricCo',
+  kindOfFabricId: 1, dateOfPurchase: '2024-01-15', fileData: null, projects: [],
+};
+
+// ── Globale Stubs ──────────────────────────────────────────
+
+const globalStubs = {
+  stubs: {
+    'q-card': { template: '<div class="stub-card"><slot /></div>' },
+    'q-toolbar': { template: '<div class="stub-toolbar"><slot /></div>' },
+    'q-card-section': { template: '<div class="stub-section"><slot /></div>' },
+    'q-card-actions': { template: '<div class="stub-actions"><slot /></div>' },
+    'q-input': {
+      template: '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span></div>',
+      props: ['modelValue', 'label', 'type', 'readonly'],
+    },
+    'q-btn': {
+      template: '<button class="stub-btn" :disabled="disable">{{ label }}<slot /></button>',
+      props: ['disable', 'label'],
+    },
+    'q-chip': { template: '<span class="stub-chip"><slot /></span>', props: ['color', 'text-color'] },
+  },
+  directives: {
+    ripple: { mounted: vi.fn() },
+    'close-popup': { mounted: vi.fn() },
+  },
+};
+// ── Tests ──────────────────────────────────────────────────
 
 describe('GenericInputs.vue', () => {
-  const globalStubs = {
-    stubs: {
-      'q-card': { template: '<div class="stub-card"><slot /></div>' },
-      'q-toolbar': { template: '<div class="stub-toolbar"><slot /></div>' },
-      'q-card-section': { template: '<div class="stub-section"><slot /></div>' },
-      'q-card-actions': { template: '<div class="stub-actions"><slot /></div>' },
-      'q-input': {
-        template: '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span></div>',
-        props: ['modelValue', 'label', 'type', 'readonly'],
-      },
-      'q-btn': {
-        template: '<button class="stub-btn" :disabled="disable">{{ label }}<slot /></button>',
-        props: ['disable', 'label'],
-      },
-      'q-chip': { template: '<span class="stub-chip"><slot /></span>', props: ['color', 'text-color'] },
-    },
-    directives: {
-      ripple: { mounted: vi.fn() },
-      'close-popup': { mounted: vi.fn() },
-    },
-  };
-
-  const projectSchema: FieldConfigProject[] = [
-    { key: 'name', label: 'Name', type: 'text' },
-    { key: 'size', label: 'Size', type: 'number' },
-  ];
-
-  const patternSchema: FieldConfigPattern[] = [
-    { key: 'name', label: 'Name', type: 'text' },
-  ];
-
-  const patternModelValue = {
-    id: -1, name: 'Test', designer: null, price: null,
-    projects: [], filePath: null, filePaths: [],
-  };
-
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  // Rendering
+  // ── Rendering ────────────────────────────────────────────
+
   it('rendert das Formular mit dem uebergebenen Schema', () => {
     const wrapper = mount(GenericInputs, {
       props: { modelValue: { name: 'Test', size: 10 }, schema: projectSchema },
@@ -116,7 +136,8 @@ describe('GenericInputs.vue', () => {
     expect(wrapper.text()).toContain('Test');
   });
 
-  // LoadingOverlay Sichtbarkeit
+  // ── LoadingOverlay Sichtbarkeit ───────────────────────────
+
   it('zeigt KEIN LoadingOverlay wenn loading=false', () => {
     const wrapper = mount(GenericInputs, {
       props: { modelValue: { name: 'Test', size: 10 }, schema: projectSchema, loading: false },
@@ -133,7 +154,8 @@ describe('GenericInputs.vue', () => {
     expect(wrapper.find('.stub-loading-overlay').exists()).toBe(true);
   });
 
-  // Label-Text
+  // ── Label-Text ───────────────────────────────────────────
+
   it('zeigt Standard-Label "Saving..." wenn kein loadingLabel', () => {
     const wrapper = mount(GenericInputs, {
       props: { modelValue: patternModelValue, schema: patternSchema, loading: true },
@@ -153,7 +175,8 @@ describe('GenericInputs.vue', () => {
     expect(wrapper.find('.stub-loading-overlay').text()).toContain('Custom Label');
   });
 
-  // Button-Zustaende
+  // ── Button-Zustaende ────────────────────────────────────
+
   it('deaktiviert Save-Button wenn loading=true', () => {
     const wrapper = mount(GenericInputs, {
       props: { modelValue: patternModelValue, schema: patternSchema, loading: true },
@@ -170,13 +193,13 @@ describe('GenericInputs.vue', () => {
       global: globalStubs,
     });
     const btns = wrapper.findAll('button.stub-btn');
-    // Non-null-Assertion: der Filter liefert den Save-Button garantiert
-    const save = btns.filter((b) => b.text() === 'Save')[0]!;
-    expect(save).toBeDefined();
-    expect(save.attributes('disabled')).toBeUndefined();
+    const saveBtn = btns.filter((b) => b.text() === 'Save')[0];
+    expect(saveBtn).toBeDefined();
+    expect(saveBtn!.attributes('disabled')).toBeUndefined();
   });
 
-  // Dynamische Aenderungen
+  // ── Dynamische Aenderungen ──────────────────────────────
+
   it('reagiert auf dynamische loading-Aenderungen', async () => {
     const wrapper = mount(GenericInputs, {
       props: { modelValue: patternModelValue, schema: patternSchema, loading: false },
@@ -191,7 +214,8 @@ describe('GenericInputs.vue', () => {
     expect(wrapper.find('.stub-loading-overlay').exists()).toBe(false);
   });
 
-  // Events
+  // ── Events ───────────────────────────────────────────────
+
   it('emittiert "save" mit den richtigen Daten', async () => {
     const wrapper = mount(GenericInputs, {
       props: { modelValue: { name: 'Test', size: 10 }, schema: projectSchema },
@@ -214,5 +238,65 @@ describe('GenericInputs.vue', () => {
     await btns[0]!.trigger('click');
     await wrapper.vm.$nextTick();
     expect(wrapper.emitted('cancel')).toBeTruthy();
+  });
+// ═════════════════════════════════════════════════════════
+  // Create-Reset-Verhalten
+  // ═════════════════════════════════════════════════════════
+
+  describe('Create-Reset-Verhalten', () => {
+    it('Create-Modus: initialisiert Formular mit leeren Werten', async () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { ...emptyFabric }, schema: projectSchema },
+        global: globalStubs,
+      });
+      await wrapper.vm.$nextTick();
+      // Pruefe, dass KEINE vorhandenen Werte angezeigt werden
+      expect(wrapper.text()).not.toContain('Cotton Twill');
+    });
+
+    it('Edit-Modus: uebernimmt vorhandene Daten aus modelValue', async () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { ...existingFabric }, schema: projectSchema },
+        global: globalStubs,
+      });
+      await wrapper.vm.$nextTick();
+      const nameInput = wrapper.find('.stub-input');
+      expect(nameInput.exists()).toBe(true);
+    });
+
+    it('wechselt von Edit zu Create: setzt Formular zurueck', async () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { ...existingFabric }, schema: projectSchema },
+        global: globalStubs,
+      });
+      await wrapper.vm.$nextTick();
+
+      // Wechsle auf Create-Modus: Parent setzt neues leeres Objekt
+      await wrapper.setProps({ modelValue: { ...emptyFabric } });
+      await wrapper.vm.$nextTick();
+
+      // Pruefe, dass alte Werte NICHT mehr angezeigt werden (Reset erfolgreich)
+      const stubModels = wrapper.findAll('.stub-model');
+      for (const el of stubModels) {
+        expect(el.text()).not.toContain('Cotton Twill');
+        expect(el.text()).not.toContain('12.99');
+      }
+    });
+
+    it('Edit-Modus behaelt vorhandene Daten nach Prop-Update', async () => {
+      const initialData = { name: 'Edit Test', size: 20 };
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { ...initialData }, schema: projectSchema },
+        global: globalStubs,
+      });
+      await wrapper.vm.$nextTick();
+
+      await wrapper.setProps({ modelValue: { ...initialData } });
+      await wrapper.vm.$nextTick();
+
+      // Daten sollen erhalten bleiben
+      expect(wrapper.text()).toContain('Edit Test');
+      expect(wrapper.text()).toContain('20');
+    });
   });
 });

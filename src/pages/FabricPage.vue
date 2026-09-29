@@ -14,7 +14,7 @@
 
     <q-page-sticky position="bottom-right" :offset="[18, 18]">
       <q-btn class="glass-btn fab-glass glass-text" fab icon="add"
-        @click="showAddFabricDialog = !showAddFabricDialog" />
+        @click="openAddFabricDialog" />
     </q-page-sticky>
   </q-page>
 </template>
@@ -41,6 +41,18 @@ const fabricStore = useFabricStore();
 const fab = ref({ ...emptyFabric });
 
 const showAddFabricDialog = ref<boolean>(false);
+
+/**
+ * Öffnet den Dialog zum Hinzufügen einer neuen Fabric.
+ * Setzt das Formular auf leere Werte zurück, um zu verhindern,
+ * dass alte Werte aus vorherigen Editier-Dialogen übernommen werden.
+ * Erzeugt eine neue Objekt-Referenz, damit der watch in GenericInputs
+ * die Aktualisierung von modelCopy auslöst.
+ */
+const openAddFabricDialog = () => {
+  fab.value = { ...emptyFabric };
+  showAddFabricDialog.value = true;
+};
 
 /**
  * Lokaler Loading-State für die Speicher-Operation.

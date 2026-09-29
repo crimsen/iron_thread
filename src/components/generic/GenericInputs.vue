@@ -93,50 +93,88 @@
   </div><!-- /.generic-inputs-wrapper -->
 </template>
 <script setup lang="ts" generic="T extends Record<string, any>">
-import { onBeforeMount, ref, watch, computed } from 'vue';
+import { ref, watch, computed } from 'vue';
 import KindOfFabricSelect from '../kindOfFabric/KindOfFabricSelect.vue';
 import GenericPhoto from './GenericPhoto.vue';
 import GenericFile from './GenericFile.vue';
 import GenericMultiPhoto from './GenericMultiPhoto.vue';
 import LoadingOverlay from './LoadingOverlay.vue';
 import type { FieldConfigFabric, FieldConfigKindOfFabric, FieldConfigProject, FieldConfigPattern } from './genericType';
-import { debug, info } from '@tauri-apps/plugin-log';
+import { debug } from '@tauri-apps/plugin-log';
 import FabricSelect from '../fabrics/FabricSelect.vue';
 import PatternSelect from '../patterns/PatternSelect.vue';
 
-
-onBeforeMount(async () => {
-  await info(`mop: ${JSON.stringify(modelValue.value)}`);
-  await info(`schema: ${JSON.stringify(props.schema)}`);
-});
-
+// ── v-model Binding ─────────────────────────────────────────
+/**
+ * Das v-model von GenericInputs. Wird vom Parent über `v-model` gebunden.
+ *
+ * Bei Create (Hinzufügen): Der Parent übergibt ein neues, leeres Objekt
+ * (z. B. `{ ...emptyFabric }`), das über den Watch unten in modelCopy
+ * kopiert wird.
+ *
+ * Bei Edit (Bearbeiten): Der Parent übergibt eine Deep Copy des Originals
+ * (z. B. `JSON.parse(JSON.stringify(project))`), damit unabhängig
+ * vom Original gearbeitet wird.
+ */
 const modelValue = defineModel<T>({ required: true });
-const modelCopy = ref<T>({ ...modelValue.value });
 
-const updateFile = (value: File | undefined) => {
-  file.value = value;
-};
-
-const file = ref<File>();
+// ── Lokale Arbeitskopie ──────────────────────────────────────
+/**
+ * Lokale Arbeitskopie des Models für die v-model-Bindung im Formular.
+ *
+ * Wird über den Watch bei jeder Änderung von `modelValue` synchronisiert.
+ * Die flache Kopie ({ ...newVal }) verhindert direkte Mutation des Originals
+ * durch die Formular-Inputs.
+ *
+ * **Reset-Verhalten (Create):**
+ * Wenn der Parent ein neues Objekt setzt (z. B. `fab.value = { ...emptyFabric }`),
+ * ändert sich die Referenz von `modelValue.value`. Der Watch feuert und
+ * überschreibt `modelCopy` mit den leeren Werten. Dadurch werden alte Daten
+ * aus vorherigen Edit-Durchläufen zuverlässig entfernt.
+ *
+ * **Edit-Verhalten:**
+ * Der Parent übergibt eine Deep Copy des zu bearbeitenden Datensatzes.
+ * Da auch hier eine neue Objekt-Referenz gesetzt wird, feuert der Watch
+ * und kopiert die vorhandenen Daten nach modelCopy.
+ */
+const modelCopy = ref<T>({} as T);
 
 /**
- * Pending base64-encoded new photos for MultipleFotos (GenericMultiPhoto).
- * These are converted to base64 immediately when the user selects files.
+ * Synchronisiert modelCopy immer dann, wenn modelValue sich ändert.
+ *
+ * - `immediate: true` → Initialisiert modelCopy beim ersten Mounten
+ * - `deep: true` → Erkennt auch tiefe Mutationen im modelValue-Objekt
+ *
+ * Wichtig: Bei Create übergibt der Parent ein NEUES leeres Objekt als Referenz.
+ * Dadurch ändert sich der Rückgabewert von `() => modelValue.value`, und der
+ * Watch feuert zuverlässig – selbst wenn die Komponente gemountet bleibt
+ * (wie bei Quasar's `<q-dialog>` ohne `v-if`).
  */
-const pendingBase64Array = ref<string[]>([]);
-
-/** Update handler for multiple photo base64 data from GenericMultiPhoto. */
-const updateMultiBase64 = (base64Arr: string[]) => {
-  pendingBase64Array.value = base64Arr;
-};
-
 watch(
   () => modelValue.value,
   (newVal: T) => {
     modelCopy.value = { ...newVal };
   },
-  { deep: true },
+  { deep: true, immediate: true },
 );
+
+// ── Datei-Handling ──────────────────────────────────────────
+const file = ref<File>();
+
+const updateFile = (value: File | undefined) => {
+  file.value = value;
+};
+
+/**
+ * Ausstehende Base64-kodierte Fotos für MultipleFotos (GenericMultiPhoto).
+ * Werden sofort beim Datei-Auswählen konvertiert.
+ */
+const pendingBase64Array = ref<string[]>([]);
+
+/** Update-Handler für Base64-Daten von GenericMultiPhoto. */
+const updateMultiBase64 = (base64Arr: string[]) => {
+  pendingBase64Array.value = base64Arr;
+};
 
 const props = defineProps<{
   schema: FieldConfigFabric[] | FieldConfigProject[] | FieldConfigPattern[] | FieldConfigKindOfFabric[];

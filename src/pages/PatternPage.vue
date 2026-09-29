@@ -25,7 +25,7 @@ for adding new patterns via a dialog.
         class="glass-btn fab-glass glass-text"
         fab
         icon="add"
-        @click="showAddPatternDialog = !showAddPatternDialog"
+        @click="openAddPatternDialog"
       />
     </q-page-sticky>
   </q-page>
@@ -42,6 +42,16 @@ import { savePdfToDisk } from 'src/utils';
 const fab = ref({ ...emptyPattern });
 
 const showAddPatternDialog = ref<boolean>(false);
+
+/**
+ * Öffnet den Dialog zum Hinzufügen eines neuen Patterns.
+ * Setzt das Formular auf leere Werte zurück (neue Objekt-Referenz),
+ * damit alte Daten aus vorherigen Edit-Vorgängen nicht übernommen werden.
+ */
+const openAddPatternDialog = () => {
+  fab.value = { ...emptyPattern };
+  showAddPatternDialog.value = true;
+};
 
 /**
  * Save a new pattern with optional PDF file upload.

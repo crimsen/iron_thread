@@ -16,7 +16,7 @@
         class="glass-btn fab-glass glass-text"
         fab
         icon="add"
-        @click="showAddProjectDialog = !showAddProjectDialog"
+        @click="openAddProjectDialog"
       />
     </q-page-sticky>
   </q-page>
@@ -35,6 +35,16 @@ const projectStore = useProjectStore();
 const fab = ref({ ...emptyProject });
 
 const showAddProjectDialog = ref<boolean>(false);
+
+/**
+ * Öffnet den Dialog zum Hinzufügen eines neuen Projekts.
+ * Setzt das Formular auf leere Werte zurück (neue Objekt-Referenz),
+ * damit alte Daten aus vorherigen Edit-Vorgängen nicht übernommen werden.
+ */
+const openAddProjectDialog = () => {
+  fab.value = { ...emptyProject };
+  showAddProjectDialog.value = true;
+};
 
 const save = async (project: Project, file: File | undefined = undefined) => {
   // Activate loading overlay before base64 conversion and backend save call
