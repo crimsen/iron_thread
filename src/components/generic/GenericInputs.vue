@@ -34,6 +34,9 @@
           v-model="modelCopy[field.key]"
           :label="field.label"
           :type="field.type"
+          :readonly="field.readonly"
+          :classes="'column'"
+          :subclass="'q-gutter-sm'"
         />
         <div v-else-if="field.type == 'ModifyPatterns'" class="q-pa-sm">
           <PatternSelect v-model="modelCopy[field.key]" />
