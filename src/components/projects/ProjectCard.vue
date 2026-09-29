@@ -1,5 +1,17 @@
 <template>
-  <q-card class="glass q-ma-sm border-radius-all" v-ripple @click="openProject">
+  <q-card
+    class="glass q-ma-sm border-radius-all"
+    v-ripple
+    @click="openProject"
+    style="position: relative"
+  >
+    <!-- Loading-Overlay während des Löschvorgangs -->
+    <LoadingOverlay
+      :loading="projectStore.isLoading && isDeleting"
+      label="Projekt wird gelöscht …"
+      :absolute="true"
+    />
+
     <q-card-section horizontal>
       <div class="col-auto">
         <!-- Gallery of all photos as thumbnails -->
@@ -40,6 +52,8 @@
       </div>
     </q-card-section>
   </q-card>
+
+  <!-- Bearbeiten-Dialog -->
   <q-dialog v-model="showDialog" v-if="modifyProject">
     <GenericInputs
       v-model="modifyProject"
@@ -47,9 +61,42 @@
       :loading="projectStore.isLoading"
       @save="save"
       @cancel="cancel"
-      @delete="deleteProject"
+      @delete="requestDelete"
       deletable
     />
+  </q-dialog>
+
+  <!-- Bestätigungsdialog vor dem endgültigen Löschen -->
+  <q-dialog v-model="showConfirmDelete" persistent>
+    <q-card class="glass border-radius-all">
+      <q-card-section class="row items-center q-gutter-md">
+        <q-icon name="warning" color="negative" size="3rem" />
+        <div class="text-h6">Projekt wirklich löschen?</div>
+      </q-card-section>
+      <q-card-section class="q-pt-none">
+        <p>
+          Das Projekt <strong>{{ modifyProject?.name || 'unbekannt' }}</strong>
+          und alle zugehörigen Fotos werden endgültig gelöscht.
+        </p>
+        <p class="text-caption text-grey">
+          Verknüpfte Stoffe und Schnittmuster bleiben erhalten.
+        </p>
+      </q-card-section>
+      <q-card-actions align="right">
+        <q-btn
+          flat
+          label="Abbrechen"
+          color="primary"
+          @click="showConfirmDelete = false"
+        />
+        <q-btn
+          flat
+          label="Löschen"
+          color="negative"
+          @click="confirmDelete"
+        />
+      </q-card-actions>
+    </q-card>
   </q-dialog>
 </template>
 
@@ -59,15 +106,39 @@ import type { Project } from 'src/types/extendenProject';
 import { computed, ref } from 'vue';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import GenericInputs from '../generic/GenericInputs.vue';
-import { schema, emitCancel, emitSave } from './models';
+import LoadingOverlay from 'src/components/generic/LoadingOverlay.vue';
+import { schema, emitCancel, emitSave, emitDelete } from './models';
 import { toBase64 } from 'src/utils';
 import { info } from '@tauri-apps/plugin-log';
 
 const props = defineProps<{ project: Project }>();
 
+/**
+ * Steuert die Sichtbarkeit des Bearbeiten-Dialogs.
+ */
 const showDialog = ref(false);
+
+/**
+ * Steuert die Sichtbarkeit des Lösch-Bestätigungsdialogs.
+ */
+const showConfirmDelete = ref(false);
+
+/**
+ * Flag, ob gerade ein Löschvorgang läuft.
+ * Wird verwendet, um das LoadingOverlay spezifisch für den Löschvorgang
+ * anzuzeigen (unterscheidbar vom Speicher-Ladezustand).
+ */
+const isDeleting = ref(false);
+
+/**
+ * Kopie des aktuell bearbeiteten Projekts (Deep Copy).
+ */
 const modifyProject = ref<Project>();
 
+/**
+ * Öffnet den Bearbeiten-Dialog.
+ * Erzeugt eine tiefe Kopie des Projekts, um das Original nicht zu mutieren.
+ */
 const openProject = () => {
   // Create a deep copy to avoid mutating the original project
   modifyProject.value = JSON.parse(JSON.stringify(props.project));
@@ -118,8 +189,25 @@ const cancel = () => {
   emitCancel(modifyProject, showDialog);
 };
 
-const deleteProject = async (project: Project) => {
-  await info('click delete');
+/**
+ * Wird aufgerufen, wenn der Benutzer im GenericInputs auf "Delete" klickt.
+ * Öffnet den Bestätigungsdialog.
+ */
+const requestDelete = () => {
+  showConfirmDelete.value = true;
+};
+
+/**
+ * Bestätigt das Löschen des Projekts.
+ * Ruft emitDelete auf, das den Store deleteProject aufruft,
+ * und schließt danach beide Dialoge.
+ */
+const confirmDelete = async () => {
+  if (!modifyProject.value) return;
+  isDeleting.value = true;
+  await emitDelete(modifyProject.value, showDialog);
+  showConfirmDelete.value = false;
+  isDeleting.value = false;
 };
 </script>
 <style lang="scss" scoped></style>

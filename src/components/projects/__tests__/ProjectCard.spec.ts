@@ -1,8 +1,9 @@
 /**
  * Tests für die ProjectCard-Komponente.
  *
- * Prüft das Rendering, das Öffnen des Bearbeiten-Dialogs und
- * den Ladezustand (isLoading) während des Speichervorgangs.
+ * Prüft das Rendering, das Öffnen des Bearbeiten-Dialogs,
+ * den Ladezustand (isLoading) während des Speichervorgangs
+ * und den Löschvorgang mit Bestätigungsdialog.
  *
  * @vitest-environment happy-dom
  */
@@ -14,16 +15,14 @@ import ProjectCard from 'src/components/projects/ProjectCard.vue';
 import { useProjectStore } from 'src/stores/projectStore';
 import type { Project } from 'src/types/extendenProject';
 
-// Hilfsfunktion, um alle ausstehenden Mikrotasks zu leeren
 function flushPromises() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-// API-Mocks für den Store
 const { mockGetAll, mockSave, mockDelete } = vi.hoisted(() => ({
   mockGetAll: vi.fn().mockResolvedValue([] as Project[]),
   mockSave: vi.fn(),
-  mockDelete: vi.fn(),
+  mockDelete: vi.fn().mockResolvedValue(1),
 }));
 
 vi.mock('src/api/project', () => ({
@@ -55,6 +54,15 @@ vi.mock('src/components/generic/GenericInputs.vue', () => ({
   },
 }));
 
+// LoadingOverlay als Stub
+vi.mock('src/components/generic/LoadingOverlay.vue', () => ({
+  default: {
+    name: 'LoadingOverlay',
+    template: '<div v-if="loading" class="stub-loading-overlay"><slot /></div>',
+    props: ['loading', 'label', 'absolute'],
+  },
+}));
+
 const sampleProject: Project = {
   id: 1,
   name: 'Test Projekt',
@@ -73,11 +81,22 @@ const globalStubs = {
     'q-card-section': { template: '<div class="stub-section"><slot /></div>' },
     'q-img': { template: '<img class="stub-img" />' },
     'q-input': {
-      template: '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label></div>',
+      template: '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span>' +
+        '<label>{{ label }}</label></div>',
       props: ['modelValue', 'label'],
     },
     'q-chip': { template: '<span class="stub-chip"><slot /></span>', props: ['color', 'text-color'] },
-    'q-dialog': { template: '<div class="stub-dialog"><slot /></div>', props: ['modelValue'] },
+    'q-dialog': {
+      template: '<div class="stub-dialog" v-if="modelValue"><slot /></div>',
+      props: ['modelValue'],
+    },
+    'q-btn': {
+      template: '<button class="stub-btn" :label="label"' +
+        ' @click="$attrs.onClick || (() => {})"><slot />{{ label }}</button>',
+      props: ['label', 'color', 'flat'],
+    },
+    'q-icon': { template: '<span class="stub-icon"><slot /></span>', props: ['name', 'color', 'size'] },
+    'q-card-actions': { template: '<div class="stub-card-actions"><slot /></div>' },
   },
   directives: { ripple: { mounted: vi.fn() } },
 };
@@ -118,65 +137,141 @@ describe('ProjectCard.vue', () => {
       props: { project: sampleProject },
       global: globalStubs,
     });
-
-    // Auf die Karte klicken
     await wrapper.find('.stub-card').trigger('click');
     await wrapper.vm.$nextTick();
-
-    // Dialog sollte geöffnet sein -> GenericInputs vorhanden
     expect(wrapper.findComponent({ name: 'GenericInputs' }).exists()).toBe(true);
   });
 
   it('übergibt GenericInputs die loading-Prop aus dem Store', async () => {
     const store = useProjectStore();
     store.isLoading = true;
-
     const wrapper = mount(ProjectCard, {
       props: { project: sampleProject },
       global: globalStubs,
     });
-
-    // Dialog öffnen
     await wrapper.find('.stub-card').trigger('click');
     await wrapper.vm.$nextTick();
-
-    // Prüfen, dass GenericInputs loading=true vom Store bekommt
     const genericInputs = wrapper.findComponent({ name: 'GenericInputs' });
-    if (genericInputs.exists()) {
-      expect(genericInputs.props('loading')).toBe(true);
-    }
+    expect(genericInputs.props('loading')).toBe(true);
   });
 
   it('setzt isLoading=true wenn save aufgerufen wird', async () => {
     const store = useProjectStore();
-
     const wrapper = mount(ProjectCard, {
       props: { project: sampleProject },
       global: globalStubs,
     });
-
-    // Dialog öffnen
     await wrapper.find('.stub-card').trigger('click');
     await wrapper.vm.$nextTick();
-
-    // Sicherstellen, dass isLoading vor dem Speichern false ist
     expect(store.isLoading).toBe(false);
-
-    // Save simulieren: die Komponente ruft save auf
-    // Wir rufen die interne save-Methode über den emit des GenericInputs-Stubs auf
-    // Da wir den Stub haben, müssen wir die Komponentenmethode direkt aufrufen
-    // Oder: Wir prüfen, ob die GenericInputs-Komponente die loading-Prop korrekt erhält
     const genericInputs = wrapper.findComponent({ name: 'GenericInputs' });
-    if (genericInputs.exists()) {
-      // Zuerst: loading sollte false sein
-      expect(genericInputs.props('loading')).toBe(false);
+    expect(genericInputs.props('loading')).toBe(false);
+    store.isLoading = true;
+    await wrapper.vm.$nextTick();
+    expect(genericInputs.props('loading')).toBe(true);
+  });
 
-      // Store isLoading setzen (wie es save() tun würde)
-      store.isLoading = true;
+  describe('Löschvorgang', () => {
+    it('öffnet den Bestätigungsdialog bei Klick auf Delete', async () => {
+      const wrapper = mount(ProjectCard, {
+        props: { project: sampleProject },
+        global: globalStubs,
+      });
+      await wrapper.find('.stub-card').trigger('click');
+      await wrapper.vm.$nextTick();
+      expect(wrapper.text()).not.toContain('Projekt wirklich löschen?');
+
+      const genericInputs = wrapper.findComponent({ name: 'GenericInputs' });
+      genericInputs.vm.$emit('delete', sampleProject);
       await wrapper.vm.$nextTick();
 
-      // GenericInputs sollte jetzt loading=true haben
-      expect(genericInputs.props('loading')).toBe(true);
-    }
+      expect(wrapper.text()).toContain('Projekt wirklich löschen?');
+      expect(wrapper.text()).toContain('Test Projekt');
+    });
+
+    it('schließt den Bestätigungsdialog bei Abbrechen', async () => {
+      const wrapper = mount(ProjectCard, {
+        props: { project: sampleProject },
+        global: globalStubs,
+      });
+      await wrapper.find('.stub-card').trigger('click');
+      await wrapper.vm.$nextTick();
+
+      const genericInputs = wrapper.findComponent({ name: 'GenericInputs' });
+      genericInputs.vm.$emit('delete', sampleProject);
+      await wrapper.vm.$nextTick();
+      expect(wrapper.text()).toContain('Projekt wirklich löschen?');
+
+      const cancelBtn = wrapper.findAll('.stub-btn').find(
+        (btn) => btn.text().includes('Abbrechen'),
+      );
+      if (cancelBtn) {
+        await cancelBtn.trigger('click');
+        await wrapper.vm.$nextTick();
+        expect(wrapper.text()).not.toContain('Projekt wirklich löschen?');
+      }
+    });
+
+    it('ruft deleteProject im Store bei Bestätigung auf', async () => {
+      const store = useProjectStore();
+      store.projects = [{ ...sampleProject }];
+
+      const wrapper = mount(ProjectCard, {
+        props: { project: sampleProject },
+        global: globalStubs,
+      });
+      await wrapper.find('.stub-card').trigger('click');
+      await wrapper.vm.$nextTick();
+
+      const genericInputs = wrapper.findComponent({ name: 'GenericInputs' });
+      genericInputs.vm.$emit('delete', sampleProject);
+      await wrapper.vm.$nextTick();
+
+      const deleteBtn = wrapper.findAll('.stub-btn').find(
+        (btn) => btn.text().includes('Löschen'),
+      );
+      expect(deleteBtn).toBeDefined();
+
+      if (deleteBtn) {
+        await deleteBtn.trigger('click');
+        await flushPromises();
+        await wrapper.vm.$nextTick();
+
+        expect(mockDelete).toHaveBeenCalledWith(sampleProject);
+        expect(wrapper.text()).not.toContain('Projekt wirklich löschen?');
+      }
+    });
+
+    it('zeigt LoadingOverlay während des Löschvorgangs', async () => {
+      mockDelete.mockReturnValue(new Promise(() => {}));
+      const store = useProjectStore();
+      store.projects = [{ ...sampleProject }];
+
+      const wrapper = mount(ProjectCard, {
+        props: { project: sampleProject },
+        global: globalStubs,
+      });
+      await wrapper.find('.stub-card').trigger('click');
+      await wrapper.vm.$nextTick();
+
+      const genericInputs = wrapper.findComponent({ name: 'GenericInputs' });
+      genericInputs.vm.$emit('delete', sampleProject);
+      await wrapper.vm.$nextTick();
+
+      const deleteBtn = wrapper.findAll('.stub-btn').find(
+        (btn) => btn.text().includes('Löschen'),
+      );
+      expect(deleteBtn).toBeDefined();
+
+      if (deleteBtn) {
+        await deleteBtn.trigger('click');
+        await wrapper.vm.$nextTick();
+
+        const loadingOverlay = wrapper.findComponent({ name: 'LoadingOverlay' });
+        expect(loadingOverlay.exists()).toBe(true);
+        expect(loadingOverlay.props('loading')).toBe(true);
+        expect(loadingOverlay.props('label')).toBe('Projekt wird gelöscht …');
+      }
+    });
   });
 });
