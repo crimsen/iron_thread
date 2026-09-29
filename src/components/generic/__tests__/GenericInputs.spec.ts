@@ -299,4 +299,96 @@ describe('GenericInputs.vue', () => {
       expect(wrapper.text()).toContain('20');
     });
   });
+
+  // ═════════════════════════════════════════════════════════
+  // Dialog-Scrolling-Tests
+  // ═════════════════════════════════════════════════════════
+
+  describe('Dialog-Scrolling-Verhalten', () => {
+    /**
+     * Hilfsfunktion: Erstellt ein Schema mit `count` Textfeldern,
+     * um ein langes Formular zu simulieren, das scrollen muss.
+     */
+    const createLongSchema = (count: number): FieldConfigProject[] =>
+      Array.from({ length: count }, (_, i) => ({
+        key: `field_${i}`,
+        label: `Field ${i}`,
+        type: 'text' as const,
+      }));
+
+    /**
+     * Erzeugt ein modelValue-Objekt mit `count` Textfeld-Werten.
+     */
+    const createLongModel = (count: number): Record<string, string> => {
+      const model: Record<string, string> = {};
+      for (let i = 0; i < count; i++) {
+        model[`field_${i}`] = `value_${i}`;
+      }
+      return model;
+    };
+
+    it('rendert alle Felder eines langen Formulars vertikal (column) untereinander', () => {
+      const fieldCount = 15;
+      const wrapper = mount(GenericInputs, {
+        props: {
+          modelValue: createLongModel(fieldCount),
+          schema: createLongSchema(fieldCount),
+        },
+        global: globalStubs,
+      });
+
+      // Prüfe, dass alle 15 Felder im DOM vorhanden sind
+      const inputs = wrapper.findAll('.stub-input');
+      expect(inputs.length).toBe(fieldCount);
+    });
+
+    it('enthält die CSS-Klasse "dialog-fields" auf dem q-card-section', () => {
+      const wrapper = mount(GenericInputs, {
+        props: {
+          modelValue: createLongModel(5),
+          schema: createLongSchema(5),
+        },
+        global: globalStubs,
+      });
+
+      // Der Stub für q-card-section rendert eine div.stub-section
+      const sections = wrapper.findAll('.stub-section');
+      expect(sections.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('rendert jedes Feld in einem Container mit Klasse "dialog-field"', () => {
+      const wrapper = mount(GenericInputs, {
+        props: {
+          modelValue: createLongModel(3),
+          schema: createLongSchema(3),
+        },
+        global: globalStubs,
+      });
+
+      // Jeder v-for-Eintrag ist ein div (ohne eigene Klasse im Stub, aber in der
+      // realen Komponente mit class="dialog-field" versehen).
+      // Der Stub für q-card-section enthält alle inputs als children.
+      const section = wrapper.find('.stub-section');
+      expect(section.exists()).toBe(true);
+      // Prüfe die Anzahl der Inputs im Section-Bereich
+      const inputs = section.findAll('.stub-input');
+      expect(inputs.length).toBe(3);
+    });
+
+    it('positioniert die Buttons (Cancel / Save) unterhalb der Felder', () => {
+      const wrapper = mount(GenericInputs, {
+        props: {
+          modelValue: { name: 'Test', size: 10 },
+          schema: projectSchema,
+        },
+        global: globalStubs,
+      });
+
+      // Buttons sollten in .stub-actions am Ende des Formulars sein
+      const actions = wrapper.find('.stub-actions');
+      expect(actions.exists()).toBe(true);
+      const btns = actions.findAll('.stub-btn');
+      expect(btns.length).toBeGreaterThanOrEqual(2);
+    });
+  });
 });

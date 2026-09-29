@@ -320,10 +320,25 @@ $colors: (
 }
 
 /* ── Dialogs ────────────────────────────────────────────── */
+/**
+ * Dialog-spezifische Überschreibungen für die Glass-Card.
+ *
+ * Die Basis-Regel `.q-card.glass` (oben, Z. 271) setzt `overflow: hidden`,
+ * was das Scrollen von langen Formularen blockieren würde. Hier wird dies
+ * für alle `q-dialog`-Kontexte überschrieben:
+ *
+ * 1. `overflow-x: hidden`  → Verhindert horizontalen Überlauf (z. B. durch breite Selects)
+ * 2. `overflow-y: auto`    → Ermöglicht vertikales Scrollen bei langen Inhalten
+ * 3. `max-height: 85vh`    → Begrenzung auf 85 % der Viewport-Höhe
+ * 4. `.q-card__section`    → Erhält zusätzlich `max-height: 60vh` und eigenes `overflow-y: auto`
+ *                          → So scrollt der Inhalt, während Toolbar und Actions statisch bleiben
+ */
 .q-dialog {
   .q-card.glass {
-    /* Override overflow: hidden from .q-card.glass base rule so
-       that dialog content can scroll when it exceeds the viewport. */
+    // Überschreibe `overflow: hidden` aus der Basis-Regel:
+    // - Vertikales Scrollen erlauben (bei langen Formularen)
+    // - Horizontalen Überlauf verstecken (verhindert horizontale Scrollleiste)
+    overflow-x: hidden;
     overflow-y: auto;
     max-height: 85vh;
 
@@ -334,7 +349,7 @@ $colors: (
     min-width: 340px;
     max-width: 95vw;
 
-    // Dialog toolbar (title)
+    // Dialog toolbar (title) – bleibt oben fixiert, scrollt nicht mit
     .q-toolbar {
       background: rgba(255, 255, 255, 0.2);
       border-bottom: 1px solid rgba(255, 255, 255, 0.2);
@@ -344,13 +359,21 @@ $colors: (
       color: rgba(40, 40, 40, 0.9);
     }
 
-    // Scrollable body section inside dialogs
+    /**
+     * Scrollbarer Inhaltsbereich innerhalb des Dialogs.
+     *
+     * - `max-height: 60vh` → Beschränkt die Höhe, damit nicht der gesamte Dialog
+     *   den Bildschirm ausfüllt (Toolbar und Actions bleiben sichtbar)
+     * - `overflow-x: hidden` → Verhindert horizontales Scrollen durch breite Felder
+     * - `overflow-y: auto`   → Vertikales Scrollen bei langen Formularen
+     */
     .q-card__section {
       max-height: 60vh;
+      overflow-x: hidden;
       overflow-y: auto;
     }
 
-    // Dialog action buttons
+    // Dialog action buttons (Save / Cancel / Delete) – bleibt unten fixiert
     .q-card__actions {
       border-top: 1px solid rgba(255, 255, 255, 0.15);
       padding: 12px 16px;

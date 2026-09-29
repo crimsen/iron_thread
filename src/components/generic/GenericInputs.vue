@@ -15,8 +15,14 @@
 
     <q-card class="glass border-radius-all">
       <q-toolbar v-if="title">{{ title }}</q-toolbar>
-    <q-card-section class="column q-gutter-sm">
-      <div v-for="field in schema" :key="field.key">
+    <!--
+      Dialog-Inhaltsbereich: Vertikales Layout (column) mit Abstand zwischen den Feldern.
+      Jedes Feld wird in eine volle Breite (`class="dialog-field"`) gesetzt, damit es
+      nicht horizontal über den Card-Rahmen hinausragt und keine horizontale
+      Scrollleiste entsteht.
+    -->
+    <q-card-section class="column q-gutter-sm dialog-fields">
+      <div v-for="field in schema" :key="field.key" class="dialog-field">
         <!-- Photo/image upload for fabrics and projects -->
         <div v-if="field.type == 'fotoPath'" class="column items-center">
           <GenericPhoto v-model="modelCopy[field.key]" @update:file="updateFile" />
@@ -214,3 +220,24 @@ const deleteModelValue = () => {
   emits('delete', modelCopy.value);
 };
 </script>
+
+<style lang="scss" scoped>
+/**
+ * GenericInputs.vue – Dialog-Formular-Layout.
+ *
+ * `.dialog-fields`: Container für die vertikale Anordnung der Formularfelder.
+ *   - `width: 100%` → Stellt sicher, dass der Container die volle Breite der Card einnimmt
+ *
+ * `.dialog-field`: Jedes einzelne Formularfeld.
+ *   - `width: 100%` → Verhindert horizontales Überlaufen durch breite Inhalte (Selects, Photo-Uploads)
+ *   - Zusammen mit `overflow-x: hidden` auf dem Container (definiert in app.scss) wird
+ *     sichergestellt, dass der Dialog nur vertikal scrollt – niemals horizontal.
+ */
+.dialog-fields {
+  width: 100%;
+}
+
+.dialog-field {
+  width: 100%;
+}
+</style>
