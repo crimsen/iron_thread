@@ -1,82 +1,136 @@
 <template>
-  <q-card
-    class="glass q-ma-sm border-radius-all"
-    :class="{ 'stock-low-card': isLowStock }"
-    v-ripple
-    @click="openFabric"
-  >
-    <q-card-section horizontal>
-      <div class="col-auto">
-        <q-img class="thumpnail border-radius-left" :src="image" />
-      </div>
+  <!--
+    FabricCard.vue
+    Zeigt eine einzelne Fabric als Karte an. Bei Klick öffnet sich ein Dialog
+    zum Bearbeiten/Löschen. Während der Speicher- und Lösch-Operationen wird
+    ein LoadingOverlay eingeblendet.
+  -->
+  <div style="position: relative;">
+    <!-- Loading-Overlay beim Speichern / Base64-Konvertierung -->
+    <LoadingOverlay
+      :loading="localSaving"
+      label="Fabric wird gespeichert …"
+      :absolute="true"
+    />
 
-      <div class="col">
-        <div class="row full-width justify-center">
-          <div class="col-6 q-px-sm q-py-xs">
-            <q-input readonly :modelValue="fabric.length" label="Length (m)" />
-          </div>
-          <div class="col-6 q-px-sm q-py-xs">
-            <q-input readonly :modelValue="fabric.width" label="Width (m)" />
-          </div>
-          <div class="col-6 q-px-sm q-py-xs">
-            <q-input readonly :modelValue="fabric.producer" label="Producer" />
-          </div>
-          <div class="col-6 q-px-sm q-py-xs">
-            <q-input readonly :modelValue="kindOfFabric?.name" label="Type" />
-          </div>
+    <!-- Loading-Overlay beim Löschen -->
+    <LoadingOverlay
+      :loading="fabricStore.isDeleting"
+      label="Fabric wird gelöscht …"
+      :absolute="true"
+    />
 
-          <!-- Verbrauch / Restbestand -->
-          <div class="col-6 q-px-sm q-py-xs">
-            <q-input readonly :modelValue="usedLength.toFixed(1)" label="Used (m)" />
-          </div>
-          <div class="col-6 q-px-sm q-py-xs">
-            <q-input
-              readonly
-              :modelValue="remainingLength.toFixed(1)"
-              :label="remainingLabel"
-            >
-              <template v-slot:append>
-                <!-- Warn-Icon bei niedrigem Bestand -->
-                <q-icon
-                  v-if="isLowStock"
-                  name="warning"
-                  color="orange"
-                  class="cursor-pointer"
-                >
-                  <q-tooltip>Low Stock: Only {{ remainingLength.toFixed(1) }}m remaining!</q-tooltip>
-                </q-icon>
-              </template>
-            </q-input>
+    <q-card
+      class="glass q-ma-sm border-radius-all"
+      :class="{ 'stock-low-card': isLowStock }"
+      v-ripple
+      @click="openFabric"
+    >
+      <q-card-section horizontal>
+        <div class="col-auto">
+          <q-img class="thumpnail border-radius-left" :src="image" />
+        </div>
+
+        <div class="col">
+          <div class="row full-width justify-center">
+            <div class="col-6 q-px-sm q-py-xs">
+              <q-input readonly :modelValue="fabric.length" label="Length (m)" />
+            </div>
+            <div class="col-6 q-px-sm q-py-xs">
+              <q-input readonly :modelValue="fabric.width" label="Width (m)" />
+            </div>
+            <div class="col-6 q-px-sm q-py-xs">
+              <q-input readonly :modelValue="fabric.producer" label="Producer" />
+            </div>
+            <div class="col-6 q-px-sm q-py-xs">
+              <q-input readonly :modelValue="kindOfFabric?.name" label="Type" />
+            </div>
+
+            <!-- Verbrauch / Restbestand -->
+            <div class="col-6 q-px-sm q-py-xs">
+              <q-input readonly :modelValue="usedLength.toFixed(1)" label="Used (m)" />
+            </div>
+            <div class="col-6 q-px-sm q-py-xs">
+              <q-input
+                readonly
+                :modelValue="remainingLength.toFixed(1)"
+                :label="remainingLabel"
+              >
+                <template v-slot:append>
+                  <!-- Warn-Icon bei niedrigem Bestand -->
+                  <q-icon
+                    v-if="isLowStock"
+                    name="warning"
+                    color="orange"
+                    class="cursor-pointer"
+                  >
+                    <q-tooltip>Low Stock: Only {{ remainingLength.toFixed(1) }}m remaining!</q-tooltip>
+                  </q-icon>
+                </template>
+              </q-input>
+            </div>
           </div>
         </div>
-      </div>
-    </q-card-section>
-  </q-card>
-  <q-dialog v-model="showDialog" v-if="modifyFabric">
-    <GenericInputs v-model="modifyFabric" :schema="schema" @save="save" @cancel="cancel" @delete="deleteFabric"
-      deletable />
-  </q-dialog>
+      </q-card-section>
+    </q-card>
+
+    <q-dialog v-model="showDialog" v-if="modifyFabric">
+      <GenericInputs
+        v-model="modifyFabric"
+        :schema="schema"
+        @save="save"
+        @cancel="cancel"
+        @delete="deleteFabric"
+        deletable
+      />
+    </q-dialog>
+  </div>
 </template>
 
 <script setup lang="ts">
+/**
+ * @file FabricCard.vue
+ *
+ * Karten-Komponente für eine einzelne Fabric. Enthält einen Dialog zum
+ * Bearbeiten/Löschen und zeigt LoadingOverlays während asynchroner
+ * Operationen (Speichern inkl. Base64-Konvertierung, Löschen).
+ */
 import { useKindOfFabricStore } from 'src/stores/kindOfFabricStore';
 import { useFabricXProject } from 'src/stores/fabricXProject';
+import { useFabricStore } from 'src/stores/fabricStore';
 import type { Fabric } from 'src/types/extendedFabric';
 import { computed, onBeforeMount, ref } from 'vue';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { debug } from '@tauri-apps/plugin-log';
 import GenericInputs from '../generic/GenericInputs.vue';
+import LoadingOverlay from 'src/components/generic/LoadingOverlay.vue';
 import { emitSave, schema, emitCancel, emitDelete } from './models';
 import { toBase64 } from 'src/utils';
 
+// ─── Stores ──────────────────────────────────────────────────
+const kindOfFabricStore = useKindOfFabricStore();
+const fabricXProjectStore = useFabricXProject();
+const fabricStore = useFabricStore();
+
+// ─── Props ───────────────────────────────────────────────────
+const props = defineProps<{ fabric: Fabric; readonly?: boolean }>();
+
+// ─── Lokales Loading für die Save-Operation ──────────────────
+/**
+ * Lokaler Loading-State für die Save-Operation (inkl. Base64-Konvertierung).
+ * Ermöglicht es, das LoadingOverlay bereits während der Datei-Konvertierung
+ * anzuzeigen, bevor der Store den isSaving-State setzt.
+ */
+const localSaving = ref(false);
+
+// ─── Lifecycle ───────────────────────────────────────────────
 onBeforeMount(async () => {
   await kindOfFabricStore.loadKindOfFabrics();
   await fabricXProjectStore.loadingFabricXProject();
   if (props.fabric.fotoPath) await debug(props.fabric.fotoPath);
 });
 
-const props = defineProps<{ fabric: Fabric; readonly?: boolean }>();
-
+// ─── Reaktive Werte ──────────────────────────────────────────
 const kindOfFabric = computed(() => {
   return kindOfFabricStore.getKindOfFabricById(props.fabric.kindOfFabricId || -1);
 });
@@ -98,19 +152,38 @@ const image = computed(() => {
   return '/upload_fabric.png';
 });
 
+// ─── Save / Cancel / Delete ──────────────────────────────────
+
+/**
+ * Speichert eine Fabric. Zeigt während der Base64-Konvertierung
+ * und des API-Aufrufs ein LoadingOverlay an.
+ */
 const save = async (fabric: Fabric, file: File | undefined = undefined) => {
-  if (file) {
-    const full_base64 = await toBase64(file);
-    fabric.fileData = full_base64.split(',')[1] as string;
+  localSaving.value = true;
+  try {
+    if (file) {
+      const full_base64 = await toBase64(file);
+      fabric.fileData = full_base64.split(',')[1] as string;
+    }
+    await emitSave(fabric, showDialog);
+  } finally {
+    localSaving.value = false;
   }
-  await emitSave(fabric, showDialog);
 };
 
 const cancel = () => {
   emitCancel(modifyFabric, showDialog);
 };
 
-const fabricXProjectStore = useFabricXProject();
+/**
+ * Löscht eine Fabric über den Store.
+ * Der Loading-State wird über `fabricStore.isDeleting` gesteuert.
+ */
+const deleteFabric = async (fabric: Fabric) => {
+  await emitDelete(fabric, showDialog);
+};
+
+// ─── Berechnungen für Verbrauch / Restbestand ────────────────
 
 /**
  * Verbrauchte Länge des Stoffes über alle Projekte hinweg.
@@ -147,12 +220,6 @@ const isLowStock = computed(() => {
 const remainingLabel = computed(() => {
   return isLowStock.value ? 'Left (m) ⚠' : 'Left (m)';
 });
-
-const kindOfFabricStore = useKindOfFabricStore();
-
-const deleteFabric = async (fabric: Fabric) => {
-  await emitDelete(fabric, showDialog);
-};
 </script>
 <style lang="scss" scoped>
 /**

@@ -44,8 +44,12 @@ export const emitCancel = (
 
 /**
  * Emit a save event: persist the pattern via the store and close the dialog.
+ *
+ * The store's `isSaving` flag is automatically set to `true` during the operation,
+ * which triggers the `LoadingOverlay` in both `GenericInputs` and `PatternCard`.
+ *
  * @param value - The pattern data to save
- * @param showDialog - Optional ref to the dialog visibility state
+ * @param showDialog - Optional ref to the dialog visibility state (closed on success)
  */
 export const emitSave = async (
   value: Pattern,
@@ -58,8 +62,14 @@ export const emitSave = async (
 
 /**
  * Emit a delete event: remove the pattern via the store and close the dialog.
+ *
+ * Note: The `deletePattern` action currently does not set `isSaving` because it
+ * is a fire-and-forget operation without a separate loading indicator. If a loading
+ * overlay is desired during deletion as well, add `this.isSaving = true/false` to
+ * the store's `deletePattern` action.
+ *
  * @param pattern - The pattern to delete
- * @param showDialog - Optional ref to the dialog visibility state
+ * @param showDialog - Optional ref to the dialog visibility state (closed on success)
  */
 export const emitDelete = async (
   pattern: Pattern,

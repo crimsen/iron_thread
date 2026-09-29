@@ -5,7 +5,14 @@ Shows pattern details and provides a dialog for editing.
 Clicking the card opens an edit dialog with the pattern's form.
 -->
 <template>
-  <q-card class="glass q-ma-sm border-radius-all" v-ripple @click="openPattern">
+  <q-card class="glass q-ma-sm border-radius-all" v-ripple @click="openPattern" style="position: relative">
+    <!-- Loading-Overlay während Aktionen (Speichern/Löschen) -->
+    <LoadingOverlay
+      :loading="isActionLoading"
+      :label="actionLoadingLabel"
+      :absolute="true"
+    />
+
     <q-card-section horizontal>
       <div class="col-auto">
         <!-- PDF thumbnail preview (first page of PDF) or fallback icon -->
@@ -67,6 +74,8 @@ Clicking the card opens an edit dialog with the pattern's form.
     <GenericInputs
       v-model="modifyPattern"
       :schema="schema"
+      :loading="isActionLoading"
+      :loading-label="actionLoadingLabel"
       @save="save"
       @cancel="cancel"
       @delete="deletePattern"
@@ -83,13 +92,15 @@ Clicking the card opens an edit dialog with the pattern's form.
 
 <script setup lang="ts">
 import type { Pattern } from 'src/types/extendedPattern';
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import { debug } from '@tauri-apps/plugin-log';
 import GenericInputs from '../generic/GenericInputs.vue';
+import LoadingOverlay from '../generic/LoadingOverlay.vue';
 import PdfThumbnail from './PdfThumbnail.vue';
 import PdfPreview from './PdfPreview.vue';
 import { emitSave, schema, emitCancel, emitDelete } from './models';
 import { savePdfToDisk } from 'src/utils';
+import { usePatternStore } from 'src/stores/patternStore';
 
 const props = defineProps<{ pattern: Pattern; readonly?: boolean }>();
 
@@ -99,6 +110,16 @@ const modifyPattern = ref<Pattern>();
 /** State for the PDF preview dialog */
 const showPdfPreview = ref(false);
 const previewPath = ref<string | null>(null);
+
+/**
+ * Reactive loading state from the pattern store.
+ * `isSaving` is set to `true` during save/delete operations.
+ */
+const patternStore = usePatternStore();
+const isActionLoading = computed(() => patternStore.isSaving);
+const actionLoadingLabel = computed(() =>
+  patternStore.isSaving ? 'Saving pattern...' : '',
+);
 
 /** Open the full PDF preview dialog for the given file path */
 const openPdfPreview = (path: string) => {

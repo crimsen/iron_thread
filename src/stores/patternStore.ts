@@ -9,8 +9,10 @@ export const usePatternStore = defineStore('patternStore', {
   state: () => ({
     /** Array of all patterns loaded from the backend */
     patterns: [] as Pattern[],
-    /** Whether a data-loading operation is in progress */
+    /** Whether a data-loading operation (initial fetch) is in progress */
     isLoading: false,
+    /** Whether a save operation is in progress (separate from isLoading) */
+    isSaving: false,
     /** Error message from the last failed operation, or null */
     hasError: null as string | null,
   }),
@@ -37,10 +39,12 @@ export const usePatternStore = defineStore('patternStore', {
     /**
      * Save (create or update) a pattern.
      * Adds the saved pattern to the store or updates it in-place.
+     * Uses the `isSaving` flag (separate from `isLoading`) so that
+     * the initial-load spinner and the save-overlay can be shown independently.
      * @param pattern - The pattern data to save
      */
     async savePattern(pattern: Pattern) {
-      this.isLoading = true;
+      this.isSaving = true;
       await debug(`save Pattern ${JSON.stringify(pattern)}`);
       try {
         await debug('wait to save Pattern');
@@ -56,7 +60,7 @@ export const usePatternStore = defineStore('patternStore', {
         await error(this.hasError);
       } finally {
         await debug('finish save Pattern');
-        this.isLoading = false;
+        this.isSaving = false;
       }
     },
 

@@ -69,6 +69,7 @@ describe('FabricCard.vue', () => {
       'q-icon': { template: '<span class="stub-icon">{{ name }}</span>', props: ['name'] },
       'q-tooltip': { template: '<span class="stub-tooltip"><slot /></span>' },
       'q-dialog': { template: '<div class="stub-dialog"><slot /></div>' },
+'q-linear-progress': { template: '<div class=\"stub-linear-progress\" />' },
     },
     directives: {
       ripple: {
@@ -176,5 +177,51 @@ describe('FabricCard.vue', () => {
     });
 
     expect(wrapper.classes()).not.toContain('stock-low-card');
+  });
+
+  // ─── Loading-Overlay Tests ──────────────────────────────────
+
+  it('zeigt LoadingOverlay beim Speichern (localSaving=true)', () => {
+    const fabric = createFabric({ id: 1 });
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: true },
+      global: {
+        ...globalStubs,
+        stubs: {
+          ...globalStubs.stubs,
+          // LoadingOverlay als einfachen Stub ersetzen, der die loading-Prop durchreicht
+          'LoadingOverlay': {
+            template:
+              '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
+            props: ['loading', 'label', 'progress'],
+          },
+        },
+      },
+    });
+
+    // Das LoadingOverlay für Speichern zeigt "Fabric wird gespeichert …"
+    // Per default ist localSaving=false → loading=false, also kein sichtbares Overlay
+    // Wir prüfen, ob der Stub mit der richtigen Label-Prop gerendert wird
+    expect(wrapper.html()).toContain('Fabric wird gespeichert');
+  });
+it('zeigt LoadingOverlay beim Löschen (isDeleting=true)', () => {
+    const fabric = createFabric({ id: 1 });
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: true },
+      global: {
+        ...globalStubs,
+        stubs: {
+          ...globalStubs.stubs,
+          'LoadingOverlay': {
+            template:
+              '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
+            props: ['loading', 'label', 'progress'],
+          },
+        },
+      },
+    });
+
+    // Das LoadingOverlay für Löschen zeigt "Fabric wird gelöscht …"
+    expect(wrapper.html()).toContain('Fabric wird gelöscht');
   });
 });

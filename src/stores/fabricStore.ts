@@ -7,6 +7,8 @@ export const useFabricStore = defineStore('fabricStore', {
   state: () => ({
     fabrics: [] as Fabric[],
     isLoading: false,
+    isSaving: false,
+    isDeleting: false,
     hasError: null as string | null,
   }),
   actions: {
@@ -25,7 +27,7 @@ export const useFabricStore = defineStore('fabricStore', {
       }
     },
     async saveFabric(fabric: Fabric) {
-      this.isLoading = true;
+      this.isSaving = true;
       await debug(`save Fabric ${JSON.stringify(fabric)}`);
       try {
         await debug('wait to save Fabric');
@@ -36,16 +38,16 @@ export const useFabricStore = defineStore('fabricStore', {
         } else {
           this.fabrics[idx] = { ...newFabric };
         }
-        // this.fabrics.push(await fabricApi.save(fabric));
       } catch (err) {
         this.hasError = err as string;
         await error(this.hasError);
       } finally {
         await debug('finish save Fabric');
-        this.isLoading = false;
+        this.isSaving = false;
       }
     },
     async deleteFabric(fabric: Fabric) {
+      this.isDeleting = true;
       try {
         const retVal = await fabricApi.deleteFabric(fabric);
         await debug(`delete ${JSON.stringify(retVal)}`);
@@ -55,6 +57,8 @@ export const useFabricStore = defineStore('fabricStore', {
         }
       } catch (e) {
         await error(`error: ${JSON.stringify(e)}`);
+      } finally {
+        this.isDeleting = false;
       }
     },
   },
