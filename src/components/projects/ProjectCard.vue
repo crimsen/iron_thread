@@ -44,6 +44,7 @@
     <GenericInputs
       v-model="modifyProject"
       :schema="schema"
+      :loading="projectStore.isLoading"
       @save="save"
       @cancel="cancel"
       @delete="deleteProject"
@@ -53,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+import { useProjectStore } from 'src/stores/projectStore';
 import type { Project } from 'src/types/extendenProject';
 import { computed, ref } from 'vue';
 import { convertFileSrc } from '@tauri-apps/api/core';
@@ -85,12 +87,19 @@ const allPhotos = computed(() => {
  * Save handler: converts pending file data to base64 and persists.
  * Supports both single photo (legacy fabric-style) and multiple photos.
  *
+ * Sets `projectStore.isLoading = true` BEFORE base64 conversion so the
+ * LoadingOverlay in GenericInputs covers both the conversion AND the
+ * subsequent backend save_project call.
+ *
  * When saving a project with multiple photos:
  * - Existing photos are kept via `fotoPaths` (list of paths)
  * - New photos are uploaded via `fileData` (array of base64 strings)
  * - Photos removed by user are already filtered out of `fotoPaths`
  */
+const projectStore = useProjectStore();
 const save = async (project: Project, file: File | undefined = undefined) => {
+  // Activate loading overlay before the potentially slow base64 conversion
+  projectStore.isLoading = true;
   // Handle single file upload (fotoPath) - legacy support for fabric-style single photo
   if (file) {
     const full_base64 = await toBase64(file);

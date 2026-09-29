@@ -1,3 +1,16 @@
+/**
+ * @file projectStore.ts
+ *
+ * Pinia-Store für Projekt-Daten.
+ * Verwaltet den Zustand aller Projekte (laden, speichern, löschen)
+ * und stellt ein `isLoading`-Flag bereit, das von UI-Komponenten
+ * für Lade-Animationen verwendet werden kann.
+ *
+ * Das `isLoading`-Flag wird vor asynchronen Operationen auf `true`
+ * gesetzt und im `finally`-Block wieder auf `false` zurückgesetzt.
+ * So können LoadingOverlay/LoadingSpinner-Komponenten sowohl die
+ * Base64-Konvertierung von Fotos als auch den Backend-Aufruf abdecken.
+ */
 import { acceptHMRUpdate, defineStore } from 'pinia';
 import { projectApi } from 'src/api/project';
 import type { Project } from 'src/types/extendenProject';
@@ -6,11 +19,18 @@ import { debug, error, info } from '@tauri-apps/plugin-log';
 
 export const useProjectStore = defineStore('projectStore', {
   state: () => ({
+    /** Array aller geladenen Projekte */
     projects: [] as Project[],
+    /** Flag, ob gerade eine asynchrone Operation läuft (Laden, Speichern, Löschen) */
     isLoading: false,
+    /** Fehlermeldung der letzten fehlgeschlagenen Operation, oder null */
     hasError: null as string | null,
   }),
   actions: {
+    /**
+     * Lädt alle Projekte aus dem Backend.
+     * Setzt isLoading vor dem Aufruf auf true und nach Abschluss (oder Fehler) zurück.
+     */
     async loadProjects() {
       this.isLoading = true;
       await debug('loading Projects');
@@ -25,6 +45,12 @@ export const useProjectStore = defineStore('projectStore', {
         this.isLoading = false;
       }
     },
+    /**
+     * Speichert ein Projekt (anlegen oder aktualisieren).
+     * Setzt isLoading vor dem Aufruf auf true und nach Abschluss (oder Fehler) zurück.
+     *
+     * @param project - Das zu speichernde Projekt (mit ID -1 für neue Projekte)
+     */
     async saveProject(project: Project) {
       this.isLoading = true;
       await debug(`save Project ${JSON.stringify(project)}`);
@@ -46,6 +72,12 @@ export const useProjectStore = defineStore('projectStore', {
         this.isLoading = false;
       }
     },
+    /**
+     * Löscht ein Projekt aus dem Backend und der lokalen Liste.
+     * Setzt isLoading vor dem Aufruf auf true und nach Abschluss (oder Fehler) zurück.
+     *
+     * @param project - Das zu löschende Projekt
+     */
     async deleteProject(project: Project) {
       this.isLoading = true;
       await debug(`delete Project ${project.id}`);

@@ -1,20 +1,33 @@
 <template>
-  <q-card class="glass border-radius-all">
-    <q-toolbar v-if="title">{{ title }}</q-toolbar>
-    <q-card-section class="column q-gutter-sm">
-      <div v-for="field in schema" :key="field.key">
-        <!-- Photo/image upload for fabrics and projects -->
-        <div v-if="field.type == 'fotoPath'" class="column items-center">
-          <GenericPhoto v-model="modelCopy[field.key]" @update:file="updateFile" />
-        </div>
-        <!-- PDF upload for patterns (GenericFile) -->
-        <div v-else-if="field.type == 'filePath'" class="column items-center">
-          <GenericFile v-model="modelCopy[field.key]" @update:file="updateFile" />
-        </div>
-        <KindOfFabricSelect
-          v-else-if="field.type == 'KindOfFabricSelect'"
-          v-model="modelCopy[field.key]"
-        />
+  <!--
+    GenericInputs.vue
+    Generisches Formular zum Erstellen/Bearbeiten von Entitäten.
+    Rendert Felder basierend auf einem Schema-Array und zeigt
+    bei Bedarf eine Lade-Überlagerung (LoadingOverlay) an.
+  -->
+  <div class="generic-inputs-wrapper" style="position: relative">
+    <!-- Loading-Overlay für Save-Vorgänge (Base64-Konvertierung + Backend-Aufruf) -->
+    <LoadingOverlay
+      :loading="loading"
+      label="Speichern…"
+    />
+
+    <q-card class="glass border-radius-all">
+      <q-toolbar v-if="title">{{ title }}</q-toolbar>
+      <q-card-section class="column q-gutter-sm">
+        <div v-for="field in schema" :key="field.key">
+          <!-- Photo/image upload for fabrics and projects -->
+          <div v-if="field.type == 'fotoPath'" class="column items-center">
+            <GenericPhoto v-model="modelCopy[field.key]" @update:file="updateFile" />
+          </div>
+          <!-- PDF upload for patterns (GenericFile) -->
+          <div v-else-if="field.type == 'filePath'" class="column items-center">
+            <GenericFile v-model="modelCopy[field.key]" @update:file="updateFile" />
+          </div>
+          <KindOfFabricSelect
+            v-else-if="field.type == 'KindOfFabricSelect'"
+            v-model="modelCopy[field.key]"
+          />
         <FabricSelect
           v-else-if="field.type == 'ModifyFabrics'"
           v-model="modelCopy[field.key]"
@@ -72,6 +85,7 @@
       ></q-btn>
     </q-card-actions>
   </q-card>
+  </div><!-- /.generic-inputs-wrapper -->
 </template>
 <script setup lang="ts" generic="T extends Record<string, any>">
 import { onBeforeMount, ref, watch } from 'vue';
@@ -79,6 +93,7 @@ import KindOfFabricSelect from '../kindOfFabric/KindOfFabricSelect.vue';
 import GenericPhoto from './GenericPhoto.vue';
 import GenericFile from './GenericFile.vue';
 import GenericMultiPhoto from './GenericMultiPhoto.vue';
+import LoadingOverlay from './LoadingOverlay.vue';
 import type { FieldConfigFabric, FieldConfigKindOfFabric, FieldConfigProject, FieldConfigPattern } from './genericType';
 import { debug, info } from '@tauri-apps/plugin-log';
 import FabricSelect from '../fabrics/FabricSelect.vue';
@@ -122,6 +137,8 @@ const props = defineProps<{
   schema: FieldConfigFabric[] | FieldConfigProject[] | FieldConfigPattern[] | FieldConfigKindOfFabric[];
   title?: string;
   deletable?: boolean;
+  /** Wenn true, wird eine Lade-Überlagerung (LoadingOverlay) über dem Formular eingeblendet. */
+  loading?: boolean;
 }>();
 
 const emits = defineEmits<{
