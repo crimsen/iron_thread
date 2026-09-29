@@ -3,28 +3,40 @@
     FabricsList.vue
     Zeigt alle Fabrics als Karten im Raster an.
     Während des initialen Ladens wird ein LoadingOverlay mit Label eingeblendet.
+
+    Design und Funktionalität sind an PatternsList.vue und ProjectsList.vue
+    angelehnt für ein einheitliches Erscheinungsbild.
   -->
-  <div class="fabrics-list-wrapper" style="position: relative; min-height: 100px;">
+  <div class="column" style="position: relative; min-height: 200px">
     <!-- Loading-Overlay beim initialen Laden -->
-    <LoadingOverlay :loading="fabricStore.isLoading" label="Fabrics werden geladen …" />
+    <LoadingOverlay
+      :loading="fabricStore.isLoading"
+      label="Fabrics werden geladen …"
+      :absolute="true"
+    />
 
-    <!-- Fabric-Karten-Raster -->
-    <div
-      class="row q-gutter-xs justify-center"
-      v-for="(fabric, index) in fabricStore.fabrics"
-      :key="`fabric-${index}`"
-    >
-      <div class="col">
-        <FabricCard :fabric="fabric" />
+    <!-- Fabric-Liste wird nur angezeigt, wenn NICHT geladen wird -->
+    <div v-if="!fabricStore.isLoading" class="column">
+      <!-- Leerzustand: wenn keine Fabrics vorhanden sind -->
+      <div
+        v-if="fabricStore.fabrics.length === 0"
+        class="text-center q-pa-md"
+      >
+        <q-icon name="inventory_2" size="3rem" color="grey" />
+        <div class="text-grey q-mt-sm">Keine Fabrics vorhanden. Klicke auf den + Button, um eine neue Fabric hinzuzufügen.</div>
       </div>
-    </div>
 
-    <!-- Hinweis, wenn keine Fabrics vorhanden sind -->
-    <div
-      v-if="!fabricStore.isLoading && fabricStore.fabrics.length === 0"
-      class="text-center q-pa-md text-grey"
-    >
-      Keine Fabrics vorhanden. Füge eine neue Fabric hinzu.
+      <!-- Fabric-Karten in einem einheitlichen Raster -->
+      <div
+        v-else
+        class="row q-gutter-xs justify-center"
+        v-for="fabric in fabricStore.fabrics"
+        :key="fabric.id ?? `fabric-${Math.random()}`"
+      >
+        <div class="col">
+          <FabricCard :fabric="fabric" />
+        </div>
+      </div>
     </div>
   </div>
 </template>

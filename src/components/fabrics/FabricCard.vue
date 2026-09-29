@@ -4,6 +4,9 @@
     Zeigt eine einzelne Fabric als Karte an. Bei Klick öffnet sich ein Dialog
     zum Bearbeiten/Löschen. Während der Speicher- und Lösch-Operationen wird
     ein LoadingOverlay eingeblendet.
+
+    Design und Funktionalität orientieren sich an ProjectCard.vue und
+    PatternCard.vue für ein einheitliches Erscheinungsbild.
   -->
   <div style="position: relative;">
     <!-- Loading-Overlay beim Speichern / Base64-Konvertierung -->
@@ -25,36 +28,49 @@
       :class="{ 'stock-low-card': isLowStock }"
       v-ripple
       @click="openFabric"
+      style="position: relative;"
     >
       <q-card-section horizontal>
+        <!-- Fabric-Foto / Thumbnail -->
         <div class="col-auto">
-          <q-img class="thumpnail border-radius-left" :src="image" />
+          <q-img class="thumpnail border-radius-left" :src="image" style="width: 100px; height: 100px;" />
         </div>
 
         <div class="col">
+          <!-- Titelzeile: Name prominent anzeigen -->
+          <div class="row full-width">
+            <div class="col-12 q-px-sm q-py-xs">
+              <div class="text-h6 text-weight-bold text-primary">
+                {{ fabric.name || 'Unnamed Fabric' }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Metadaten: Length, Width, Producer, Type -->
           <div class="row full-width justify-center">
             <div class="col-6 q-px-sm q-py-xs">
-              <q-input readonly :modelValue="fabric.length" label="Length (m)" />
+              <q-input readonly :modelValue="fabric.length" label="Length (m)" dense />
             </div>
             <div class="col-6 q-px-sm q-py-xs">
-              <q-input readonly :modelValue="fabric.width" label="Width (m)" />
+              <q-input readonly :modelValue="fabric.width" label="Width (m)" dense />
             </div>
             <div class="col-6 q-px-sm q-py-xs">
-              <q-input readonly :modelValue="fabric.producer" label="Producer" />
+              <q-input readonly :modelValue="fabric.producer" label="Producer" dense />
             </div>
             <div class="col-6 q-px-sm q-py-xs">
-              <q-input readonly :modelValue="kindOfFabric?.name" label="Type" />
+              <q-input readonly :modelValue="kindOfFabric?.name" label="Type" dense />
             </div>
 
             <!-- Verbrauch / Restbestand -->
             <div class="col-6 q-px-sm q-py-xs">
-              <q-input readonly :modelValue="usedLength.toFixed(1)" label="Used (m)" />
+              <q-input readonly :modelValue="usedLength.toFixed(1)" label="Used (m)" dense />
             </div>
             <div class="col-6 q-px-sm q-py-xs">
               <q-input
                 readonly
                 :modelValue="remainingLength.toFixed(1)"
                 :label="remainingLabel"
+                dense
               >
                 <template v-slot:append>
                   <!-- Warn-Icon bei niedrigem Bestand -->
@@ -70,8 +86,55 @@
               </q-input>
             </div>
           </div>
+
+          <!-- Chips für Metadaten (ähnlich wie ProjectCard/PatternCard) -->
+          <div class="row q-px-sm q-py-xs q-gutter-xs">
+            <q-chip
+              v-if="fabric.costs != null"
+              size="sm"
+              color="secondary"
+              text-color="white"
+              icon="euro"
+            >
+              {{ fabric.costs.toFixed(2) }} €
+            </q-chip>
+            <q-chip
+              v-if="fabric.projects && fabric.projects.length > 0"
+              size="sm"
+              color="primary"
+              text-color="white"
+              icon="construction"
+            >
+              {{ fabric.projects.length }} Project(s)
+            </q-chip>
+            <q-chip
+              v-if="isLowStock"
+              size="sm"
+              color="orange"
+              text-color="white"
+              icon="warning"
+            >
+              Low Stock
+            </q-chip>
+          </div>
         </div>
       </q-card-section>
+
+      <!-- Quick-Action: Preview-Button bei vorhandenem Foto -->
+      <div
+        v-if="fabric.fotoPath"
+        class="row justify-end q-pa-xs q-gutter-xs"
+      >
+        <q-btn
+          flat
+          dense
+          size="sm"
+          icon="image"
+          color="primary"
+          label="Photo"
+          @click.stop="openFabric"
+        />
+      </div>
     </q-card>
 
     <q-dialog v-model="showDialog" v-if="modifyFabric">
@@ -138,9 +201,14 @@ const kindOfFabric = computed(() => {
 const showDialog = ref(false);
 const modifyFabric = ref<Fabric>();
 
+/**
+ * Öffnet den Editier-Dialog mit einer Deep Copy des Fabrics.
+ * Eine Deep Copy verhindert, dass Änderungen am Dialog direkt das
+ * Original im Store mutieren (wie in ProjectCard gehandhabt).
+ */
 const openFabric = () => {
   if (props.readonly) return;
-  modifyFabric.value = props.fabric;
+  modifyFabric.value = JSON.parse(JSON.stringify(props.fabric));
   showDialog.value = true;
 };
 

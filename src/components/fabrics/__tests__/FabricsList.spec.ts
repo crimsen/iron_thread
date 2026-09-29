@@ -1,8 +1,9 @@
 /**
- * Tests für die FabricsList-Komponente.
+ * Tests fuer die FabricsList-Komponente.
  *
- * Prüft die korrekte Darstellung der Fabric-Liste und das LoadingOverlay
- * während des initialen Ladens.
+ * Prueft die korrekte Darstellung der Fabric-Liste, das LoadingOverlay
+ * waehrend des initialen Ladens, den Leerzustand mit Icon und die
+ * korrekte Darstellung der FabricCards.
  *
  * @vitest-environment happy-dom
  */
@@ -13,7 +14,7 @@ import FabricsList from 'components/fabrics/FabricsList.vue';
 import { useFabricStore } from 'src/stores/fabricStore';
 import type { Fabric } from 'src/types/extendedFabric';
 
-// Tauri-APIs mocken, da sie in der Testumgebung nicht verfügbar sind
+// Tauri-APIs mocken, da sie in der Testumgebung nicht verfuegbar sind
 vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: vi.fn((path: string) => `mock-${path}`),
 }));
@@ -24,7 +25,7 @@ vi.mock('@tauri-apps/plugin-log', () => ({
   info: vi.fn(),
 }));
 
-// fabricApi mocken, damit loadFabrics sofort auflöst
+// fabricApi mocken, damit loadFabrics sofort aufloest
 vi.mock('src/api/fabric', () => ({
   fabricApi: {
     getAll: vi.fn(),
@@ -44,7 +45,7 @@ vi.mock('components/generic/GenericInputs.vue', () => ({
 }));
 
 describe('FabricsList.vue', () => {
-  /** Gemeinsame globale Stubs und Direktiven für alle Tests */
+  /** Gemeinsame globale Stubs und Direktiven fuer alle Tests */
   const globalStubs = {
     stubs: {
       'q-card': {
@@ -53,17 +54,17 @@ describe('FabricsList.vue', () => {
       'q-card-section': { template: '<div><slot /></div>' },
       'q-img': { template: '<img class="stub-img" />' },
       'q-input': {
-        template:
-          '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label><slot name="append" /></div>',
+        template: '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label><slot name="append" /></div>',
         props: ['modelValue', 'label'],
       },
       'q-icon': { template: '<span class="stub-icon">{{ name }}</span>', props: ['name'] },
       'q-tooltip': { template: '<span class="stub-tooltip"><slot /></span>' },
       'q-dialog': { template: '<div class="stub-dialog"><slot /></div>' },
+      'q-chip': { template: '<span class="stub-chip"><slot /></span>', props: ['color', 'text-color', 'icon', 'size'] },
+      'q-btn': { template: '<button class="stub-btn"><slot /></button>', props: ['label', 'icon', 'color'] },
       'q-linear-progress': { template: '<div class="stub-linear-progress" />' },
       LoadingOverlay: {
-        template:
-          '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
+        template: '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
         props: ['loading', 'label', 'progress'],
       },
     },
@@ -91,11 +92,11 @@ describe('FabricsList.vue', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
-    // Standard-Mock: getAll gibt leeres Array zurück
+    // Standard-Mock: getAll gibt leeres Array zurueck
     vi.mocked(fabricApi.getAll).mockResolvedValue([]);
   });
 
-  it('zeigt LoadingOverlay während des Ladens', async () => {
+  it('zeigt LoadingOverlay waehrend des Ladens', async () => {
     const store = useFabricStore();
     store.isLoading = true;
 
@@ -135,12 +136,13 @@ describe('FabricsList.vue', () => {
     // Warten auf async Lifecycle (onBeforeMount -> loadFabrics)
     await flushPromises();
 
-    // Der Fabric-Producer und Length sollten im gerenderten HTML erscheinen
+    // Der Fabric-Producer, Length und Name sollten im gerenderten HTML erscheinen
     expect(wrapper.html()).toContain('TestProducer');
     expect(wrapper.html()).toContain('>5<');
+    expect(wrapper.html()).toContain('Test Fabric');
   });
 
-  it('zeigt Hinweis wenn keine Fabrics vorhanden sind', async () => {
+  it('zeigt Empty-State mit Icon wenn keine Fabrics vorhanden sind', async () => {
     vi.mocked(fabricApi.getAll).mockResolvedValue([]);
 
     const wrapper = mount(FabricsList, {
@@ -149,10 +151,13 @@ describe('FabricsList.vue', () => {
 
     await flushPromises();
 
+    // Der leere Zustand sollte das Icon und den Hinweis enthalten
     expect(wrapper.text()).toContain('Keine Fabrics vorhanden');
+    expect(wrapper.text()).toContain('+ Button');
+    expect(wrapper.html()).toContain('inventory_2');
   });
 
-  it('zeigt keinen Hinweis während des Ladens', () => {
+  it('zeigt keinen Hinweis waehrend des Ladens', () => {
     const store = useFabricStore();
     store.isLoading = true;
     store.fabrics = [];
@@ -162,5 +167,22 @@ describe('FabricsList.vue', () => {
     });
 
     expect(wrapper.text()).not.toContain('Keine Fabrics vorhanden');
+  });
+
+  it('zeigt keine Fabrics waehrend isLoading=true (auch wenn Daten existieren)', async () => {
+    vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
+
+    const wrapper = mount(FabricsList, {
+      global: globalStubs,
+    });
+
+    // isLoading auf true setzen (waehrend des Ladens)
+    const store = useFabricStore();
+    store.isLoading = true;
+    store.fabrics = [sampleFabric];
+    await wrapper.vm.$nextTick();
+
+    // FabricCards sollten nicht sichtbar sein
+    expect(wrapper.text()).not.toContain('Test Fabric');
   });
 });
