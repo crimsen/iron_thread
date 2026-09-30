@@ -40,8 +40,11 @@ describe('GenericPhoto.vue', () => {
     originalRevokeObjectURL = URL.revokeObjectURL;
     mockCreateObjectURL = vi.fn(() => 'blob:mocked-preview-url');
     mockRevokeObjectURL = vi.fn();
-    URL.createObjectURL = mockCreateObjectURL;
-    URL.revokeObjectURL = mockRevokeObjectURL;
+    // TypeScript mit 'exactOptionalPropertyTypes' erfordert einen expliziten Cast
+    // für die zugewiesenen Mock-Funktionen, da vi.fn() einen anderen Typ
+    // zurückgibt als URL.createObjectURL / URL.revokeObjectURL.
+    URL.createObjectURL = mockCreateObjectURL as unknown as typeof URL.createObjectURL;
+    URL.revokeObjectURL = mockRevokeObjectURL as unknown as typeof URL.revokeObjectURL;
   });
 
   afterEach(() => {
@@ -119,7 +122,10 @@ describe('GenericPhoto.vue', () => {
     await wrapper.vm.$nextTick();
 
     expect(wrapper.emitted('update:file')).toBeTruthy();
-    expect(wrapper.emitted('update:file')![0][0]).toStrictEqual(file);
+    // emitted gibt unknown[] | undefined zurück – mit ! und Typ-Assertion
+    // sichern wir den Zugriff auf das erste Argument des ersten Emits ab.
+    const fileEmit = wrapper.emitted('update:file')!;
+    expect((fileEmit[0] as [File | undefined])[0]).toStrictEqual(file);
   });
 
   it('lokale Vorschau ueberschreibt convertFileSrc bei vorhandenem modelValue', async () => {
@@ -159,7 +165,8 @@ describe('GenericPhoto.vue', () => {
     expect(wrapper.html()).not.toContain('blob:mocked-preview-url');
 
     const emitted = wrapper.emitted('update:file');
-    const lastEmit = emitted![emitted!.length - 1];
+    // emitted![..] liefert unknown – via Typ-Assertion als Array von Emit-Argumenten behandeln
+    const lastEmit = emitted![emitted!.length - 1] as [File | undefined];
     expect(lastEmit[0]).toBeUndefined();
   });
 
@@ -172,7 +179,8 @@ describe('GenericPhoto.vue', () => {
 
     expect(wrapper.emitted('update:modelValue')).toBeTruthy();
     const emitted = wrapper.emitted('update:modelValue');
-    const lastEmit = emitted![emitted!.length - 1];
+    // emitted![..] liefert unknown – via Typ-Assertion als Array von Emit-Argumenten behandeln
+    const lastEmit = emitted![emitted!.length - 1] as [string | null];
     expect(lastEmit[0]).toBeNull();
   });
 
@@ -184,7 +192,8 @@ describe('GenericPhoto.vue', () => {
     await (wrapper.vm as any).deleteImage();
 
     const emitted = wrapper.emitted('update:file');
-    const lastEmit = emitted![emitted!.length - 1];
+    // emitted![..] liefert unknown – via Typ-Assertion als Array von Emit-Argumenten behandeln
+    const lastEmit = emitted![emitted!.length - 1] as [File | undefined];
     expect(lastEmit[0]).toBeUndefined();
   });
 

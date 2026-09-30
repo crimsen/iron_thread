@@ -1,14 +1,14 @@
 <template>
   <div :class="`${classes} ${subclass}`">
-    <div v-for="(_, index) in model" :key="`fabric_select_${index}`">
-      <div>
-        <FabricSelect
-          v-if="typeof model[index] != 'undefined'"
-          v-model="model[index]"
-          :forbiddenToShow="addModel(model[index])"
-        />
-      </div>
-    </div>
+    <!--
+      Ein einzelner FabricSelect verwaltet die gesamte Auswahl interaktiv
+      (multiple selection, inklusive Hinzufügen/Entfernen über q-select).
+      Das v-model bindet direkt an das model-Array.
+    -->
+    <FabricSelect
+      v-model="model"
+      :forbiddenToShow="forbiddenFabrics"
+    />
     <q-btn class="glass-btn" v-if="canAdd" @click="add">add</q-btn>
   </div>
 </template>
@@ -16,16 +16,36 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import FabricSelect from '../fabrics/FabricSelect.vue';
-const model = defineModel<Array<number | null>>({ required: true, default: [] });
+
+/**
+ * Modell-Datentyp: Array von Fabric-Objekten mit fabricId und optionaler Länge.
+ * Ein einzelner FabricSelect verwaltet die gesamte Liste interaktiv.
+ */
+const model = defineModel<Array<{ fabricId: number; length?: number | undefined }>>({ required: true, default: [] });
+
+/**
+ * Fügt einen leeren Fabric-Eintrag hinzu.
+ */
 const add = () => {
-  model.value.push(null);
+  const highestId = model.value.reduce((max, f) => Math.max(max, f.fabricId), 0);
+  model.value.push({ fabricId: highestId + 1, length: undefined });
 };
+
+/**
+ * "add"-Button ist nur sichtbar, wenn kein leerer Platzhalter-Eintrag existiert.
+ * Ein Eintrag mit fabricId 0 gilt als leerer Platzhalter.
+ */
 const canAdd = computed(() => {
-  return !model.value.some((p) => p === null);
+  return !model.value.some((f) => f.fabricId === 0);
 });
-const addModel = (fabricId: number | null) => {
-  return model.value.filter((p) => p != fabricId);
-};
+
+/**
+ * Liste aller aktuell ausgewählten fabricIds, damit FabricSelect sie sperren kann.
+ */
+const forbiddenFabrics = computed(() => {
+  return model.value.map((f) => f.fabricId);
+});
+
 withDefaults(
   defineProps<{
     classes?: string;

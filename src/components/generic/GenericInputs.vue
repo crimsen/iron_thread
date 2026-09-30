@@ -40,7 +40,7 @@
           v-model="modelCopy[field.key]"
           :label="field.label"
           :type="field.type"
-          :readonly="field.readonly"
+          :readonly="field.readonly ?? false"
           :classes="'column'"
           :subclass="'q-gutter-sm'"
         />
