@@ -42,7 +42,8 @@ class NativeCameraPlugin: Plugin, UIImagePickerControllerDelegate, UINavigationC
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
       let url = dir.appendingPathComponent("capture_\(Int(Date().timeIntervalSince1970)).jpg")
       try data.write(to: url)
-      pendingInvoke?.resolve(TakePictureResponse(path: url.path))
+      // Resolve symlinks (/var -> /private/var) so the path matches the fs scope.
+      pendingInvoke?.resolve(TakePictureResponse(path: url.resolvingSymlinksInPath().path))
     } catch {
       pendingInvoke?.reject(error.localizedDescription)
     }

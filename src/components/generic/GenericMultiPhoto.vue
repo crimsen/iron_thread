@@ -65,14 +65,14 @@
       accept="image/*"
       v-model="pickedFile"
       capture="environment"
-      v-show="false"
+      style="position: fixed; left: -10000px; top: 0; width: 1px; height: 1px; opacity: 0"
     />
     <q-file
       v-if="!readonly"
       ref="galleryInputRef"
       accept="image/*"
       v-model="pickedFile"
-      v-show="false"
+      style="position: fixed; left: -10000px; top: 0; width: 1px; height: 1px; opacity: 0"
     />
   </div>
 </template>

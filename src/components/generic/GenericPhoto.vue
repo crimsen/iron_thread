@@ -54,7 +54,7 @@
       ref="cameraInputRef"
       accept="image/*"
       v-model="imageFile"
-      v-show="false"
+      style="position: fixed; left: -10000px; top: 0; width: 1px; height: 1px; opacity: 0"
       capture="environment"
     />
     <!-- Versteckter Galerie-Input -->
@@ -63,7 +63,7 @@
       ref="galleryInputRef"
       accept="image/*"
       v-model="imageFile"
-      v-show="false"
+      style="position: fixed; left: -10000px; top: 0; width: 1px; height: 1px; opacity: 0"
     />
   </div>
 </template>

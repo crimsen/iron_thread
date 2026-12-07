@@ -135,7 +135,7 @@ export const storeCapturedPhoto = async (
     await copyFile(sourcePath, dest);
     return dest;
   } catch (e) {
-    console.warn('storeCapturedPhoto: could not store the captured photo', e);
+    console.error('storeCapturedPhoto: could not store the captured photo', e);
     return null;
   }
 };
