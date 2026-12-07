@@ -35,3 +35,6 @@ yarn-error.log*
 # Local development / runtime databases
 *.db
 *.sqlite
+
+# Local scratch images (not part of the app)
+/photo.png

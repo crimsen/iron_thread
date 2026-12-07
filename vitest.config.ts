@@ -1,6 +1,6 @@
 /**
  * Vitest-Konfiguration für das Iron-Thread-Projekt.
- * 
+ *
  * Verwendet `happy-dom` als DOM-Umgebung für Vue-Komponententests
  * und konfiguriert die Pfad-Aliase analog zur tsconfig.
  */
@@ -16,18 +16,22 @@ export default defineConfig({
     environment: 'happy-dom',
     // globale Test-Utilities (describe, it, expect) ohne Import verfügbar
     globals: true,
+    // globales Setup (z. B. vue-i18n für alle Komponenten-Tests)
+    setupFiles: ['./vitest.setup.ts'],
   },
   resolve: {
     alias: {
       // Pfad-Aliase, wie in .quasar/tsconfig.json definiert
-      src: resolve(__dirname, 'src'),
-      'src/*': resolve(__dirname, 'src/*'),
-      components: resolve(__dirname, 'src/components'),
-      'components/*': resolve(__dirname, 'src/components/*'),
-      layouts: resolve(__dirname, 'src/layouts'),
-      'layouts/*': resolve(__dirname, 'src/layouts/*'),
-      pages: resolve(__dirname, 'src/pages'),
-      'pages/*': resolve(__dirname, 'src/pages/*'),
+      src: resolve(import.meta.dirname, 'src'),
+      'src/*': resolve(import.meta.dirname, 'src/*'),
+      components: resolve(import.meta.dirname, 'src/components'),
+      'components/*': resolve(import.meta.dirname, 'src/components/*'),
+      layouts: resolve(import.meta.dirname, 'src/layouts'),
+      'layouts/*': resolve(import.meta.dirname, 'src/layouts/*'),
+      pages: resolve(import.meta.dirname, 'src/pages'),
+      'pages/*': resolve(import.meta.dirname, 'src/pages/*'),
+      // Quasar CLI wrapper helpers (boot/router/store files import from here)
+      '#q-app': resolve(import.meta.dirname, 'node_modules/@quasar/app-vite/exports/wrappers.js'),
     },
   },
 });
