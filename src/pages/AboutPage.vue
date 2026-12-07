@@ -1,0 +1,120 @@
+<!--
+AboutPage.vue - "Über Iron Thread": Name, Version, Autor, Lizenz (MIT).
+Bietet einen Link zur Lizenzen-/Dependencies-Seite.
+-->
+<template>
+  <q-page class="column items-center q-pa-md">
+    <q-card class="glass border-radius-all about-card q-pa-lg">
+      <div class="column items-center q-gutter-sm">
+        <img src="icons/favicon-128x128.png" alt="Iron Thread" class="about-logo" />
+        <div class="text-h5 text-weight-bold">Iron Thread</div>
+        <div class="text-caption text-muted">{{ t('about.version') }} {{ version }}</div>
+        <div class="text-body2 text-center text-muted">{{ t('about.description') }}</div>
+      </div>
+
+      <q-list class="q-mt-md">
+        <q-item>
+          <q-item-section side><q-icon name="person" color="primary" /></q-item-section>
+          <q-item-section>
+            <q-item-label caption>{{ t('about.author') }}</q-item-label>
+            <q-item-label>Tim Gröger</q-item-label>
+          </q-item-section>
+        </q-item>
+        <q-item>
+          <q-item-section side><q-icon name="gavel" color="primary" /></q-item-section>
+          <q-item-section>
+            <q-item-label caption>{{ t('about.license') }}</q-item-label>
+            <q-item-label>{{ t('about.mitTitle') }}</q-item-label>
+          </q-item-section>
+        </q-item>
+        <q-item>
+          <q-item-section side><q-icon name="copyright" color="primary" /></q-item-section>
+          <q-item-section>
+            <q-item-label caption>{{ t('about.copyright') }}</q-item-label>
+            <q-item-label>© 2026 Tim Gröger</q-item-label>
+          </q-item-section>
+        </q-item>
+      </q-list>
+
+      <q-btn
+        class="glass-btn glass-bg-primary glass-text border-radius-all full-width q-mt-md"
+        :label="t('about.showLicenses')"
+        icon="article"
+        no-caps
+        @click="router.push({ name: 'licenses' })"
+      />
+
+      <q-expansion-item
+        class="glass border-radius-all q-mt-md"
+        :label="t('about.mitTitle')"
+        icon="description"
+      >
+        <pre class="mit-text">{{ mitText }}</pre>
+      </q-expansion-item>
+    </q-card>
+  </q-page>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
+import { getVersion } from '@tauri-apps/api/app';
+
+const { t } = useI18n();
+const router = useRouter();
+
+/** App version, read from the Tauri bundle (falls back in non-Tauri contexts). */
+const version = ref('');
+
+onMounted(async () => {
+  try {
+    version.value = await getVersion();
+  } catch {
+    version.value = '0.1.0';
+  }
+});
+
+/** The MIT license text (mirrors the repository's LICENSE file). */
+const mitText = `MIT License
+
+Copyright (c) 2026 Tim Gröger
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`;
+</script>
+
+<style lang="scss" scoped>
+.about-card {
+  width: 100%;
+  max-width: 520px;
+}
+.about-logo {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--it-radius);
+}
+.mit-text {
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 0.8rem;
+  color: var(--it-text-muted);
+  margin: 0;
+  padding: 8px 12px;
+}
+</style>
