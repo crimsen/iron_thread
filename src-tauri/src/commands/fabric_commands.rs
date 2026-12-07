@@ -10,7 +10,7 @@ use crate::entities::{
     fabric, fabric_x_project, file,
     prelude::{Fabric, FabricXProject, File},
 };
-use crate::utils::fotos::remove_file_from_disk;
+use crate::utils::fotos::{remove_file_from_disk, resolve_path};
 use log;
 
 /// Result of deleting a fabric: `hidden` is true when it was only hidden
@@ -33,24 +33,24 @@ async fn is_fabric_used(db: &DbConn, fabric_id: i32) -> Result<bool, String> {
 }
 
 /// Remove a fabric's photo file(s) (original + preview) from disk.
-async fn remove_fabric_files(db: &DbConn, fabric_id: i32) -> Result<(), String> {
+async fn remove_fabric_files(db: &DbConn, app: &AppHandle, fabric_id: i32) -> Result<(), String> {
     let files: Vec<file::Model> = File::find()
         .filter(file::Column::FabricId.eq(Some(fabric_id)))
         .all(db)
         .await
         .map_err(|e| e.to_string())?;
     for f in &files {
-        remove_file_from_disk(&f.path);
+        remove_file_from_disk(&resolve_path(app, &f.path));
         if let Some(preview) = &f.preview_path {
-            remove_file_from_disk(preview);
+            remove_file_from_disk(&resolve_path(app, preview));
         }
     }
     Ok(())
 }
 
 /// Permanently delete a fabric: remove files and the row (FK cascade cleans up).
-async fn hard_delete_fabric(db: &DbConn, fabric_id: i32) -> Result<(), String> {
-    remove_fabric_files(db, fabric_id).await?;
+async fn hard_delete_fabric(db: &DbConn, app: &AppHandle, fabric_id: i32) -> Result<(), String> {
+    remove_fabric_files(db, app, fabric_id).await?;
     if let Some(fabric) = Fabric::find_by_id(fabric_id)
         .one(db)
         .await
@@ -64,17 +64,27 @@ async fn hard_delete_fabric(db: &DbConn, fabric_id: i32) -> Result<(), String> {
 #[tauri::command]
 pub async fn get_fabrics(
     db: State<'_, DbState>,
+    app: AppHandle,
 ) -> Result<Vec<FabricDTO>, MyError> {
     log::debug!("get_all fabrics");
-    FabricDTO::find_all(&db.db).await
+    let mut fabrics = FabricDTO::find_all(&db.db).await?;
+    for f in &mut fabrics {
+        f.resolve_paths(&app);
+    }
+    Ok(fabrics)
 }
 
 #[tauri::command]
 pub async fn get_hidden_fabrics(
     db: State<'_, DbState>,
+    app: AppHandle,
 ) -> Result<Vec<FabricDTO>, MyError> {
     log::debug!("get hidden fabrics");
-    FabricDTO::find_all_hidden(&db.db).await
+    let mut fabrics = FabricDTO::find_all_hidden(&db.db).await?;
+    for f in &mut fabrics {
+        f.resolve_paths(&app);
+    }
+    Ok(fabrics)
 }
 
 #[tauri::command]
@@ -85,12 +95,15 @@ pub async fn save_fabric(
 ) -> Result<FabricDTO, MyError> {
     log::debug!("fabric_data is: {:?}", fabric_data);
     let db = &state.db;
-    fabric_data.save(db, &app).await
+    let mut dto = fabric_data.save(db, &app).await?;
+    dto.resolve_paths(&app);
+    Ok(dto)
 }
 
 #[tauri::command]
 pub async fn delete_fabric(
     db_state: State<'_, DbState>,
+    app: AppHandle,
     fabric_id: i32,
 ) -> Result<FabricDeleteResult, String> {
     let db = &db_state.db;
@@ -112,7 +125,7 @@ pub async fn delete_fabric(
             hidden: true,
         })
     } else {
-        hard_delete_fabric(db, fabric_id).await?;
+        hard_delete_fabric(db, &app, fabric_id).await?;
         Ok(FabricDeleteResult {
             id: fabric_id,
             hidden: false,
@@ -142,6 +155,7 @@ pub async fn restore_fabric(
 #[tauri::command]
 pub async fn purge_hidden_unused_fabrics(
     db_state: State<'_, DbState>,
+    app: AppHandle,
 ) -> Result<u32, String> {
     let db = &db_state.db;
     let hidden: Vec<fabric::Model> = Fabric::find()
@@ -153,7 +167,7 @@ pub async fn purge_hidden_unused_fabrics(
     let mut removed = 0u32;
     for fabric in hidden {
         if !is_fabric_used(db, fabric.id).await? {
-            hard_delete_fabric(db, fabric.id).await?;
+            hard_delete_fabric(db, &app, fabric.id).await?;
             removed += 1;
         }
     }

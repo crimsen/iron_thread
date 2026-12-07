@@ -24,7 +24,7 @@ use crate::entities::{
 };
 use crate::{
     entities::fabric,
-    utils::fotos::{create_file_record, create_image_preview, remove_file_from_disk},
+    utils::fotos::{create_file_record, create_image_preview, remove_file_from_disk, resolve_path},
 };
 use crate::{
     entities::fabric::{ActiveModel, Model},
@@ -168,6 +168,16 @@ impl FabricDTO {
         Ok(fabric_base)
     }
 
+    /// Resolve the stored (relative) photo paths to absolute paths for the frontend.
+    pub fn resolve_paths(&mut self, app: &AppHandle) {
+        if let Some(p) = &self.foto_path {
+            self.foto_path = Some(resolve_path(app, p));
+        }
+        if let Some(p) = &self.foto_preview_path {
+            self.foto_preview_path = Some(resolve_path(app, p));
+        }
+    }
+
     /// Find all visible fabrics (hidden = false).
     pub async fn find_all(db: &DbConn) -> Result<Vec<Self>, MyError> {
         Self::find_by_hidden(db, false).await
@@ -213,7 +223,7 @@ impl FabricDTO {
     pub async fn save(
         mut self,
         db: &DbConn,
-        _app: &AppHandle,
+        app: &AppHandle,
     ) -> Result<Self, MyError> {
         // Preis pro Meter aus dem insgesamt bezahlten Betrag ableiten.
         if let (Some(total), Some(length)) = (self.total_costs, self.length) {
@@ -238,16 +248,16 @@ impl FabricDTO {
                 .all(db)
                 .await?;
             for old in &existing {
-                remove_file_from_disk(&old.path);
+                remove_file_from_disk(&resolve_path(app, &old.path));
                 if let Some(old_preview) = &old.preview_path {
-                    remove_file_from_disk(old_preview);
+                    remove_file_from_disk(&resolve_path(app, old_preview));
                 }
                 let old_active: file::ActiveModel = old.clone().into();
                 file::Entity::delete(old_active).exec(db).await?;
             }
 
             // Register the new original + preview and link it to the fabric.
-            let file_model = create_file_record(&new_path, preview.as_deref(), db).await?;
+            let file_model = create_file_record(&new_path, preview.as_deref(), db, app).await?;
             let mut file_active: file::ActiveModel = file_model.into();
             file_active.fabric_id = Set(Some(final_id));
             file_active.is_main = Set(true);

@@ -22,7 +22,7 @@ use crate::entities::{
 use crate::{
     entities::pattern::{ActiveModel, Model},
     error::MyError,
-    utils::fotos::create_file_record_from_path,
+    utils::fotos::{create_file_record_from_path, resolve_path},
 };
 
 /// A reference to a project assigned to a pattern.
@@ -118,6 +118,11 @@ impl PatternDTO {
         Ok(pattern_base)
     }
 
+    /// Resolve the stored (relative) file paths to absolute paths for the frontend.
+    pub fn resolve_paths(&mut self, app: &AppHandle) {
+        self.file_paths = self.file_paths.iter().map(|p| resolve_path(app, p)).collect();
+    }
+
     /// Find all patterns with their file paths and project assignments.
     pub async fn find_all(db: &DbConn) -> Result<Vec<Self>, MyError> {
         log::debug!("PatternDTO::find_all");
@@ -153,7 +158,7 @@ impl PatternDTO {
     pub async fn save(
         self,
         db: &DbConn,
-        _app: &AppHandle,
+        app: &AppHandle,
     ) -> Result<Self, MyError> {
         log::debug!(
             "PatternDTO::save: saving pattern id={}, name={:?}, has_file_path={}",
@@ -184,7 +189,7 @@ impl PatternDTO {
                 file_path
             );
             let file_model =
-                create_file_record_from_path(file_path, db).await?;
+                create_file_record_from_path(file_path, db, app).await?;
             log::debug!(
                 "PatternDTO::save: file created with id={}, path={:?}",
                 file_model.id,

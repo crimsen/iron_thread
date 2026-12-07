@@ -16,9 +16,14 @@ use sea_orm::EntityTrait;
 #[tauri::command]
 pub async fn get_patterns(
     db: State<'_, DbState>,
+    app: AppHandle,
 ) -> Result<Vec<PatternDTO>, MyError> {
     log::debug!("get_all patterns");
-    PatternDTO::find_all(&db.db).await
+    let mut patterns = PatternDTO::find_all(&db.db).await?;
+    for p in &mut patterns {
+        p.resolve_paths(&app);
+    }
+    Ok(patterns)
 }
 
 /// Save (create or update) a pattern, handling PDF upload and project assignments.
@@ -30,7 +35,9 @@ pub async fn save_pattern(
 ) -> Result<PatternDTO, MyError> {
     log::debug!("pattern_data is: {:?}", pattern_data);
     let db = &state.db;
-    pattern_data.save(db, &app).await
+    let mut dto = pattern_data.save(db, &app).await?;
+    dto.resolve_paths(&app);
+    Ok(dto)
 }
 
 /// Delete a pattern and its associated PDF files.
@@ -40,12 +47,13 @@ pub async fn save_pattern(
 #[tauri::command]
 pub async fn delete_pattern(
     db_state: State<'_, DbState>,
+    app: AppHandle,
     pattern_id: i32,
 ) -> Result<i32, String> {
     let db = &db_state.db;
 
     // 1. Delete associated files from disk (DB cascade handles the file records)
-    delete_files_for_pattern(pattern_id, db)
+    delete_files_for_pattern(pattern_id, db, &app)
         .await
         .map_err(|e| e.to_string())?;
 

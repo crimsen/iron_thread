@@ -24,7 +24,7 @@ use tauri::AppHandle;
 
 use crate::{
     error::MyError,
-    utils::fotos::{create_file_record, create_image_preview, remove_file_from_disk},
+    utils::fotos::{create_file_record, create_image_preview, remove_file_from_disk, relativize_path, resolve_path},
 };
 
 /// A fabric linked to a project with optional used length.
@@ -197,6 +197,21 @@ impl ProjectDTO {
         Ok(project_base)
     }
 
+    /// Resolve the stored (relative) photo paths to absolute paths for the frontend.
+    pub fn resolve_paths(&mut self, app: &AppHandle) {
+        self.foto_paths = self.foto_paths.iter().map(|p| resolve_path(app, p)).collect();
+        self.foto_preview_paths = self
+            .foto_preview_paths
+            .iter()
+            .map(|p| resolve_path(app, p))
+            .collect();
+        for fc in &mut self.fabric_costs {
+            if let Some(p) = &fc.foto_preview_path {
+                fc.foto_preview_path = Some(resolve_path(app, p));
+            }
+        }
+    }
+
     /// Find all projects with their photos, fabrics, patterns, and costs.
     pub async fn find_all(db: &DbConn) -> Result<Vec<Self>, MyError> {
         let projects: Vec<Model> = Project::find().all(db).await?;
@@ -208,7 +223,7 @@ impl ProjectDTO {
     }
 
     /// Save a project: insert/update, manage photos, fabrics, and patterns.
-    pub async fn save_project(self, db: &DbConn, _app: &AppHandle) -> Result<Self, MyError> {
+    pub async fn save_project(self, db: &DbConn, app: &AppHandle) -> Result<Self, MyError> {
         let active_model: project::ActiveModel = self.clone().into();
         log::debug!("save project with active_model: {:?}", active_model);
 
@@ -223,7 +238,7 @@ impl ProjectDTO {
         let mut new_photo_paths: Vec<String> = vec![];
         for path in self.new_foto_paths.clone() {
             let preview = create_image_preview(&path);
-            let file_model = create_file_record(&path, preview.as_deref(), db).await?;
+            let file_model = create_file_record(&path, preview.as_deref(), db, app).await?;
             // Link file to project: set project_id on the file record
             let mut file_active: file::ActiveModel = file_model.into();
             file_active.project_id = Set(Some(final_id));
@@ -241,16 +256,20 @@ impl ProjectDTO {
                 .filter(file::Column::ProjectId.eq(final_id))
                 .all(db)
                 .await?;
-            // Collect all paths that should be kept
-            let mut keep_paths: Vec<String> = self.foto_paths.clone();
+            // Collect all paths that should be kept (relative, comparable to the DB).
+            let mut keep_paths: Vec<String> = self
+                .foto_paths
+                .iter()
+                .map(|p| relativize_path(app, p))
+                .collect();
             keep_paths.extend(new_photo_paths);
 
             for db_file in &db_files {
                 if !keep_paths.contains(&db_file.path) {
                     // Remove original + preview from disk
-                    remove_file_from_disk(&db_file.path);
+                    remove_file_from_disk(&resolve_path(app, &db_file.path));
                     if let Some(preview) = &db_file.preview_path {
-                        remove_file_from_disk(preview);
+                        remove_file_from_disk(&resolve_path(app, preview));
                     }
                     // Delete DB record using Entity::delete (ActiveModelTrait Method in scope)
                     let file_active: file::ActiveModel = db_file.clone().into();

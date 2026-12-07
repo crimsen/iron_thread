@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
@@ -28,6 +28,80 @@ pub const PREVIEW_JPEG_QUALITY: u8 = 85;
 
 /// Subdirectories under the app data dir that hold managed files.
 const MANAGED_SUBDIRS: [&str; 4] = ["fabric", "project", "pattern", "pattern-thumbs"];
+
+/// Absolute path of the app data dir (best effort).
+fn base_dir(app: &AppHandle) -> Option<PathBuf> {
+    match app.path().app_data_dir() {
+        Ok(dir) => Some(dir),
+        Err(e) => {
+            log::warn!("fotos: cannot resolve app data dir: {}", e);
+            None
+        }
+    }
+}
+
+/// Convert a stored path (relative to the app data dir) into an absolute path.
+/// Absolute paths are returned unchanged.
+pub fn resolve_path(app: &AppHandle, stored: &str) -> String {
+    if Path::new(stored).is_absolute() {
+        return stored.to_string();
+    }
+    match base_dir(app) {
+        Some(base) => base.join(stored).to_string_lossy().into_owned(),
+        None => stored.to_string(),
+    }
+}
+
+/// Convert an absolute path into one relative to the app data dir (best effort).
+/// Relative paths are returned unchanged. This keeps DB paths independent of the
+/// volatile mobile app-container prefix.
+pub fn relativize_path(app: &AppHandle, path: &str) -> String {
+    if !Path::new(path).is_absolute() {
+        return path.to_string();
+    }
+    if let Some(base) = base_dir(app) {
+        let base_str = base.to_string_lossy();
+        if let Some(rest) = path.strip_prefix(base_str.as_ref()) {
+            return rest.trim_start_matches(['/', '\\']).to_string();
+        }
+    }
+    // Fallback: keep everything from a known managed subdir onward.
+    for sub in MANAGED_SUBDIRS {
+        let needle = format!("/{sub}/");
+        if let Some(idx) = path.rfind(&needle) {
+            return path[idx + 1..].to_string();
+        }
+    }
+    path.to_string()
+}
+
+/// Convert all `file` rows from absolute to relative paths (one-time migration).
+///
+/// Runs at startup (where the app data dir is known) before {@link cleanup_orphaned_files},
+/// so the cleanup compares base-independent paths and never mass-deletes on a
+/// changed container path.
+pub async fn normalize_file_paths(app: &AppHandle, db: &DbConn) -> Result<usize, MyError> {
+    let files: Vec<file::Model> = File::find().all(db).await?;
+    let mut changed = 0usize;
+    for f in files {
+        let rel = relativize_path(app, &f.path);
+        let rel_preview = f
+            .preview_path
+            .as_deref()
+            .map(|p| relativize_path(app, p));
+        if rel != f.path || rel_preview.as_deref() != f.preview_path.as_deref() {
+            let mut active: file::ActiveModel = f.into();
+            active.path = Set(rel);
+            active.preview_path = Set(rel_preview);
+            active.update(db).await?;
+            changed += 1;
+        }
+    }
+    if changed > 0 {
+        log::info!("normalize_file_paths: converted {} path(s) to relative", changed);
+    }
+    Ok(changed)
+}
 
 /// Generates a downscaled JPEG preview next to the original image.
 ///
@@ -123,14 +197,16 @@ pub fn remove_file_from_disk(path: &str) {
 }
 
 /// Creates a `file` table record for an already-saved file (original + preview).
+/// The paths are stored **relative** to the app data dir.
 pub async fn create_file_record(
     path: &str,
     preview_path: Option<&str>,
     db: &DbConn,
+    app: &AppHandle,
 ) -> Result<file::Model, MyError> {
     let mut model = file::ActiveModel::new();
-    model.path = Set(path.to_owned());
-    model.preview_path = Set(preview_path.map(str::to_owned));
+    model.path = Set(relativize_path(app, path));
+    model.preview_path = Set(preview_path.map(|p| relativize_path(app, p)));
     Ok(model.insert(db).await?)
 }
 
@@ -138,15 +214,20 @@ pub async fn create_file_record(
 pub async fn create_file_record_from_path(
     file_path: &str,
     db: &DbConn,
+    app: &AppHandle,
 ) -> Result<file::Model, MyError> {
-    create_file_record(file_path, None, db).await
+    create_file_record(file_path, None, db, app).await
 }
 
 /// Deletes all pattern files (originals + previews) from disk.
 ///
 /// DB records are cascade-deleted with the pattern; the physical files must be
 /// removed manually to avoid orphans.
-pub async fn delete_files_for_pattern(pattern_id: i32, db: &DbConn) -> Result<usize, MyError> {
+pub async fn delete_files_for_pattern(
+    pattern_id: i32,
+    db: &DbConn,
+    app: &AppHandle,
+) -> Result<usize, MyError> {
     let files: Vec<file::Model> = File::find()
         .filter(file::Column::PatternId.eq(Some(pattern_id)))
         .all(db)
@@ -154,9 +235,9 @@ pub async fn delete_files_for_pattern(pattern_id: i32, db: &DbConn) -> Result<us
 
     let mut deleted_count = 0usize;
     for file_record in &files {
-        remove_file_from_disk(&file_record.path);
+        remove_file_from_disk(&resolve_path(app, &file_record.path));
         if let Some(preview) = &file_record.preview_path {
-            remove_file_from_disk(preview);
+            remove_file_from_disk(&resolve_path(app, preview));
         }
         deleted_count += 1;
     }
@@ -171,17 +252,29 @@ pub async fn delete_files_for_pattern(pattern_id: i32, db: &DbConn) -> Result<us
 
 /// Removes managed files under the app data dir that are not referenced by the
 /// `file` table (originals or previews). Returns the number of files deleted.
+///
+/// Paths are compared **relative to the app data dir**, so a changed mobile
+/// app-container path can never make every file look orphaned (no mass deletion).
 pub async fn cleanup_orphaned_files(app_handle: &AppHandle, db: &DbConn) -> Result<usize, MyError> {
+    let app_dir = match app_handle.path().app_data_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            // Without a base path we cannot safely tell orphans apart — do nothing.
+            log::warn!("cleanup_orphaned_files: no app data dir, skipping ({})", e);
+            return Ok(0);
+        }
+    };
+
     let files: Vec<file::Model> = File::find().all(db).await?;
+    // Keep set of base-independent (relative) paths.
     let mut keep: HashSet<String> = HashSet::new();
     for f in &files {
-        keep.insert(f.path.clone());
+        keep.insert(relativize_path(app_handle, &f.path));
         if let Some(preview) = &f.preview_path {
-            keep.insert(preview.clone());
+            keep.insert(relativize_path(app_handle, preview));
         }
     }
 
-    let app_dir = app_handle.path().app_data_dir()?;
     let mut removed = 0usize;
     for sub in MANAGED_SUBDIRS {
         let dir = app_dir.join(sub);
@@ -194,9 +287,10 @@ pub async fn cleanup_orphaned_files(app_handle: &AppHandle, db: &DbConn) -> Resu
             if !path.is_file() {
                 continue;
             }
-            let as_str = path.to_string_lossy().into_owned();
-            if !keep.contains(&as_str) {
-                remove_file_from_disk(&as_str);
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let relative = format!("{sub}/{name}");
+            if !keep.contains(&relative) {
+                remove_file_from_disk(&path.to_string_lossy());
                 removed += 1;
             }
         }

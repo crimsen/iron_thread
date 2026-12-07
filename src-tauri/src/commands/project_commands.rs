@@ -6,16 +6,20 @@ use crate::error::MyError;
 use crate::DbState;
 use crate::entities::prelude::{File, Project};
 use crate::entities::file;
-use crate::utils::fotos::remove_file_from_disk;
+use crate::utils::fotos::{relativize_path, remove_file_from_disk, resolve_path};
 use sea_orm::{ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
 
 #[tauri::command]
 pub async fn get_projects(
     db: State<'_, DbState>,
+    app: AppHandle,
 ) -> Result<Vec<ProjectDTO>, MyError> {
     log::debug!("get_all projects");
-    // Project::find().all(&db.db).await.map_err(|e| e.to_string())
-    ProjectDTO::find_all(&db.db).await
+    let mut projects = ProjectDTO::find_all(&db.db).await?;
+    for p in &mut projects {
+        p.resolve_paths(&app);
+    }
+    Ok(projects)
 }
 
 #[tauri::command]
@@ -26,7 +30,9 @@ pub async fn save_project(
 ) -> Result<ProjectDTO, MyError> {
     log::debug!("prodec_data is: {:?}", project_data);
     let db = &state.db;
-    project_data.save_project(db, &app).await
+    let mut dto = project_data.save_project(db, &app).await?;
+    dto.resolve_paths(&app);
+    Ok(dto)
 }
 
 /// Delete a single photo file from a project.
@@ -36,27 +42,29 @@ pub async fn save_project(
 #[tauri::command]
 pub async fn delete_project_photo(
     state: State<'_, DbState>,
+    app: AppHandle,
     file_path: String,
 ) -> Result<(), MyError> {
     log::debug!("delete_project_photo: deleting file {}", file_path);
     let db = &state.db;
 
-    // Find the file record by path
+    // The frontend sends an absolute path; the DB stores it relative.
+    let stored = relativize_path(&app, &file_path);
     let file_record: Option<file::Model> = File::find()
-        .filter(file::Column::Path.eq(&file_path))
+        .filter(file::Column::Path.eq(&stored))
         .one(db)
         .await?;
 
     if let Some(file_record) = file_record {
         // Remove original + preview from disk
-        remove_file_from_disk(&file_record.path);
+        remove_file_from_disk(&resolve_path(&app, &file_record.path));
         if let Some(preview) = &file_record.preview_path {
-            remove_file_from_disk(preview);
+            remove_file_from_disk(&resolve_path(&app, preview));
         }
         // Delete DB record
-        let file_active: file::ActiveModel = file_record.clone().into();
-        file::Entity::delete(file_active).exec(db).await?;
-        log::debug!("delete_project_photo: deleted file record {}", file_path);
+        let active: file::ActiveModel = file_record.into();
+        file::Entity::delete(active).exec(db).await?;
+        log::debug!("delete_project_photo: deleted file record {}", stored);
     } else {
         log::warn!("delete_project_photo: file not found in DB: {}", file_path);
         // Still try to remove from disk if it exists
@@ -69,6 +77,7 @@ pub async fn delete_project_photo(
 #[tauri::command]
 pub async fn delete_project(
     state: State<'_, DbState>,
+    app: AppHandle,
     project_id: i32,
 ) -> Result<(), MyError> {
     log::debug!("delete_project: deleting project {}", project_id);
@@ -80,9 +89,9 @@ pub async fn delete_project(
         .all(db)
         .await?;
     for f in &project_files {
-        remove_file_from_disk(&f.path);
+        remove_file_from_disk(&resolve_path(&app, &f.path));
         if let Some(preview) = &f.preview_path {
-            remove_file_from_disk(preview);
+            remove_file_from_disk(&resolve_path(&app, preview));
         }
         log::debug!("delete_project: deleted file {}", f.path);
     }

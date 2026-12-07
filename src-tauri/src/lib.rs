@@ -45,6 +45,15 @@ pub fn run() {
             let db = tauri::async_runtime::block_on(database::init(app))?;
             app.manage(DbState { db: db.clone() });
 
+            // Convert stored absolute paths to relative first (base-independent),
+            // so the cleanup below can never mass-delete on a changed container path.
+            if let Err(e) = tauri::async_runtime::block_on(crate::utils::fotos::normalize_file_paths(
+                app.handle(),
+                &db,
+            )) {
+                log::error!("normalize_file_paths failed: {}", e);
+            }
+
             // Recover disk space from files no longer referenced by DB (best effort).
             if let Err(e) = tauri::async_runtime::block_on(crate::utils::fotos::cleanup_orphaned_files(
                 app.handle(),
