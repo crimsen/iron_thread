@@ -71,6 +71,7 @@ pub fn run() {
             commands::fabric_x_project_commands::save_fabric_x_project,
             commands::fabric_x_project_commands::get_fabric_x_projects,
             commands::file_commands::cleanup_orphaned_files,
+            commands::file_commands::store_captured_photo,
             commands::pattern_commands::get_patterns,
             commands::pattern_commands::save_pattern,
             commands::pattern_commands::delete_pattern,

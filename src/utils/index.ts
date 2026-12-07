@@ -13,6 +13,16 @@ export const toBase64 = (file: File): Promise<string> =>
     reader.onerror = reject;
   });
 
+/** Log an error to the native log (best effort, no throw). */
+const logError = async (message: string): Promise<void> => {
+  try {
+    const { error } = await import('@tauri-apps/plugin-log');
+    await error(message);
+  } catch {
+    /* ignore */
+  }
+};
+
 /**
  * Stream a file directly to the app data directory using the Tauri FS plugin.
  *
@@ -116,26 +126,28 @@ export const takeNativePhoto = async (): Promise<string | null> => {
     return res?.path ?? null;
   } catch (e) {
     console.warn('takeNativePhoto: native camera unavailable', e);
+    await logError(`takeNativePhoto failed: ${String(e)}`);
     return null;
   }
 };
 
-/** Moves a captured temp photo into the app data dir and returns the new path. */
+/**
+ * Move a captured/picked temp photo into the app data dir and return the new path.
+ * The copy runs in **Rust** (`store_captured_photo`) so it is not subject to the
+ * frontend FS-plugin scopes, which reject the app-cache path on iOS.
+ */
 export const storeCapturedPhoto = async (
   sourcePath: string,
   subdir: string,
 ): Promise<string | null> => {
   try {
-    const { appDataDir, join } = await import('@tauri-apps/api/path');
-    const { mkdir, copyFile } = await import('@tauri-apps/plugin-fs');
-    const dir = await join(await appDataDir(), subdir);
-    await mkdir(dir, { recursive: true });
     const ext = (sourcePath.split('.').pop() || 'jpg').toLowerCase();
-    const dest = await join(dir, `${crypto.randomUUID()}.${ext}`);
-    await copyFile(sourcePath, dest);
-    return dest;
+    const filename = `${crypto.randomUUID()}.${ext}`;
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<string>('store_captured_photo', { sourcePath, subdir, filename });
   } catch (e) {
     console.error('storeCapturedPhoto: could not store the captured photo', e);
+    await logError(`storeCapturedPhoto failed: ${String(e)}`);
     return null;
   }
 };
@@ -165,6 +177,7 @@ export const pickImageToDisk = async (subdir: string): Promise<string | null> =>
     return storeCapturedPhoto(temp, subdir);
   } catch (e) {
     console.warn('pickImageToDisk: native picker unavailable', e);
+    await logError(`pickImageToDisk failed: ${String(e)}`);
     return null;
   }
 };
