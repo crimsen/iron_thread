@@ -1,0 +1,83 @@
+//! Take a photo with the device's **native camera app** and return the file path.
+//!
+//! Unlike the WebView `<input capture>`, this reliably opens the camera on Android
+//! (via `ACTION_IMAGE_CAPTURE`) and iOS (via `UIImagePickerController`). The caller
+//! receives the path of a temporary JPEG file (in the app cache dir) and is
+//! responsible for moving it into permanent storage.
+//!
+//! Desktop is a no-op error — the frontend falls back to the file input there.
+
+use tauri::{
+    plugin::{Builder, TauriPlugin},
+    Manager, Runtime,
+};
+#[cfg(mobile)]
+use tauri::plugin::PluginHandle;
+
+#[cfg(target_os = "android")]
+const PLUGIN_IDENTIFIER: &str = "de.ironthread.app.camera";
+#[cfg(target_os = "ios")]
+tauri::ios_plugin_binding!(init_plugin_native_camera);
+
+/// Response from the platform camera: absolute path of the captured JPEG.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct TakePictureResponse {
+    pub path: String,
+}
+
+/// Access to the native camera, managed as app state by the plugin.
+pub struct NativeCamera<R: Runtime> {
+    #[cfg(mobile)]
+    handle: PluginHandle<R>,
+    #[cfg(not(mobile))]
+    _marker: std::marker::PhantomData<fn() -> R>,
+}
+
+/// Extension trait to reach the [`NativeCamera`] instance from an app handle.
+pub trait NativeCameraExt<R: Runtime> {
+    fn native_camera(&self) -> &NativeCamera<R>;
+}
+
+impl<R: Runtime, T: Manager<R>> NativeCameraExt<R> for T {
+    fn native_camera(&self) -> &NativeCamera<R> {
+        self.state::<NativeCamera<R>>().inner()
+    }
+}
+
+#[tauri::command]
+async fn take_picture<R: Runtime>(app: tauri::AppHandle<R>) -> Result<TakePictureResponse, String> {
+    #[cfg(mobile)]
+    {
+        app.native_camera()
+            .handle
+            .run_mobile_plugin("takePicture", serde_json::json!({}))
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(mobile))]
+    {
+        let _ = app;
+        Err("native camera is only available on mobile devices".into())
+    }
+}
+
+/// Initialise the plugin.
+pub fn init<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new("native-camera")
+        .invoke_handler(tauri::generate_handler![take_picture])
+        .setup(|app, api| {
+            let _ = &api;
+            #[cfg(target_os = "android")]
+            let handle = api.register_android_plugin(PLUGIN_IDENTIFIER, "NativeCameraPlugin")?;
+            #[cfg(target_os = "ios")]
+            let handle = api.register_ios_plugin(init_plugin_native_camera)?;
+
+            #[cfg(mobile)]
+            app.manage(NativeCamera { handle });
+            #[cfg(not(mobile))]
+            app.manage(NativeCamera::<R> {
+                _marker: std::marker::PhantomData,
+            });
+            Ok(())
+        })
+        .build()
+}
