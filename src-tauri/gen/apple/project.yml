@@ -1,6 +1,6 @@
 name: iron_thread
 options:
-  bundleIdPrefix: de.iron-thread.app
+  bundleIdPrefix: de.ironthread.app
   deploymentTarget:
     iOS: 14.0
 fileGroups: [../../src]
@@ -11,7 +11,7 @@ settingGroups:
   app:
     base:
       PRODUCT_NAME: iron-thread
-      PRODUCT_BUNDLE_IDENTIFIER: de.iron-thread.app
+      PRODUCT_BUNDLE_IDENTIFIER: de.ironthread.app
 targetTemplates:
   app:
     type: application
@@ -40,6 +40,7 @@ targets:
       path: iron_thread_iOS/Info.plist
       properties:
         LSRequiresIPhoneOS: true
+        CFBundleDisplayName: Iron Thread
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
