@@ -85,10 +85,21 @@ pub async fn normalize_file_paths(app: &AppHandle, db: &DbConn) -> Result<usize,
     let mut changed = 0usize;
     for f in files {
         let rel = relativize_path(app, &f.path);
-        let rel_preview = f
+        let mut rel_preview = f
             .preview_path
             .as_deref()
             .map(|p| relativize_path(app, p));
+        // Backfill a missing pattern PDF thumbnail (kept by the cleanup).
+        if f.pattern_id.is_some() {
+            if let (None, Some(stem)) = (rel_preview.as_deref(), rel.strip_suffix(".pdf")) {
+                let thumb_rel = format!("{stem}.thumb.png");
+                if let Some(base) = base_dir(app) {
+                    if base.join(&thumb_rel).exists() {
+                        rel_preview = Some(thumb_rel);
+                    }
+                }
+            }
+        }
         if rel != f.path || rel_preview.as_deref() != f.preview_path.as_deref() {
             let mut active: file::ActiveModel = f.into();
             active.path = Set(rel);
@@ -208,15 +219,6 @@ pub async fn create_file_record(
     model.path = Set(relativize_path(app, path));
     model.preview_path = Set(preview_path.map(|p| relativize_path(app, p)));
     Ok(model.insert(db).await?)
-}
-
-/// Registers a file that the frontend already wrote (no preview).
-pub async fn create_file_record_from_path(
-    file_path: &str,
-    db: &DbConn,
-    app: &AppHandle,
-) -> Result<file::Model, MyError> {
-    create_file_record(file_path, None, db, app).await
 }
 
 /// Deletes all pattern files (originals + previews) from disk.

@@ -22,7 +22,7 @@ use crate::entities::{
 use crate::{
     entities::pattern::{ActiveModel, Model},
     error::MyError,
-    utils::fotos::{create_file_record_from_path, resolve_path},
+    utils::fotos::{create_file_record, resolve_path},
 };
 
 /// A reference to a project assigned to a pattern.
@@ -188,8 +188,14 @@ impl PatternDTO {
                 "PatternDTO::save: creating file record for path={}",
                 file_path
             );
+            // Track the generated PDF thumbnail (if present) as `preview_path`, so
+            // the startup cleanup keeps it (it is not a separate `file` row).
+            let thumb = file_path
+                .strip_suffix(".pdf")
+                .map(|stem| format!("{stem}.thumb.png"))
+                .filter(|p| std::path::Path::new(p).exists());
             let file_model =
-                create_file_record_from_path(file_path, db, app).await?;
+                create_file_record(file_path, thumb.as_deref(), db, app).await?;
             log::debug!(
                 "PatternDTO::save: file created with id={}, path={:?}",
                 file_model.id,
