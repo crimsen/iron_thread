@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub struct Entity;
 
 impl EntityName for Entity {
-    fn table_name(&self) -> &str {
+    fn table_name(&self) -> &'static str {
         "kind_of_fabric"
     }
 }
@@ -29,12 +29,15 @@ impl EntityName for Entity {
 pub struct Model {
     pub id: i32,
     pub name: String,
+    /// i18n slug for seeded preset fabric types (NULL for user-created ones).
+    pub preset_key: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
 pub enum Column {
     Id,
     Name,
+    PresetKey,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -60,6 +63,7 @@ impl ColumnTrait for Column {
         match self {
             Self::Id => ColumnType::Integer.def(),
             Self::Name => ColumnType::String(StringLen::None).def().unique(),
+            Self::PresetKey => ColumnType::String(StringLen::None).def().null(),
         }
     }
 }

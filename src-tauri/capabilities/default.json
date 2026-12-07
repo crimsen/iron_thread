@@ -7,6 +7,17 @@
   ],
   "permissions": [
     "core:default",
+    "opener:default",
+    "native-camera:allow-take-picture",
+    "system-bars:allow-set-light-icons",
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [
+        {
+          "path": "$APPDATA/**"
+        }
+      ]
+    },
     "store:default",
     "sql:default",
     "log:default",
@@ -20,11 +31,15 @@
     "fs:allow-write-file",
     "fs:allow-appdata-read-recursive",
     "fs:allow-appdata-write-recursive",
+    "fs:allow-copy-file",
     {
       "identifier": "fs:scope",
       "allow": [
         {
           "path": "$APPDATA/**"
+        },
+        {
+          "path": "$APPCACHE/**"
         },
         {
           "path": "$RESOURCE/**"

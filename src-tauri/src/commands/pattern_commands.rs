@@ -28,7 +28,7 @@ pub async fn save_pattern(
     pattern_data: PatternDTO,
     app: AppHandle,
 ) -> Result<PatternDTO, MyError> {
-    log::debug!("pattern_data is: {:?}", &pattern_data);
+    log::debug!("pattern_data is: {:?}", pattern_data);
     let db = &state.db;
     pattern_data.save(db, &app).await
 }

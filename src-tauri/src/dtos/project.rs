@@ -19,11 +19,13 @@ use sea_orm::{
     DbConn, FromQueryResult,
 };
 use serde::{Deserialize, Serialize};
-use serde_with::base64::Base64;
 use serde_with::{serde_as, DefaultOnError, NoneAsEmptyString, PickFirst};
 use tauri::AppHandle;
 
-use crate::{error::MyError, utils::fotos::{create_file, FileUseCase}};
+use crate::{
+    error::MyError,
+    utils::fotos::{create_file_record, create_image_preview, remove_file_from_disk},
+};
 
 /// A fabric linked to a project with optional used length.
 #[serde_as]
@@ -43,6 +45,8 @@ pub struct FabricsArrayWithLength {
 pub struct FabricCostDTO {
     pub fabric_id: i32,
     pub fabric_name: Option<String>,
+    /// Downscaled preview path of the fabric photo (for thumbnails).
+    pub foto_preview_path: Option<String>,
     /// Price per unit (e.g., per meter)
     pub price_per_unit: Option<f32>,
     /// How much was used (from fabric_x_project)
@@ -71,14 +75,15 @@ pub struct ProjectDTO {
     #[sea_orm(skip)]
     #[serde(default)]
     pub foto_paths: Vec<String>,
-    /// Multiple new photo file data (base64-decoded bytes) to be uploaded.
-    /// Existing photos are referenced by `foto_paths` and are NOT re-uploaded.
-    /// Each element in the JSON array is a base64-encoded string that gets decoded
-    /// into raw bytes via `serde_with::base64::Base64`.
+    /// Downscaled preview paths for fast display (parallel to `foto_paths`).
     #[sea_orm(skip)]
-    #[serde_as(as = "Vec<Base64>")]
     #[serde(default)]
-    pub file_data: Vec<Vec<u8>>,
+    pub foto_preview_paths: Vec<String>,
+    /// Paths of newly uploaded photos (already written to disk by the frontend).
+    /// Existing photos are referenced by `foto_paths` and are NOT re-uploaded.
+    #[sea_orm(skip)]
+    #[serde(default)]
+    pub new_foto_paths: Vec<String>,
     #[sea_orm(skip)]
     #[serde(default)]
     pub total_costs: Option<f32>,
@@ -121,6 +126,7 @@ impl ProjectDTO {
         FabricCostDTO {
             fabric_id: fabric_model.id,
             fabric_name: fabric_model.name.clone(),
+            foto_preview_path: None,
             price_per_unit: fabric_model.costs,
             length_used: used_length,
             cost,
@@ -142,6 +148,9 @@ impl ProjectDTO {
             .await?;
         for f in &project_files {
             project_base.foto_paths.push(f.path.clone());
+            project_base
+                .foto_preview_paths
+                .push(f.preview_path.clone().unwrap_or_else(|| f.path.clone()));
         }
 
         // Load fabrics + calculate costs
@@ -159,7 +168,14 @@ impl ProjectDTO {
                 length: rel.fabric_length,
             });
             if let Some(fab_model) = fab_opt {
-                let cost_dto = Self::calculate_fabric_cost(&fab_model, rel.fabric_length);
+                let mut cost_dto = Self::calculate_fabric_cost(&fab_model, rel.fabric_length);
+                // Attach the fabric's preview image for the cost list.
+                let fab_file = File::find()
+                    .filter(file::Column::FabricId.eq(Some(fab_model.id)))
+                    .one(db)
+                    .await?;
+                cost_dto.foto_preview_path =
+                    fab_file.map(|f| f.preview_path.unwrap_or(f.path));
                 if let Some(c) = cost_dto.cost {
                     total += c;
                 }
@@ -192,7 +208,7 @@ impl ProjectDTO {
     }
 
     /// Save a project: insert/update, manage photos, fabrics, and patterns.
-    pub async fn save_project(self, db: &DbConn, app: &AppHandle) -> Result<Self, MyError> {
+    pub async fn save_project(self, db: &DbConn, _app: &AppHandle) -> Result<Self, MyError> {
         let active_model: project::ActiveModel = self.clone().into();
         log::debug!("save project with active_model: {:?}", active_model);
 
@@ -203,12 +219,13 @@ impl ProjectDTO {
         };
         let final_id = saved_project.id;
 
-        // Handle multiple photos: save all new file_data
+        // Handle new photos: originals were already written to disk by the frontend.
         let mut new_photo_paths: Vec<String> = vec![];
-        for file_data in self.clone().file_data {
-            let file = create_file(FileUseCase::Project, &file_data, db, app).await?;
+        for path in self.new_foto_paths.clone() {
+            let preview = create_image_preview(&path);
+            let file_model = create_file_record(&path, preview.as_deref(), db).await?;
             // Link file to project: set project_id on the file record
-            let mut file_active: file::ActiveModel = file.into();
+            let mut file_active: file::ActiveModel = file_model.into();
             file_active.project_id = Set(Some(final_id));
             // First photo is main, rest are not
             file_active.is_main = Set(new_photo_paths.is_empty());
@@ -216,9 +233,10 @@ impl ProjectDTO {
             new_photo_paths.push(saved_file.path);
         }
 
-        // Remove files that are in the DB but no longer referenced in foto_paths
-        // Only do this when foto_paths was explicitly provided (not default empty)
-        if self.id >= 0 && !self.foto_paths.is_empty() || !new_photo_paths.is_empty() {
+        // Remove files that are in the DB but no longer referenced in foto_paths.
+        // Run for existing projects (id >= 0) even when all photos were removed,
+        // and for brand-new projects that brought photos.
+        if self.id >= 0 || !new_photo_paths.is_empty() {
             let db_files: Vec<file::Model> = File::find()
                 .filter(file::Column::ProjectId.eq(final_id))
                 .all(db)
@@ -226,13 +244,13 @@ impl ProjectDTO {
             // Collect all paths that should be kept
             let mut keep_paths: Vec<String> = self.foto_paths.clone();
             keep_paths.extend(new_photo_paths);
-            
+
             for db_file in &db_files {
                 if !keep_paths.contains(&db_file.path) {
-                    // Remove from disk
-                    let path = std::path::Path::new(&db_file.path);
-                    if path.exists() {
-                        std::fs::remove_file(path)?;
+                    // Remove original + preview from disk
+                    remove_file_from_disk(&db_file.path);
+                    if let Some(preview) = &db_file.preview_path {
+                        remove_file_from_disk(preview);
                     }
                     // Delete DB record using Entity::delete (ActiveModelTrait Method in scope)
                     let file_active: file::ActiveModel = db_file.clone().into();
@@ -335,82 +353,56 @@ mod tests {
     use super::*;
     use serde_json;
 
-    /// Test that a ProjectDTO with a single base64-encoded file in `file_data`
-    /// deserializes correctly into a `Vec<Vec<u8>>`.
-    ///
-    /// The frontend sends `fileData: ["base64string"]`, and the backend must
-    /// decode each base64 string into raw bytes via `serde_with::base64::Base64`.
+    /// A ProjectDTO carrying a single new photo path (written to disk by the frontend)
+    /// must deserialize into `new_foto_paths`.
     #[test]
-    fn test_project_dto_deserialize_single_file_data() {
-        // Arrange: a valid base64-encoded string ("hello" in base64)
-        let base64_hello = "aGVsbG8=";
-        let json = format!(
-            r#"{{
-                "id": 1,
-                "name": "Test Project",
-                "size": 42,
-                "fabrics": [],
-                "patterns": [],
-                "fotoPaths": [],
-                "fileData": ["{}"],
-                "totalCosts": null,
-                "fabricCosts": []
-            }}"#,
-            base64_hello
-        );
+    fn test_project_dto_deserialize_single_new_foto_path() {
+        let json = r#"{
+            "id": 1,
+            "name": "Test Project",
+            "size": 42,
+            "fabrics": [],
+            "patterns": [],
+            "fotoPaths": [],
+            "newFotoPaths": ["/data/app/project/abc.jpg"],
+            "totalCosts": null,
+            "fabricCosts": []
+        }"#;
 
-        // Act
-        let project: ProjectDTO = serde_json::from_str(&json)
-            .expect("ProjectDTO should deserialize from valid JSON");
+        let project: ProjectDTO =
+            serde_json::from_str(json).expect("ProjectDTO should deserialize from valid JSON");
 
-        // Assert
         assert_eq!(project.id, 1);
         assert_eq!(project.name, "Test Project");
         assert_eq!(project.size, Some(42));
-        assert_eq!(project.file_data.len(), 1);
-        // "hello" in bytes
-        assert_eq!(project.file_data[0], vec![104, 101, 108, 108, 111]);
+        assert_eq!(project.new_foto_paths, vec!["/data/app/project/abc.jpg"]);
     }
 
-    /// Test that a ProjectDTO with multiple base64-encoded files in `file_data`
-    /// deserializes correctly.
+    /// Multiple new photo paths deserialize correctly.
     #[test]
-    fn test_project_dto_deserialize_multiple_file_data() {
-        // Arrange: two base64 strings ("foo" and "bar")
-        let base64_foo = "Zm9v";   // "foo" in base64
-        let base64_bar = "YmFy";   // "bar" in base64
-        let json = format!(
-            r#"{{
-                "id": -1,
-                "name": "Multi Photo Project",
-                "size": null,
-                "fabrics": [],
-                "patterns": [],
-                "fotoPaths": [],
-                "fileData": ["{}", "{}"],
-                "totalCosts": null,
-                "fabricCosts": []
-            }}"#,
-            base64_foo, base64_bar
-        );
+    fn test_project_dto_deserialize_multiple_new_foto_paths() {
+        let json = r#"{
+            "id": -1,
+            "name": "Multi Photo Project",
+            "size": null,
+            "fabrics": [],
+            "patterns": [],
+            "fotoPaths": [],
+            "newFotoPaths": ["/a.jpg", "/b.jpg"],
+            "totalCosts": null,
+            "fabricCosts": []
+        }"#;
 
-        // Act
-        let project: ProjectDTO = serde_json::from_str(&json)
-            .expect("ProjectDTO should deserialize with multiple fileData entries");
+        let project: ProjectDTO =
+            serde_json::from_str(json).expect("ProjectDTO should deserialize with multiple paths");
 
-        // Assert
         assert_eq!(project.id, -1);
-        assert_eq!(project.file_data.len(), 2);
-        // "foo" in bytes
-        assert_eq!(project.file_data[0], vec![102, 111, 111]);
-        // "bar" in bytes
-        assert_eq!(project.file_data[1], vec![98, 97, 114]);
+        assert_eq!(project.new_foto_paths, vec!["/a.jpg", "/b.jpg"]);
     }
 
-    /// Test that a ProjectDTO with empty `fileData` works correctly.
+    /// An empty `newFotoPaths` array works correctly.
     #[test]
-    fn test_project_dto_empty_file_data() {
-        // Arrange
+    fn test_project_dto_empty_new_foto_paths() {
         let json = r#"{
             "id": 0,
             "name": "No Photos",
@@ -418,23 +410,20 @@ mod tests {
             "fabrics": [],
             "patterns": [],
             "fotoPaths": [],
-            "fileData": [],
+            "newFotoPaths": [],
             "totalCosts": null,
             "fabricCosts": []
         }"#;
 
-        // Act
-        let project: ProjectDTO = serde_json::from_str(&json)
-            .expect("ProjectDTO should deserialize with empty fileData array");
+        let project: ProjectDTO =
+            serde_json::from_str(json).expect("ProjectDTO should deserialize with empty array");
 
-        // Assert
-        assert!(project.file_data.is_empty());
+        assert!(project.new_foto_paths.is_empty());
     }
 
-    /// Test that a ProjectDTO with missing `fileData` defaults to empty vec.
+    /// A missing `newFotoPaths` field defaults to an empty vec.
     #[test]
-    fn test_project_dto_missing_file_data_defaults_to_empty() {
-        // Arrange: JSON without fileData field
+    fn test_project_dto_missing_new_foto_paths_defaults_to_empty() {
         let json = r#"{
             "id": 5,
             "name": "Default Test",
@@ -446,51 +435,39 @@ mod tests {
             "fabricCosts": []
         }"#;
 
-        // Act
-        let project: ProjectDTO = serde_json::from_str(&json)
-            .expect("ProjectDTO should deserialize without fileData");
+        let project: ProjectDTO =
+            serde_json::from_str(json).expect("ProjectDTO should deserialize without newFotoPaths");
 
-        // Assert
-        assert!(project.file_data.is_empty(), "file_data should default to empty Vec");
+        assert!(
+            project.new_foto_paths.is_empty(),
+            "new_foto_paths should default to empty Vec"
+        );
     }
 
-    /// Test roundtrip: serialize a ProjectDTO with file_data and verify it
-    /// comes back as base64 strings in JSON.
+    /// Roundtrip: original and preview photo paths survive serialization.
     #[test]
-    fn test_project_dto_roundtrip_file_data() {
-        // Arrange
+    fn test_project_dto_roundtrip_photo_paths() {
         let project = ProjectDTO {
             id: 10,
             name: "Roundtrip".to_string(),
             size: Some(100),
             fabrics: vec![],
             patterns: vec![],
-            foto_paths: vec![],
-            file_data: vec![
-                // "test" in bytes
-                vec![116, 101, 115, 116],
-            ],
+            foto_paths: vec!["/orig.jpg".to_string()],
+            foto_preview_paths: vec!["/orig.preview.jpg".to_string()],
+            new_foto_paths: vec!["/new.jpg".to_string()],
             total_costs: None,
             fabric_costs: vec![],
         };
 
-        // Act: serialize to JSON
-        let json = serde_json::to_string(&project)
-            .expect("ProjectDTO should serialize");
-        // The file_data should appear as a base64-encoded string in JSON
-        assert!(
-            json.contains("\"fileData\":[\"dGVzdA==\"]"),
-            "Expected base64-encoded 'dGVzdA==' in serialized JSON, got: {}",
-            json
-        );
+        let json = serde_json::to_string(&project).expect("ProjectDTO should serialize");
+        assert!(json.contains("\"fotoPreviewPaths\":[\"/orig.preview.jpg\"]"), "got: {json}");
+        assert!(json.contains("\"newFotoPaths\":[\"/new.jpg\"]"), "got: {json}");
 
-        // Act: deserialize back
-        let deserialized: ProjectDTO = serde_json::from_str(&json)
-            .expect("ProjectDTO should deserialize roundtrip");
-
-        // Assert
-        assert_eq!(deserialized.id, 10);
-        assert_eq!(deserialized.file_data.len(), 1);
-        assert_eq!(deserialized.file_data[0], vec![116, 101, 115, 116]);
+        let deserialized: ProjectDTO =
+            serde_json::from_str(&json).expect("ProjectDTO should deserialize roundtrip");
+        assert_eq!(deserialized.foto_paths, vec!["/orig.jpg"]);
+        assert_eq!(deserialized.foto_preview_paths, vec!["/orig.preview.jpg"]);
+        assert_eq!(deserialized.new_foto_paths, vec!["/new.jpg"]);
     }
 }

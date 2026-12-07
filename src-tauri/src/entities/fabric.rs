@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub struct Entity;
 
 impl EntityName for Entity {
-    fn table_name(&self) -> &str {
+    fn table_name(&self) -> &'static str {
         "fabric"
     }
 }
@@ -33,9 +33,13 @@ pub struct Model {
     pub length: Option<f32>,
     pub width: Option<f32>,
     pub costs: Option<f32>,
+    /// Total amount paid for the fabric (currency). `costs` is the derived price per meter.
+    pub total_costs: Option<f32>,
     pub producer: Option<String>,
     pub kind_of_fabric_id: Option<i32>,
     pub date_of_purchase: Option<Date>,
+    /// Soft-deleted (hidden) because the fabric is still used by a project.
+    pub hidden: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -45,9 +49,11 @@ pub enum Column {
     Length,
     Width,
     Costs,
+    TotalCosts,
     Producer,
     KindOfFabricId,
     DateOfPurchase,
+    Hidden,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -78,9 +84,11 @@ impl ColumnTrait for Column {
             Self::Length => ColumnType::Float.def().null(),
             Self::Width => ColumnType::Float.def().null(),
             Self::Costs => ColumnType::Float.def().null(),
+            Self::TotalCosts => ColumnType::Float.def().null(),
             Self::Producer => ColumnType::String(StringLen::None).def().null(),
             Self::KindOfFabricId => ColumnType::Integer.def().null(),
             Self::DateOfPurchase => ColumnType::Date.def().null(),
+            Self::Hidden => ColumnType::Boolean.def(),
         }
     }
 }

@@ -41,12 +41,12 @@ pub async fn save_kind_of_fabric(
     state: State<'_, DbState>,
     kind_of_fabric_data: kind_of_fabric::Model,
 ) -> Result<kind_of_fabric::Model, String> {
-    log::debug!("kind_of_fabric_data is: {:?}", &kind_of_fabric_data);
+    log::debug!("kind_of_fabric_data is: {:?}", kind_of_fabric_data);
     let db = &state.db;
     let mut active_model: kind_of_fabric::ActiveModel =
         kind_of_fabric_data.into_active_model();
 
-    log::debug!("active_model is: {:?}", &active_model);
+    log::debug!("active_model is: {:?}", active_model);
     if active_model.id.is_set()
         && (if let ActiveValue::Set(val) | ActiveValue::Unchanged(val) =
             active_model.id

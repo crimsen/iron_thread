@@ -2,8 +2,8 @@
 name = "iron_thread"
 version = "0.1.0"
 description = "A Tauri App"
-authors = ["you"]
-license = ""
+authors = ["Tim Gröger"]
+license = "MIT"
 repository = ""
 edition = "2021"
 rust-version = "1.77.2"
@@ -28,13 +28,14 @@ tauri = { version = "2.1.0", features = ["protocol-asset"] }
 tauri-plugin-log = "2"
 tauri-plugin-store = "2"
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
-sea-orm = { version = "1", features = [
-  "runtime-tokio-rustls",
-  "sqlx-sqlite",
-  "macros",
-] }
+sea-orm = { version = "2", features = ["runtime-tokio-rustls", "sqlx-sqlite", "macros"] }
 ts-rs = { version = "12", features = ["chrono-impl"] }
 migration = { path = "./migration" }
 tauri-plugin-fs = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-native-camera = { path = "./plugins/native-camera" }
+tauri-plugin-system-bars = { path = "./plugins/system-bars" }
+image = "0.25"
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 uuid = { version = "1.23.1", features = ["v4"] }
-itertools = "0.14.0"
+itertools = "0.15.0"

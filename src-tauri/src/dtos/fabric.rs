@@ -16,7 +16,6 @@ use sea_orm::{ActiveModelTrait, ColumnTrait};
 use serde::{Deserialize, Serialize};
 use serde_with::{serde_as, DefaultOnError, NoneAsEmptyString, PickFirst};
 
-use serde_with::base64::Base64;
 use tauri::AppHandle;
 
 use crate::entities::{
@@ -25,7 +24,7 @@ use crate::entities::{
 };
 use crate::{
     entities::fabric,
-    utils::fotos::{create_file, FileUseCase},
+    utils::fotos::{create_file_record, create_image_preview, remove_file_from_disk},
 };
 use crate::{
     entities::fabric::{ActiveModel, Model},
@@ -60,6 +59,10 @@ pub struct FabricDTO {
     #[serde_as(as = "PickFirst<(_,NoneAsEmptyString)>")]
     #[serde(default)]
     pub costs: Option<f32>,
+    /// Total amount paid for the fabric (currency).
+    #[serde_as(as = "PickFirst<(_,NoneAsEmptyString)>")]
+    #[serde(default)]
+    pub total_costs: Option<f32>,
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     #[sea_orm(skip)]
@@ -73,14 +76,23 @@ pub struct FabricDTO {
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     pub date_of_purchase: Option<Date>,
+    /// Soft-deleted (hidden) because the fabric is still used by a project.
+    #[serde(default)]
+    pub hidden: bool,
     #[sea_orm(skip)]
     #[serde_as(as = "DefaultOnError")]
     #[serde(default)]
     pub projects: Vec<ProjectArrayWithLength>,
+    /// Path of the (downscaled) preview used for fast display.
     #[sea_orm(skip)]
-    #[serde_as(as = "Option<Base64>")]
+    #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
-    pub file_data: Option<Vec<u8>>,
+    pub foto_preview_path: Option<String>,
+    /// Path of a newly uploaded photo (already written to disk by the frontend).
+    #[sea_orm(skip)]
+    #[serde_as(as = "NoneAsEmptyString")]
+    #[serde(default)]
+    pub new_foto_path: Option<String>,
 }
 
 impl From<FabricDTO> for ActiveModel {
@@ -91,9 +103,11 @@ impl From<FabricDTO> for ActiveModel {
             length: Set(value.length),
             width: Set(value.width),
             costs: Set(value.costs),
+            total_costs: Set(value.total_costs),
             producer: Set(value.producer),
             kind_of_fabric_id: Set(value.kind_of_fabric_id),
             date_of_purchase: Set(value.date_of_purchase),
+            hidden: Set(value.hidden),
             }
     }
 }
@@ -106,9 +120,11 @@ impl From<Model> for FabricDTO {
             length: value.length,
             width: value.width,
             costs: value.costs,
+            total_costs: value.total_costs,
             producer: value.producer,
             kind_of_fabric_id: value.kind_of_fabric_id,
             date_of_purchase: value.date_of_purchase,
+            hidden: value.hidden,
             ..Default::default()
         }
     }
@@ -130,6 +146,12 @@ impl FabricDTO {
             .one(db)
             .await?;
         if let Some(fabric_file) = fabric_file {
+            fabric_base.foto_preview_path = Some(
+                fabric_file
+                    .preview_path
+                    .clone()
+                    .unwrap_or_else(|| fabric_file.path.clone()),
+            );
             fabric_base.foto_path = Some(fabric_file.path);
         }
         let projects = FabricXProject::find()
@@ -146,9 +168,22 @@ impl FabricDTO {
         Ok(fabric_base)
     }
 
-    /// Find all fabrics with their associated file paths and project assignments.
+    /// Find all visible fabrics (hidden = false).
     pub async fn find_all(db: &DbConn) -> Result<Vec<Self>, MyError> {
-        let fabrics: Vec<Model> = Fabric::find().all(db).await?;
+        Self::find_by_hidden(db, false).await
+    }
+
+    /// Find all hidden (soft-deleted) fabrics.
+    pub async fn find_all_hidden(db: &DbConn) -> Result<Vec<Self>, MyError> {
+        Self::find_by_hidden(db, true).await
+    }
+
+    /// Find all fabrics with the given hidden flag, including file paths and projects.
+    async fn find_by_hidden(db: &DbConn, hidden: bool) -> Result<Vec<Self>, MyError> {
+        let fabrics: Vec<Model> = Fabric::find()
+            .filter(fabric::Column::Hidden.eq(hidden))
+            .all(db)
+            .await?;
         let fabric_files: Vec<Vec<file::Model>> =
             fabrics.load_many(File, db).await?;
         let fabric_x_projects: Vec<Vec<fabric_x_project::Model>> =
@@ -159,6 +194,9 @@ impl FabricDTO {
         {
             let mut fabric: FabricDTO = FabricDTO::from(fabric.clone());
             fabric.foto_path = files.first().map(|f| f.path.clone());
+            fabric.foto_preview_path = files
+                .first()
+                .map(|f| f.preview_path.clone().unwrap_or_else(|| f.path.clone()));
             fabric.projects = _fabric_x_project
                 .iter()
                 .map(|project| ProjectArrayWithLength {
@@ -173,10 +211,16 @@ impl FabricDTO {
 
     /// Save a fabric, handling file upload and project assignments.
     pub async fn save(
-        self,
+        mut self,
         db: &DbConn,
-        app: &AppHandle,
+        _app: &AppHandle,
     ) -> Result<Self, MyError> {
+        // Preis pro Meter aus dem insgesamt bezahlten Betrag ableiten.
+        if let (Some(total), Some(length)) = (self.total_costs, self.length) {
+            if length > 0.0 {
+                self.costs = Some(total / length);
+            }
+        }
         let active_model: fabric::ActiveModel = self.clone().into();
         let saved_model = if active_model.id == NotSet {
             active_model.insert(db).await?
@@ -184,11 +228,29 @@ impl FabricDTO {
             active_model.update(db).await?
         };
         let final_id = saved_model.id;
-        if let Some(file_data) = self.clone().file_data {
-            let file_model =
-                create_file(FileUseCase::Fabric, &file_data, db, app).await?;
-            let mut file_active: crate::entities::file::ActiveModel = file_model.into();
+        // Photo handling: a new upload replaces any existing photo of this fabric.
+        if let Some(new_path) = self.new_foto_path.clone() {
+            let preview = create_image_preview(&new_path);
+
+            // Remove previously linked photo file(s) from disk and DB.
+            let existing: Vec<file::Model> = File::find()
+                .filter(file::Column::FabricId.eq(Some(final_id)))
+                .all(db)
+                .await?;
+            for old in &existing {
+                remove_file_from_disk(&old.path);
+                if let Some(old_preview) = &old.preview_path {
+                    remove_file_from_disk(old_preview);
+                }
+                let old_active: file::ActiveModel = old.clone().into();
+                file::Entity::delete(old_active).exec(db).await?;
+            }
+
+            // Register the new original + preview and link it to the fabric.
+            let file_model = create_file_record(&new_path, preview.as_deref(), db).await?;
+            let mut file_active: file::ActiveModel = file_model.into();
             file_active.fabric_id = Set(Some(final_id));
+            file_active.is_main = Set(true);
             file_active.update(db).await?;
         }
         if self.id >= 0 {
@@ -262,15 +324,18 @@ mod tests {
             length: Some(5.0),
             width: Some(1.5),
             costs: Some(12.99),
+            total_costs: Some(25.0),
             foto_path: Some(String::from("/path/to/foto.png")),
             producer: Some(String::from("TestProducer")),
             kind_of_fabric_id: Some(1),
             date_of_purchase: None,
+            hidden: false,
             projects: vec![ProjectArrayWithLength {
                 project_id: 10,
                 length: Some(2.5),
             }],
-            file_data: None,
+            new_foto_path: None,
+            foto_preview_path: None,
         };
 
         // Serialize to JSON
@@ -307,12 +372,15 @@ mod tests {
             length: None,
             width: None,
             costs: None,
+            total_costs: None,
             foto_path: None,
             producer: None,
             kind_of_fabric_id: None,
             date_of_purchase: None,
+            hidden: false,
             projects: vec![],
-            file_data: None,
+            new_foto_path: None,
+            foto_preview_path: None,
         };
 
         let json = serde_json::to_string(&dto).expect("serialize");
@@ -338,9 +406,11 @@ mod tests {
             length: Some(3.5),
             width: Some(1.2),
             costs: Some(9.99),
+            total_costs: Some(34.97),
             producer: Some(String::from("ModelProducer")),
             kind_of_fabric_id: Some(2),
             date_of_purchase: None,
+            hidden: false,
         };
 
         let dto = FabricDTO::from(model);

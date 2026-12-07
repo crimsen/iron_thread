@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub struct Entity;
 
 impl EntityName for Entity {
-    fn table_name(&self) -> &str {
+    fn table_name(&self) -> &'static str {
         "file"
     }
 }
@@ -34,6 +34,7 @@ impl EntityName for Entity {
 pub struct Model {
     pub id: i32,
     pub path: String,
+    pub preview_path: Option<String>,
     pub pattern_id: Option<i32>,
     pub fabric_id: Option<i32>,
     pub project_id: Option<i32>,
@@ -44,6 +45,7 @@ pub struct Model {
 pub enum Column {
     Id,
     Path,
+    PreviewPath,
     PatternId,
     FabricId,
     ProjectId,
@@ -75,6 +77,7 @@ impl ColumnTrait for Column {
         match self {
             Self::Id => ColumnType::Integer.def(),
             Self::Path => ColumnType::String(StringLen::None).def(),
+            Self::PreviewPath => ColumnType::String(StringLen::None).def().null(),
             Self::PatternId => ColumnType::Integer.def().null(),
             Self::FabricId => ColumnType::Integer.def().null(),
             Self::ProjectId => ColumnType::Integer.def().null(),

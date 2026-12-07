@@ -27,11 +27,11 @@ pub async fn save_fabric_x_project(
     state: State<'_, DbState>,
     fabric_x_project_data: FabricXProjectDTO,
 ) -> Result<fabric_x_project::Model, String> {
-    log::info!("fabric_x_project_data is {:?}", &fabric_x_project_data);
+    log::info!("fabric_x_project_data is {:?}", fabric_x_project_data);
     let db = &state.db;
     let active_model: fabric_x_project::ActiveModel =
         fabric_x_project_data.clone().into();
-    log::info!("active_model is: {:?}", &active_model);
+    log::info!("active_model is: {:?}", active_model);
     let existing = FabricXProject::find_by_id((
         fabric_x_project_data.fabric_id,
         fabric_x_project_data.project_id,

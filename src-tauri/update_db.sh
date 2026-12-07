@@ -1,11 +1,14 @@
 #!/bin/bash
 
 # 1. Entities generieren (wie gehabt)
+# Benötigt sea-orm-cli ^2 (cargo install sea-orm-cli@^2.0)
+# --big-integer-type=i32 erhält die i32-Primärschlüssel (SeaORM 2 mappt SQLite-integer sonst auf i64)
 sea-orm-cli generate entity \
     --database-url sqlite://./dev.db \
     --output-dir src/entities \
     --with-serde both \
     --expanded-format \
+    --big-integer-type=i32 \
     --model-extra-derives ts_rs::TS \
     --model-extra-attributes 'ts(export), serde(rename_all = "camelCase")'
 #, ts(rename_all = "camelCase")

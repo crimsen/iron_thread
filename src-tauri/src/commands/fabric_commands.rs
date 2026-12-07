@@ -2,12 +2,64 @@ use crate::dtos::fabric::FabricDTO;
 use crate::error::MyError;
 use crate::DbState;
 use sea_orm::{
-    EntityTrait, ModelTrait,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbConn, EntityTrait, ModelTrait, QueryFilter,
 };
 use tauri::{AppHandle, State};
 
-use crate::entities::prelude::Fabric;
+use crate::entities::{
+    fabric, fabric_x_project, file,
+    prelude::{Fabric, FabricXProject, File},
+};
+use crate::utils::fotos::remove_file_from_disk;
 use log;
+
+/// Result of deleting a fabric: `hidden` is true when it was only hidden
+/// (because it is still used by a project) instead of permanently removed.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FabricDeleteResult {
+    pub id: i32,
+    pub hidden: bool,
+}
+
+/// Whether the fabric is still referenced by a project.
+async fn is_fabric_used(db: &DbConn, fabric_id: i32) -> Result<bool, String> {
+    let relations = FabricXProject::find()
+        .filter(fabric_x_project::Column::FabricId.eq(fabric_id))
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(!relations.is_empty())
+}
+
+/// Remove a fabric's photo file(s) (original + preview) from disk.
+async fn remove_fabric_files(db: &DbConn, fabric_id: i32) -> Result<(), String> {
+    let files: Vec<file::Model> = File::find()
+        .filter(file::Column::FabricId.eq(Some(fabric_id)))
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    for f in &files {
+        remove_file_from_disk(&f.path);
+        if let Some(preview) = &f.preview_path {
+            remove_file_from_disk(preview);
+        }
+    }
+    Ok(())
+}
+
+/// Permanently delete a fabric: remove files and the row (FK cascade cleans up).
+async fn hard_delete_fabric(db: &DbConn, fabric_id: i32) -> Result<(), String> {
+    remove_fabric_files(db, fabric_id).await?;
+    if let Some(fabric) = Fabric::find_by_id(fabric_id)
+        .one(db)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        fabric.delete(db).await.map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
 
 #[tauri::command]
 pub async fn get_fabrics(
@@ -18,12 +70,20 @@ pub async fn get_fabrics(
 }
 
 #[tauri::command]
+pub async fn get_hidden_fabrics(
+    db: State<'_, DbState>,
+) -> Result<Vec<FabricDTO>, MyError> {
+    log::debug!("get hidden fabrics");
+    FabricDTO::find_all_hidden(&db.db).await
+}
+
+#[tauri::command]
 pub async fn save_fabric(
     state: State<'_, DbState>,
     fabric_data: FabricDTO,
     app: AppHandle,
 ) -> Result<FabricDTO, MyError> {
-    log::debug!("fabric_data is: {:?}", &fabric_data);
+    log::debug!("fabric_data is: {:?}", fabric_data);
     let db = &state.db;
     fabric_data.save(db, &app).await
 }
@@ -32,14 +92,71 @@ pub async fn save_fabric(
 pub async fn delete_fabric(
     db_state: State<'_, DbState>,
     fabric_id: i32,
+) -> Result<FabricDeleteResult, String> {
+    let db = &db_state.db;
+
+    // Fabrics still used by a project are only hidden (soft delete). Unused ones
+    // are deleted permanently; hidden+unused ones are purged automatically later.
+    if is_fabric_used(db, fabric_id).await? {
+        if let Some(fabric) = Fabric::find_by_id(fabric_id)
+            .one(db)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            let mut active: fabric::ActiveModel = fabric.into();
+            active.hidden = Set(true);
+            active.update(db).await.map_err(|e| e.to_string())?;
+        }
+        Ok(FabricDeleteResult {
+            id: fabric_id,
+            hidden: true,
+        })
+    } else {
+        hard_delete_fabric(db, fabric_id).await?;
+        Ok(FabricDeleteResult {
+            id: fabric_id,
+            hidden: false,
+        })
+    }
+}
+
+#[tauri::command]
+pub async fn restore_fabric(
+    db_state: State<'_, DbState>,
+    fabric_id: i32,
 ) -> Result<i32, String> {
     let db = &db_state.db;
-    let fabric = Fabric::find_by_id(fabric_id)
+    if let Some(fabric) = Fabric::find_by_id(fabric_id)
         .one(db)
         .await
-        .map_err(|e| e.to_string());
-    if let Ok(Some(fabric)) = fabric {
-        let _ = fabric.delete(db).await.map_err(|e| e.to_string());
+        .map_err(|e| e.to_string())?
+    {
+        let mut active: fabric::ActiveModel = fabric.into();
+        active.hidden = Set(false);
+        active.update(db).await.map_err(|e| e.to_string())?;
     }
     Ok(fabric_id)
+}
+
+/// Delete all hidden fabrics that are no longer used by any project.
+#[tauri::command]
+pub async fn purge_hidden_unused_fabrics(
+    db_state: State<'_, DbState>,
+) -> Result<u32, String> {
+    let db = &db_state.db;
+    let hidden: Vec<fabric::Model> = Fabric::find()
+        .filter(fabric::Column::Hidden.eq(true))
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut removed = 0u32;
+    for fabric in hidden {
+        if !is_fabric_used(db, fabric.id).await? {
+            hard_delete_fabric(db, fabric.id).await?;
+            removed += 1;
+        }
+    }
+    log::debug!("purge_hidden_unused_fabrics: removed {removed} fabric(s)");
+    Ok(removed)
 }

@@ -1,164 +1,186 @@
 //! Utility for creating and managing file storage.
 //!
-//! Supports multiple file types (images for fabrics/projects, PDFs for patterns)
-//! stored in the unified `file` table.
+//! Files are written directly by the frontend (`@tauri-apps/plugin-fs`) to avoid
+//! base64 memory overhead on mobile. This module registers them in the unified
+//! `file` table, generates downscaled image previews (Rust, native memory) and
+//! cleans up files that are no longer referenced.
 
-use std::{fmt::Display, fs};
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
 
+use image::codecs::jpeg::JpegEncoder;
+use image::imageops::FilterType;
 use sea_orm::{
-    ActiveModelBehavior, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbConn,
-    EntityTrait, QueryFilter,
+    ActiveModelBehavior, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbConn, EntityTrait,
+    QueryFilter,
 };
 use tauri::{AppHandle, Manager};
-use uuid::Uuid;
 
-use crate::{
-    entities::{file, prelude::File},
-    error::MyError,
-};
+use crate::entities::{file, prelude::File};
+use crate::error::MyError;
 
-/// Identifies what entity type a file belongs to.
-/// Determines the subdirectory where the file is stored.
-#[allow(dead_code)]
-pub enum FileUseCase {
-    /// Photo for a fabric
-    Fabric,
-    /// Photo for a project
-    Project,
-    /// PDF for a pattern
-    Pattern,
+/// Max. edge length of the generated preview in pixels.
+pub const PREVIEW_MAX_DIMENSION: u32 = 1600;
+/// JPEG quality of the generated preview.
+pub const PREVIEW_JPEG_QUALITY: u8 = 85;
+
+/// Subdirectories under the app data dir that hold managed files.
+const MANAGED_SUBDIRS: [&str; 4] = ["fabric", "project", "pattern", "pattern-thumbs"];
+
+/// Generates a downscaled JPEG preview next to the original image.
+///
+/// The **original** file is left untouched (kept for download/sharing); this only
+/// creates a smaller derivative used for fast display. Returns `None` when the
+/// image cannot be decoded (e.g. an unsupported format) — callers then fall back
+/// to displaying the original.
+pub fn create_image_preview(original_path: &str) -> Option<String> {
+    let path = Path::new(original_path);
+    let dir = path.parent()?;
+    let stem = path.file_stem()?.to_string_lossy().into_owned();
+    let preview_path = dir.join(format!("{stem}.preview.jpg"));
+
+    let img = match image::open(path) {
+        Ok(img) => img,
+        Err(e) => {
+            log::warn!(
+                "create_image_preview: cannot decode {}: {}",
+                original_path,
+                e
+            );
+            return None;
+        }
+    };
+
+    let resized = if img.width().max(img.height()) > PREVIEW_MAX_DIMENSION {
+        img.resize(
+            PREVIEW_MAX_DIMENSION,
+            PREVIEW_MAX_DIMENSION,
+            FilterType::Lanczos3,
+        )
+    } else {
+        img
+    };
+
+    let rgb = resized.to_rgb8();
+    let out = match fs::File::create(&preview_path) {
+        Ok(f) => f,
+        Err(e) => {
+            log::error!(
+                "create_image_preview: cannot create {}: {}",
+                preview_path.display(),
+                e
+            );
+            return None;
+        }
+    };
+    let mut encoder = JpegEncoder::new_with_quality(out, PREVIEW_JPEG_QUALITY);
+    if let Err(e) = encoder.encode_image(&rgb) {
+        log::error!(
+            "create_image_preview: cannot encode {}: {}",
+            preview_path.display(),
+            e
+        );
+        return None;
+    }
+
+    log::debug!(
+        "create_image_preview: {} -> {}",
+        original_path,
+        preview_path.display()
+    );
+    Some(preview_path.to_string_lossy().into_owned())
 }
 
-impl Display for FileUseCase {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            FileUseCase::Fabric => write!(f, "fabric"),
-            FileUseCase::Project => write!(f, "project"),
-            FileUseCase::Pattern => write!(f, "pattern"),
-        }
+/// Removes a file from disk, ignoring "not found"; other errors are logged.
+pub fn remove_file_from_disk(path: &str) {
+    match fs::remove_file(path) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => log::error!("remove_file_from_disk: {}: {}", path, e),
     }
 }
 
-/// Creates a file on disk and stores its path in the `file` table.
-///
-/// # Arguments
-/// * `_type` - The entity type (determines subdirectory)
-/// * `data` - Raw file bytes
-/// * `db` - Database connection
-/// * `app_handle` - Tauri app handle for resolving app data directory
-///
-/// # Returns
-/// The created `file::Model` with the stored path
-pub async fn create_file(
-    _type: FileUseCase,
-    data: &Vec<u8>,
+/// Creates a `file` table record for an already-saved file (original + preview).
+pub async fn create_file_record(
+    path: &str,
+    preview_path: Option<&str>,
     db: &DbConn,
-    app_handle: &AppHandle,
 ) -> Result<file::Model, MyError> {
-    let app_dir = app_handle.path().app_data_dir()?;
-    let _path = app_dir.join(_type.to_string());
-    let _ = fs::create_dir_all(&_path);
-    let extension = match _type {
-        FileUseCase::Pattern => "pdf",
-        _ => "png",
-    };
-    let file_path = _path.join(format!("{}.{}", Uuid::new_v4(), extension));
-    fs::write(&file_path, data)?;
-    let mut file_active_model = file::ActiveModel::new();
-    file_active_model.path = Set(file_path.to_string_lossy().into_owned());
-    let file_model = file_active_model.insert(db).await?;
-    Ok(file_model)
+    let mut model = file::ActiveModel::new();
+    model.path = Set(path.to_owned());
+    model.preview_path = Set(preview_path.map(str::to_owned));
+    Ok(model.insert(db).await?)
 }
 
-/// Creates a `file` table record from an **already saved** file path.
-///
-/// This is the counterpart to `create_file` for the frontend-direct-write flow:
-/// instead of receiving raw bytes and writing them, the frontend saves the PDF
-/// directly via `@tauri-apps/plugin-fs`, and we only need to register the path
-/// in the database. This avoids the memory overhead of base64→IPC→decode→write
-/// for large PDFs (>20MB).
-///
-/// # Arguments
-/// * `file_path` - The absolute path of the already-written file on disk
-/// * `db` - Database connection
-///
-/// # Returns
-/// The created `file::Model`
+/// Registers a file that the frontend already wrote (no preview).
 pub async fn create_file_record_from_path(
     file_path: &str,
     db: &DbConn,
 ) -> Result<file::Model, MyError> {
-    log::debug!(
-        "create_file_record_from_path: creating DB record for {}",
-        file_path
-    );
-    let mut file_active_model = file::ActiveModel::new();
-    file_active_model.path = Set(file_path.to_owned());
-    let file_model = file_active_model.insert(db).await?;
-    log::debug!(
-        "create_file_record_from_path: created file id={}, path={}",
-        file_model.id,
-        file_model.path
-    );
-    Ok(file_model)
+    create_file_record(file_path, None, db).await
 }
 
-/// Delete all files associated with a pattern from disk (not the DB).
+/// Deletes all pattern files (originals + previews) from disk.
 ///
-/// The DB records are cascade-deleted when the pattern is deleted (FK `on_delete`),
-/// but the physical files on disk must be removed manually to avoid orphaned files.
-///
-/// # Arguments
-/// * `pattern_id` - The ID of the pattern whose files should be deleted
-/// * `db` - Database connection
-///
-/// # Returns
-/// Number of files deleted from disk
-pub async fn delete_files_for_pattern(
-    pattern_id: i32,
-    db: &DbConn,
-) -> Result<usize, MyError> {
-    log::debug!(
-        "delete_files_for_pattern: looking up files for pattern {}",
-        pattern_id
-    );
-
-    // Find all file records associated with this pattern
+/// DB records are cascade-deleted with the pattern; the physical files must be
+/// removed manually to avoid orphans.
+pub async fn delete_files_for_pattern(pattern_id: i32, db: &DbConn) -> Result<usize, MyError> {
     let files: Vec<file::Model> = File::find()
         .filter(file::Column::PatternId.eq(Some(pattern_id)))
         .all(db)
         .await?;
 
-    log::debug!(
-        "delete_files_for_pattern: found {} file(s) to delete",
-        files.len()
-    );
-
     let mut deleted_count = 0usize;
     for file_record in &files {
-        let path = &file_record.path;
-        match fs::remove_file(path) {
-            Ok(_) => {
-                log::debug!("delete_files_for_pattern: deleted file {}", path);
-                deleted_count += 1;
+        remove_file_from_disk(&file_record.path);
+        if let Some(preview) = &file_record.preview_path {
+            remove_file_from_disk(preview);
+        }
+        deleted_count += 1;
+    }
+
+    log::debug!(
+        "delete_files_for_pattern: removed {} file(s) for pattern {}",
+        deleted_count,
+        pattern_id
+    );
+    Ok(deleted_count)
+}
+
+/// Removes managed files under the app data dir that are not referenced by the
+/// `file` table (originals or previews). Returns the number of files deleted.
+pub async fn cleanup_orphaned_files(app_handle: &AppHandle, db: &DbConn) -> Result<usize, MyError> {
+    let files: Vec<file::Model> = File::find().all(db).await?;
+    let mut keep: HashSet<String> = HashSet::new();
+    for f in &files {
+        keep.insert(f.path.clone());
+        if let Some(preview) = &f.preview_path {
+            keep.insert(preview.clone());
+        }
+    }
+
+    let app_dir = app_handle.path().app_data_dir()?;
+    let mut removed = 0usize;
+    for sub in MANAGED_SUBDIRS {
+        let dir = app_dir.join(sub);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                // File already gone — that's fine
-                log::warn!(
-                    "delete_files_for_pattern: file not found on disk: {}",
-                    path
-                );
-            }
-            Err(e) => {
-                // Log but continue with other files
-                log::error!(
-                    "delete_files_for_pattern: failed to delete {}: {}",
-                    path,
-                    e
-                );
+            let as_str = path.to_string_lossy().into_owned();
+            if !keep.contains(&as_str) {
+                remove_file_from_disk(&as_str);
+                removed += 1;
             }
         }
     }
 
-    Ok(deleted_count)
+    log::info!("cleanup_orphaned_files: removed {} orphaned file(s)", removed);
+    Ok(removed)
 }

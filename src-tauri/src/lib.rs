@@ -15,7 +15,16 @@ mod utils;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Install a process-default rustls crypto provider. reqwest (pulled by tauri
+    // on Android/iOS) is built without a bundled provider and panics otherwise.
+    // `ring` is used because sqlx/rustls already compile it; aws-lc-rs would add a
+    // second provider and a heavier Android toolchain. Deprecation = no post-quantum.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_native_camera::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(
             tauri_plugin_log::Builder::default()
@@ -31,15 +40,27 @@ pub fn run() {
         )
         .plugin(tauri_plugin_sql::Builder::new().build())
         .plugin(tauri_plugin_store::Builder::new().build())
+        .plugin(tauri_plugin_system_bars::init())
         .setup(|app| {
             let db = tauri::async_runtime::block_on(database::init(app))?;
-            app.manage(DbState { db });
+            app.manage(DbState { db: db.clone() });
+
+            // Recover disk space from files no longer referenced by DB (best effort).
+            if let Err(e) = tauri::async_runtime::block_on(crate::utils::fotos::cleanup_orphaned_files(
+                app.handle(),
+                &db,
+            )) {
+                log::error!("cleanup_orphaned_files failed: {}", e);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::fabric_commands::get_fabrics,
+            commands::fabric_commands::get_hidden_fabrics,
             commands::fabric_commands::save_fabric,
             commands::fabric_commands::delete_fabric,
+            commands::fabric_commands::restore_fabric,
+            commands::fabric_commands::purge_hidden_unused_fabrics,
             commands::kind_of_fabric_commands::get_kind_of_fabrics,
             commands::kind_of_fabric_commands::save_kind_of_fabric,
             commands::kind_of_fabric_commands::delete_kind_of_fabric,
@@ -49,6 +70,7 @@ pub fn run() {
             commands::project_commands::delete_project_photo,
             commands::fabric_x_project_commands::save_fabric_x_project,
             commands::fabric_x_project_commands::get_fabric_x_projects,
+            commands::file_commands::cleanup_orphaned_files,
             commands::pattern_commands::get_patterns,
             commands::pattern_commands::save_pattern,
             commands::pattern_commands::delete_pattern,
