@@ -1,5 +1,5 @@
 /// Tauri mobile plugin build script: registers the Android/iOS platform sources.
-const COMMANDS: &[&str] = &["take_picture", "pick_image"];
+const COMMANDS: &[&str] = &["take_picture", "pick_image", "share_file"];
 
 fn main() {
     tauri_plugin::Builder::new(COMMANDS)

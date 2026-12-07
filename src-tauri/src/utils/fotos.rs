@@ -11,6 +11,7 @@ use std::path::Path;
 
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
+use image::ImageDecoder;
 use sea_orm::{
     ActiveModelBehavior, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbConn, EntityTrait,
     QueryFilter,
@@ -40,7 +41,26 @@ pub fn create_image_preview(original_path: &str) -> Option<String> {
     let stem = path.file_stem()?.to_string_lossy().into_owned();
     let preview_path = dir.join(format!("{stem}.preview.jpg"));
 
-    let img = match image::open(path) {
+    // Read the EXIF orientation and bake it into the pixels, so the preview is
+    // upright even for rotated source images (camera photos on iOS/Android).
+    let reader = match image::ImageReader::open(path).and_then(|r| r.with_guessed_format()) {
+        Ok(reader) => reader,
+        Err(e) => {
+            log::warn!("create_image_preview: cannot open {}: {}", original_path, e);
+            return None;
+        }
+    };
+    let mut decoder = match reader.into_decoder() {
+        Ok(decoder) => decoder,
+        Err(e) => {
+            log::warn!("create_image_preview: cannot decode {}: {}", original_path, e);
+            return None;
+        }
+    };
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = match image::DynamicImage::from_decoder(decoder) {
         Ok(img) => img,
         Err(e) => {
             log::warn!(
@@ -51,6 +71,7 @@ pub fn create_image_preview(original_path: &str) -> Option<String> {
             return None;
         }
     };
+    img.apply_orientation(orientation);
 
     let resized = if img.width().max(img.height()) > PREVIEW_MAX_DIMENSION {
         img.resize(

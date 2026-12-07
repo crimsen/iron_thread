@@ -182,6 +182,21 @@ export const pickImageToDisk = async (subdir: string): Promise<string | null> =>
   }
 };
 
+/**
+ * Share a file via the system share sheet (mobile) or open it with the default
+ * app as a fallback.
+ */
+export const shareFile = async (path: string): Promise<void> => {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('plugin:native-camera|share_file', { path });
+  } catch (e) {
+    console.warn('shareFile: native share unavailable, falling back to opener', e);
+    const { openPath } = await import('@tauri-apps/plugin-opener');
+    await openPath(path);
+  }
+};
+
 // ── Unit / currency formatting ──────────────────────────────────────────────
 /** Length dimension units supported by the settings page. */
 export type LengthUnit = 'm' | 'cm' | 'in';

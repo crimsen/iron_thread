@@ -119,4 +119,38 @@ class NativeCameraPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject(e.message ?: "Could not store the selected image")
         }
     }
+
+    /** Share a file with the system share sheet (ACTION_SEND). */
+    @Command
+    fun shareFile(invoke: Invoke) {
+        val path = invoke.getArgs().getString("path", null)
+        if (path == null) {
+            invoke.reject("missing path")
+            return
+        }
+        try {
+            val file = File(path)
+            val uri: Uri = FileProvider.getUriForFile(
+                activity,
+                "${activity.packageName}.fileprovider",
+                file,
+            )
+            val mime = when (file.extension.lowercase()) {
+                "png" -> "image/png"
+                "jpg", "jpeg" -> "image/jpeg"
+                "webp" -> "image/webp"
+                "pdf" -> "application/pdf"
+                else -> "*/*"
+            }
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.startActivity(Intent.createChooser(send, null))
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "Could not share the file")
+        }
+    }
 }

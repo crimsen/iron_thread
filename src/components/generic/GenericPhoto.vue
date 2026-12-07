@@ -85,7 +85,7 @@
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { pickImageToDisk, takePhotoToDisk } from 'src/utils';
+import { pickImageToDisk, shareFile, takePhotoToDisk } from 'src/utils';
 import type { QFile } from 'quasar';
 
 const { t } = useI18n();
@@ -205,12 +205,7 @@ const deleteImage = () => {
 /** Öffnet das Originalfoto (volle Qualität) über das System zum Teilen/Ansehen. */
 const shareOriginal = async () => {
   if (!modelValue.value) return;
-  try {
-    const { openPath } = await import('@tauri-apps/plugin-opener');
-    await openPath(modelValue.value);
-  } catch (e) {
-    console.warn('shareOriginal: could not open original', e);
-  }
+  await shareFile(modelValue.value);
 };
 </script>
 

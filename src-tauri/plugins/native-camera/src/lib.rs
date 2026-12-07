@@ -79,10 +79,27 @@ async fn pick_image<R: Runtime>(app: tauri::AppHandle<R>) -> Result<TakePictureR
     }
 }
 
+/// Share/open a file via the system share sheet (iOS/Android).
+#[tauri::command]
+async fn share_file<R: Runtime>(app: tauri::AppHandle<R>, path: String) -> Result<(), String> {
+    #[cfg(mobile)]
+    {
+        app.native_camera()
+            .handle
+            .run_mobile_plugin::<()>("shareFile", serde_json::json!({ "path": path }))
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(mobile))]
+    {
+        let _ = (app, path);
+        Err("sharing is only available on mobile devices".into())
+    }
+}
+
 /// Initialise the plugin.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("native-camera")
-        .invoke_handler(tauri::generate_handler![take_picture, pick_image])
+        .invoke_handler(tauri::generate_handler![take_picture, pick_image, share_file])
         .setup(|app, api| {
             let _ = &api;
             #[cfg(target_os = "android")]

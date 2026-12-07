@@ -10,6 +10,7 @@
     "opener:default",
     "native-camera:allow-take-picture",
     "native-camera:allow-pick-image",
+    "native-camera:allow-share-file",
     "system-bars:allow-set-light-icons",
     {
       "identifier": "opener:allow-open-path",

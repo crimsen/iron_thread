@@ -36,6 +36,32 @@ Denies the pick_image command without any pre-configured scope.
 <tr>
 <td>
 
+`native-camera:allow-share-file`
+
+</td>
+<td>
+
+Enables the share_file command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-camera:deny-share-file`
+
+</td>
+<td>
+
+Denies the share_file command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `native-camera:allow-take-picture`
 
 </td>

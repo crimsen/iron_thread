@@ -91,7 +91,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { QFile } from 'quasar';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { pickImageToDisk, takePhotoToDisk } from 'src/utils';
+import { pickImageToDisk, shareFile, takePhotoToDisk } from 'src/utils';
 
 const { t } = useI18n();
 
@@ -144,12 +144,7 @@ const displayPhotos = computed<
 /** Open the original photo (full quality) in the system viewer. */
 const shareOriginal = async (path?: string) => {
   if (!path) return;
-  try {
-    const { openPath } = await import('@tauri-apps/plugin-opener');
-    await openPath(path);
-  } catch (e) {
-    console.warn('shareOriginal: could not open original', e);
-  }
+  await shareFile(path);
 };
 
 const triggerGallery = async () => {
