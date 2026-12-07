@@ -1,6 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
     <style name="Theme.iron_thread" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
+        <!-- Splash-Screen als Fensterhintergrund bis die WebView zeichnet. -->
+        <item name="android:windowBackground">@drawable/splash_background</item>
     </style>
 </resources>
