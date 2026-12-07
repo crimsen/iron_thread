@@ -60,10 +60,29 @@ async fn take_picture<R: Runtime>(app: tauri::AppHandle<R>) -> Result<TakePictur
     }
 }
 
+/// Pick an image from the device **photo library** (iOS/Android) and return its
+/// path (a temporary copy in the app cache dir; the caller moves it to permanent
+/// storage). A plain gallery picker — no `ACTION_IMAGE_CAPTURE`/camera.
+#[tauri::command]
+async fn pick_image<R: Runtime>(app: tauri::AppHandle<R>) -> Result<TakePictureResponse, String> {
+    #[cfg(mobile)]
+    {
+        app.native_camera()
+            .handle
+            .run_mobile_plugin("pickImage", serde_json::json!({}))
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(mobile))]
+    {
+        let _ = app;
+        Err("image picker is only available on mobile devices".into())
+    }
+}
+
 /// Initialise the plugin.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("native-camera")
-        .invoke_handler(tauri::generate_handler![take_picture])
+        .invoke_handler(tauri::generate_handler![take_picture, pick_image])
         .setup(|app, api| {
             let _ = &api;
             #[cfg(target_os = "android")]

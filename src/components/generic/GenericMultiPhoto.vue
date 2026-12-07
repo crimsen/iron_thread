@@ -91,7 +91,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { QFile } from 'quasar';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { takePhotoToDisk } from 'src/utils';
+import { pickImageToDisk, takePhotoToDisk } from 'src/utils';
 
 const { t } = useI18n();
 
@@ -152,7 +152,13 @@ const shareOriginal = async (path?: string) => {
   }
 };
 
-const triggerGallery = () => {
+const triggerGallery = async () => {
+  const path = await pickImageToDisk(props.subdir);
+  if (path) {
+    capturedPaths.value.push(path);
+    emit('update:paths', [...capturedPaths.value]);
+    return;
+  }
   galleryInputRef.value?.pickFiles();
 };
 

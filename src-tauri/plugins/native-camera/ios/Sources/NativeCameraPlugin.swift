@@ -23,6 +23,21 @@ class NativeCameraPlugin: Plugin, UIImagePickerControllerDelegate, UINavigationC
     }
   }
 
+  /// Pick an image from the photo library (no camera).
+  @objc public func pickImage(_ invoke: Invoke) throws {
+    pendingInvoke = invoke
+    DispatchQueue.main.async {
+      guard UIImagePickerController.isSourceTypeAvailable(.photoLibrary) else {
+        invoke.reject("No photo library available")
+        return
+      }
+      let picker = UIImagePickerController()
+      picker.sourceType = .photoLibrary
+      picker.delegate = self
+      self.manager.viewController?.present(picker, animated: true)
+    }
+  }
+
   public func imagePickerController(
     _ picker: UIImagePickerController,
     didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]

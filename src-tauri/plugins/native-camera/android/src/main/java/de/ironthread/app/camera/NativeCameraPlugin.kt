@@ -82,4 +82,41 @@ class NativeCameraPlugin(private val activity: Activity) : Plugin(activity) {
         }
         invoke.resolve(JSObject().apply { put("path", file.absolutePath) })
     }
+
+    /** Pick an image from the gallery (system photo picker / file chooser). */
+    @Command
+    fun pickImage(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        try {
+            startActivityForResult(invoke, intent, "onPickResult")
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "Failed to open the gallery")
+        }
+    }
+
+    @ActivityCallback
+    private fun onPickResult(invoke: Invoke, result: ActivityResult) {
+        val uri: Uri? = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            invoke.reject("Gallery cancelled")
+            return
+        }
+        try {
+            val dir = File(activity.cacheDir, "camera").apply { mkdirs() }
+            val file = File(dir, "picked_${System.currentTimeMillis()}.jpg")
+            activity.contentResolver.openInputStream(uri).use { input ->
+                if (input == null) {
+                    invoke.reject("Could not read the selected image")
+                    return
+                }
+                file.outputStream().use { output -> input.copyTo(output) }
+            }
+            invoke.resolve(JSObject().apply { put("path", file.absolutePath) })
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "Could not store the selected image")
+        }
+    }
 }

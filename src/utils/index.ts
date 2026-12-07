@@ -150,6 +150,25 @@ export const takePhotoToDisk = async (subdir: string): Promise<string | null> =>
   return storeCapturedPhoto(temp, subdir);
 };
 
+/**
+ * Pick an image from the device **photo library** via the native picker and store
+ * it permanently in `$APPDATA/<subdir>`.
+ * @returns The final path, or `null` if unavailable/cancelled (caller falls back
+ *   to the web file input).
+ */
+export const pickImageToDisk = async (subdir: string): Promise<string | null> => {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const res = await invoke<{ path: string }>('plugin:native-camera|pick_image');
+    const temp = res?.path ?? null;
+    if (!temp) return null;
+    return storeCapturedPhoto(temp, subdir);
+  } catch (e) {
+    console.warn('pickImageToDisk: native picker unavailable', e);
+    return null;
+  }
+};
+
 // ── Unit / currency formatting ──────────────────────────────────────────────
 /** Length dimension units supported by the settings page. */
 export type LengthUnit = 'm' | 'cm' | 'in';

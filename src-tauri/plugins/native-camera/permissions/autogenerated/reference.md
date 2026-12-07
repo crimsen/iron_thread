@@ -10,6 +10,32 @@
 <tr>
 <td>
 
+`native-camera:allow-pick-image`
+
+</td>
+<td>
+
+Enables the pick_image command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-camera:deny-pick-image`
+
+</td>
+<td>
+
+Denies the pick_image command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `native-camera:allow-take-picture`
 
 </td>
