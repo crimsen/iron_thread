@@ -15,9 +15,14 @@ The primary target platforms are **Android and iOS** (mobile-first). Desktop bui
 ## Features
 
 - Manage your fabric collection – name, length, width, price, producer and date of purchase
-- Categorize fabrics with a built-in catalog of fabric kinds (e.g. cotton, linen, denim, silk, …) and add your own categories
-- Attach photos to fabrics, captured directly with the device camera
+- Categorize fabrics with a built-in, **multilingual** catalog of fabric kinds (e.g. cotton, linen, denim, silk, …) and add your own categories
+- Attach photos to fabrics **and** projects, captured with the device camera or picked from the gallery. Originals are kept in full quality; a downscaled preview is generated natively for fast display
+- Patterns: attach PDFs with an automatic first-page thumbnail
+- Prices: enter the **total amount paid** and derive the **price per length unit** (or the other way round); each project shows the cost per used fabric and its total costs
 - Plan sewing projects and assign fabrics to them, including the fabric length consumed per project
+- **Trash for fabrics**: fabrics that are still used by a project are only hidden and can be restored; unused hidden fabrics are removed automatically (optional)
+- Settings: theme (light/dark/system), language (German/English), length/width units (m/cm/in) and currency
+- About page plus an in-app list of every dependency with its license
 - Local SQLite database via SeaORM – all data stays on your device and works offline
 - TypeScript types generated automatically from the Rust entities (single source of truth)
 
@@ -69,12 +74,26 @@ cargo install sea-orm-cli --version "^1.1.19" --locked
 
 ### Start the app in development mode (hot-code reloading, error reporting, etc.)
 
+Run the frontend alone (Vite dev server on port **9090**, used by Tauri's `devUrl`):
+
+```bash
+yarn dev
+```
+
 Run the app on the primary mobile platforms:
 
 ```bash
 cargo tauri android dev
 # and for iOS (requires macOS with Xcode):
 cargo tauri ios dev
+```
+
+> Use `cargo tauri android dev` (not plain `cargo tauri dev`) to launch on an emulator/device.
+
+### Run the tests
+
+```bash
+yarn test
 ```
 
 ### Lint the files
@@ -127,4 +146,18 @@ While developing on Android, you can copy the SQLite database between a connecte
 ./push_database_to_adb.sh
 ```
 
-> Both scripts use `adb` and rely on the app identifier `de.iron_thread.app`.
+> Both scripts use `adb` and rely on the app identifier `de.ironthread.app`.
+
+## Dependencies & licenses
+
+The About page shows the app version, author and license; a separate page lists every
+used dependency (npm + Rust) with its license. The list is generated into
+`src/data/dependencies.ts`:
+
+```bash
+yarn licenses:generate
+```
+
+## License
+
+MIT © 2026 Tim Gröger – see [LICENSE](./LICENSE).
