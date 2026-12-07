@@ -1,10 +1,12 @@
 import type { Project as OP } from './project';
 
-export type FabricForProject = { fabric_id: number; length?: number };
+export type FabricForProject = { fabricId: number; length?: number };
 
 export type FabricCost = {
   fabricId: number;
   fabricName?: string | null;
+  /** Downscaled preview path of the fabric photo (for thumbnails). */
+  fotoPreviewPath?: string | null;
   pricePerUnit?: number | null;
   lengthUsed?: number | null;
   cost?: number | null;
@@ -13,9 +15,12 @@ export type FabricCost = {
 export type Project = OP & {
   fabrics: Array<FabricForProject>;
   patterns: Array<number>;
+  /** Absolute paths of the original photos (full quality, used for sharing). */
   fotoPaths: Array<string>;
-  /** Base64-encoded new photo data (without data:image/... prefix). Multiple photos supported. */
-  fileData?: string[];
+  /** Absolute paths of the downscaled previews (parallel to `fotoPaths`). */
+  fotoPreviewPaths?: Array<string>;
+  /** Paths of newly uploaded photos, set by the form before saving. */
+  newFotoPaths?: Array<string>;
   totalCosts?: number | null;
   fabricCosts: Array<FabricCost>;
 };

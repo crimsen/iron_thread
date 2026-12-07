@@ -16,27 +16,28 @@
         <q-toolbar-title class="text-body2 text-center ellipsis">
           {{ fileName }}
         </q-toolbar-title>
-        <!-- TODO: Add shell plugin for system viewer integration
         <q-btn flat dense icon="open_in_new" @click="openInSystemViewer" class="q-mr-sm">
-          <q-tooltip>Open in system viewer</q-tooltip>
+          <q-tooltip>{{ t('fabrics.download') }}</q-tooltip>
         </q-btn>
-        -->
         <q-btn flat dense icon="fullscreen_exit" @click="close" />
       </q-toolbar>
 
       <!-- PDF viewer -->
-      <q-card-section class="column items-center justify-center" style="height: calc(100vh - 50px); padding: 0">
+      <q-card-section
+        class="column items-center justify-center"
+        style="height: calc(100vh - 50px); padding: 0"
+      >
         <!-- Loading state -->
         <div v-if="loading" class="column items-center text-white">
           <q-spinner size="48px" color="primary" />
-          <div class="q-mt-sm text-caption">Loading PDF...</div>
+          <div class="q-mt-sm text-caption">{{ t('patterns.loadingPdf') }}</div>
         </div>
 
         <!-- Error state -->
         <div v-else-if="error" class="column items-center text-negative">
           <q-icon name="warning" size="48px" />
-          <div class="q-mt-sm text-caption">Failed to load PDF</div>
-          <q-btn flat dense label="Retry" @click="reload" class="q-mt-sm" />
+          <div class="q-mt-sm text-caption">{{ t('patterns.failedPdf') }}</div>
+          <q-btn flat dense :label="t('common.retry')" @click="reload" class="q-mt-sm" />
         </div>
 
         <!-- PDF embed viewer -->
@@ -54,7 +55,7 @@
         <!-- No PDF selected -->
         <div v-else class="column items-center text-grey-5">
           <q-icon name="picture_as_pdf" size="48px" />
-          <div class="q-mt-sm">No PDF selected</div>
+          <div class="q-mt-sm">{{ t('patterns.noFile') }}</div>
         </div>
       </q-card-section>
     </q-card>
@@ -74,7 +75,10 @@
  * For opening in the system viewer, we use Tauri's shell plugin or a fallback.
  */
 import { computed, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
+
+const { t } = useI18n();
 
 const props = defineProps<{
   /** Absolute path to the PDF file to preview */
@@ -94,7 +98,7 @@ const loadAttempts = ref(0);
 
 /** Extract the filename from the full path for the toolbar display */
 const fileName = computed(() => {
-  if (!props.filePath) return 'No PDF';
+  if (!props.filePath) return t('patterns.noFile');
   const parts = props.filePath.split('/');
   return parts[parts.length - 1] || props.filePath;
 });
@@ -109,12 +113,17 @@ const pdfUrl = computed(() => {
 });
 
 /**
- * Open the PDF in the system's default application.
- * Requires `@tauri-apps/plugin-shell` to be installed and configured.
- * TODO: Install tauri-plugin-shell and re-enable the toolbar button.
+ * Open the PDF in the system's default application (share/view).
+ * On Android/iOS this hands the file to the OS — the reliable way to view a PDF.
  */
 const openInSystemViewer = async () => {
-  console.warn('System viewer: @tauri-apps/plugin-shell not installed');
+  if (!props.filePath) return;
+  try {
+    const { openPath } = await import('@tauri-apps/plugin-opener');
+    await openPath(props.filePath);
+  } catch (e) {
+    console.warn('openInSystemViewer: could not open PDF', e);
+  }
 };
 
 const close = () => {

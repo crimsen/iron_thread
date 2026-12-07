@@ -66,8 +66,8 @@ describe('PatternsList.vue', () => {
   /** Gemeinsame globale Stubs und Direktiven für alle Tests */
   const globalStubs = {
     stubs: {
-      'q-icon': { template: '<span class=\"stub-icon\">{{ name }}</span>', props: ['name'] },
-      'q-btn': { template: '<button class=\"stub-btn\"><slot /></button>' },
+      'q-icon': { template: '<span class="stub-icon">{{ name }}</span>', props: ['name'] },
+      'q-btn': { template: '<button class="stub-btn"><slot /></button>' },
     },
     directives: {
       ripple: {
@@ -77,8 +77,24 @@ describe('PatternsList.vue', () => {
   };
 
   const samplePatterns: Pattern[] = [
-    { id: 1, name: 'Pattern A', designer: 'Des A', price: 10, projects: [], filePath: null, filePaths: [] },
-    { id: 2, name: 'Pattern B', designer: 'Des B', price: 20, projects: [], filePath: null, filePaths: [] },
+    {
+      id: 1,
+      name: 'Pattern A',
+      designer: 'Des A',
+      price: 10,
+      projects: [],
+      filePath: null,
+      filePaths: [],
+    },
+    {
+      id: 2,
+      name: 'Pattern B',
+      designer: 'Des B',
+      price: 20,
+      projects: [],
+      filePath: null,
+      filePaths: [],
+    },
   ];
 
   beforeEach(() => {
@@ -135,7 +151,7 @@ describe('PatternsList.vue', () => {
     const wrapper = mountSync();
 
     // LoadingOverlay sollte den Label-Text anzeigen
-    expect(wrapper.text()).toContain('Loading patterns...');
+    expect(wrapper.text()).toContain('Schnittmuster werden geladen …');
   });
 
   it('zeigt keinen Ladeindikator, wenn isLoading false ist', async () => {
@@ -145,7 +161,7 @@ describe('PatternsList.vue', () => {
       patterns: [],
     });
 
-    expect(wrapper.text()).not.toContain('Loading patterns...');
+    expect(wrapper.text()).not.toContain('Wird geladen …');
   });
 
   it('zeigt einen leeren Zustand an, wenn keine Patterns existieren', async () => {
@@ -155,8 +171,8 @@ describe('PatternsList.vue', () => {
       patterns: [],
     });
 
-    expect(wrapper.text()).toContain('No patterns yet');
-    expect(wrapper.text()).toContain('Click the + button to add one.');
+    expect(wrapper.text()).toContain('Noch keine Schnittmuster angelegt');
+    expect(wrapper.text()).toContain('Tippe auf „+“, um dein erstes Schnittmuster hinzuzufügen.');
   });
 
   it('rendert alle Patterns als PatternCard-Komponenten', async () => {
@@ -171,19 +187,17 @@ describe('PatternsList.vue', () => {
     expect(wrapper.text()).toContain('Pattern B');
   });
 
-  it('zeigt keine PatternCards, wenn isLoading true ist (auch wenn Patterns existieren)', async () => {
-    // isLoading true setzen, während Patterns bereits geladen sind
+  it('zeigt vorhandene PatternCards weiter an, wenn isLoading true ist (kein Overlay)', async () => {
     const wrapper = await mountAndSetState({
       isLoading: true,
       hasError: null,
       patterns: [...samplePatterns],
     });
 
-    // PatternCards sollen nicht sichtbar sein
-    expect(wrapper.text()).not.toContain('Pattern A');
-    expect(wrapper.text()).not.toContain('Pattern B');
-    // LoadingOverlay soll sichtbar sein
-    expect(wrapper.text()).toContain('Loading patterns...');
+    // Daten bleiben sichtbar; kein Lade-Overlay bei vorhandenen Daten
+    expect(wrapper.text()).toContain('Pattern A');
+    expect(wrapper.text()).toContain('Pattern B');
+    expect(wrapper.text()).not.toContain('Schnittmuster werden geladen …');
   });
 
   it('zeigt das LoadingOverlay mit absolute-Positionierung', async () => {

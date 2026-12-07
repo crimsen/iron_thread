@@ -65,14 +65,26 @@ vi.mock('src/components/generic/LoadingOverlay.vue', () => ({
 
 const sampleProjects: Project[] = [
   {
-    id: 1, name: 'Projekt A', size: 10,
-    fabrics: [], patterns: [], fotoPaths: [], fileData: [],
-    totalCosts: 5.5, fabricCosts: [],
+    id: 1,
+    name: 'Projekt A',
+    size: 10,
+    fabrics: [],
+    patterns: [],
+    fotoPaths: [],
+    newFotoPaths: [],
+    totalCosts: 5.5,
+    fabricCosts: [],
   },
   {
-    id: 2, name: 'Projekt B', size: 20,
-    fabrics: [], patterns: [], fotoPaths: [], fileData: [],
-    totalCosts: 12.0, fabricCosts: [],
+    id: 2,
+    name: 'Projekt B',
+    size: 20,
+    fabrics: [],
+    patterns: [],
+    fotoPaths: [],
+    newFotoPaths: [],
+    totalCosts: 12.0,
+    fabricCosts: [],
   },
 ];
 
@@ -82,10 +94,14 @@ const globalStubs = {
     'q-card-section': { template: '<div class="stub-section"><slot /></div>' },
     'q-img': { template: '<img class="stub-img" />' },
     'q-input': {
-      template: '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label></div>',
+      template:
+        '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label></div>',
       props: ['modelValue', 'label'],
     },
-    'q-chip': { template: '<span class="stub-chip"><slot /></span>', props: ['color', 'text-color'] },
+    'q-chip': {
+      template: '<span class="stub-chip"><slot /></span>',
+      props: ['color', 'text-color'],
+    },
     'q-dialog': { template: '<div class="stub-dialog"><slot /></div>', props: ['modelValue'] },
   },
   directives: { ripple: { mounted: vi.fn() } },
@@ -115,7 +131,7 @@ describe('ProjectsList.vue', () => {
     const overlay = wrapper.findComponent({ name: 'LoadingOverlay' });
     expect(overlay.exists()).toBe(true);
     expect(overlay.props('loading')).toBe(true);
-    expect(overlay.props('label')).toBe('Projekte werden geladen…');
+    expect(overlay.props('label')).toBe('Projekte werden geladen …');
   });
 
   it('zeigt KEIN LoadingOverlay wenn Projekte bereits geladen sind', async () => {
@@ -139,7 +155,8 @@ describe('ProjectsList.vue', () => {
   it('zeigt leere Liste wenn keine Projekte existieren', async () => {
     mockGetAll.mockResolvedValue([]);
     const wrapper = await mountAndWait();
-    expect(wrapper.text()).not.toContain('Projekt');
+    expect(wrapper.text()).not.toContain('Projekt A');
+    expect(wrapper.text()).toContain('Noch keine Projekte angelegt');
   });
 
   it('ruft loadProjects in onBeforeMount auf', async () => {

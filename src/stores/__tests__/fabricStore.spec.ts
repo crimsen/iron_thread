@@ -16,13 +16,15 @@ import type { Fabric } from 'src/types/extendedFabric';
 vi.mock('src/api/fabric', () => ({
   fabricApi: {
     getAll: vi.fn(),
+    getHidden: vi.fn(async () => []),
     save: vi.fn(),
     deleteFabric: vi.fn(),
+    restoreFabric: vi.fn(async () => 1),
+    purgeHiddenUnused: vi.fn(async () => 0),
   },
 }));
 
 import { fabricApi } from 'src/api/fabric';
-import { debug, error } from '@tauri-apps/plugin-log';
 
 vi.mock('@tauri-apps/plugin-log', () => ({
   debug: vi.fn(),
@@ -43,11 +45,13 @@ describe('fabricStore', () => {
     length: 5.0,
     width: 1.5,
     costs: null,
+    totalCosts: null,
+    hidden: false,
     producer: 'TestProducer',
     kindOfFabricId: 1,
     dateOfPurchase: null,
     fotoPath: null,
-    fileData: null,
+    newFotoPath: null,
     projects: [],
   };
 
@@ -78,6 +82,26 @@ describe('fabricStore', () => {
 
       expect(store.hasError).toBe('API-Fehler');
       expect(store.isLoading).toBe(false);
+    });
+
+    it('lädt nur einmal und überspringt weitere Aufrufe ohne force', async () => {
+      vi.mocked(fabricApi.getAll).mockResolvedValue([]);
+      const store = useFabricStore();
+
+      await store.loadFabrics();
+      await store.loadFabrics();
+
+      expect(fabricApi.getAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('lädt mit force erneut', async () => {
+      vi.mocked(fabricApi.getAll).mockResolvedValue([]);
+      const store = useFabricStore();
+
+      await store.loadFabrics();
+      await store.loadFabrics(true);
+
+      expect(fabricApi.getAll).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -126,7 +150,7 @@ describe('fabricStore', () => {
 
   describe('deleteFabric', () => {
     it('entfernt eine Fabric aus dem Store und setzt isDeleting', async () => {
-      vi.mocked(fabricApi.deleteFabric).mockResolvedValue(1);
+      vi.mocked(fabricApi.deleteFabric).mockResolvedValue({ id: 1, hidden: false });
 
       const store = useFabricStore();
       store.fabrics = [{ ...sampleFabric }, { ...sampleFabric, id: 2, name: 'Fabric 2' }];
@@ -144,7 +168,7 @@ describe('fabricStore', () => {
     });
 
     it('tut nichts, wenn die ID nicht im Store existiert', async () => {
-      vi.mocked(fabricApi.deleteFabric).mockResolvedValue(99);
+      vi.mocked(fabricApi.deleteFabric).mockResolvedValue({ id: 99, hidden: false });
 
       const store = useFabricStore();
       store.fabrics = [{ ...sampleFabric }];

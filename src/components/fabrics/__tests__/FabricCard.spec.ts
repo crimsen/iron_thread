@@ -33,7 +33,8 @@ vi.mock('@tauri-apps/plugin-log', () => ({
 vi.mock('components/generic/GenericInputs.vue', () => ({
   default: {
     name: 'GenericInputs',
-    template: '<div class="generic-inputs-stub"><slot /></div>',
+    props: ['readonly'],
+    template: '<div class="generic-inputs-stub" :data-readonly="readonly"><slot /></div>',
   },
 }));
 
@@ -44,12 +45,14 @@ describe('FabricCard.vue', () => {
     length: 5.0,
     width: 1.5,
     costs: null,
+    totalCosts: null,
+    hidden: false,
     producer: 'TestProducer',
     kindOfFabricId: 1,
     dateOfPurchase: null,
     fotoPath: null,
     projects: [],
-    fileData: null,
+    newFotoPath: null,
     ...overrides,
   });
 
@@ -62,14 +65,21 @@ describe('FabricCard.vue', () => {
       'q-card-section': { template: '<div><slot /></div>' },
       'q-img': { template: '<img class="stub-img" />' },
       'q-input': {
-        template: '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label><slot name="append" /></div>',
+        template:
+          '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label><slot name="append" /></div>',
         props: ['modelValue', 'label'],
       },
       'q-icon': { template: '<span class="stub-icon">{{ name }}</span>', props: ['name'] },
       'q-tooltip': { template: '<span class="stub-tooltip"><slot /></span>' },
       'q-dialog': { template: '<div class="stub-dialog"><slot /></div>' },
-      'q-chip': { template: '<span class="stub-chip"><slot /></span>', props: ['color', 'text-color', 'icon', 'size'] },
-      'q-btn': { template: '<button class="stub-btn">{{ label }}</button>', props: ['label', 'icon', 'color'] },
+      'q-chip': {
+        template: '<span class="stub-chip"><slot /></span>',
+        props: ['color', 'text-color', 'icon', 'size'],
+      },
+      'q-btn': {
+        template: '<button class="stub-btn">{{ label }}</button>',
+        props: ['label', 'icon', 'color'],
+      },
       'q-linear-progress': { template: '<div class="stub-linear-progress" />' },
     },
     directives: {
@@ -99,14 +109,14 @@ describe('FabricCard.vue', () => {
     expect(wrapper.text()).toContain('Mein Stoff');
   });
 
-  it('zeigt "Unnamed Fabric" wenn kein Name vorhanden ist', () => {
+  it('zeigt Platzhalter wenn kein Name vorhanden ist', () => {
     const fabric = createFabric({ name: null });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
       global: globalStubs,
     });
 
-    expect(wrapper.text()).toContain('Unnamed Fabric');
+    expect(wrapper.text()).toContain('—');
   });
 
   it('zeigt Gesamtlaenge, Verbrauch und Restbestand korrekt an', () => {
@@ -118,7 +128,7 @@ describe('FabricCard.vue', () => {
 
     // length = 5.0 (wird als Zahl ohne Nachkommastellen in HTML gerendert: "5"),
     // used = 1.5 → remaining = 3.5
-    expect(wrapper.html()).toContain('>5<');
+    expect(wrapper.html()).toContain('>5.0<');
     expect(wrapper.html()).toContain('>1.5<');
     expect(wrapper.html()).toContain('>3.5<');
   });
@@ -131,7 +141,7 @@ describe('FabricCard.vue', () => {
     });
 
     // Fuer fabricId=2 gibt es keine Eintraege → used=0.0, remaining=5.0
-    expect(wrapper.html()).toContain('>5<');
+    expect(wrapper.html()).toContain('>5.0<');
     expect(wrapper.html()).toContain('>0.0<');
     expect(wrapper.html()).toContain('>5.0<');
   });
@@ -201,7 +211,7 @@ describe('FabricCard.vue', () => {
     expect(wrapper.classes()).not.toContain('stock-low-card');
   });
 
-  it('zeigt "Low Stock"-Chip bei niedrigem Bestand', () => {
+  it('zeigt "Bestand knapp"-Chip bei niedrigem Bestand', () => {
     const fabric = createFabric({ id: 1, length: 2.0 });
     const fabricXProjectStore = useFabricXProject();
     fabricXProjectStore.fabricXProjects.set({ fabricId: 1, projectId: 10 }, 1.8);
@@ -211,20 +221,20 @@ describe('FabricCard.vue', () => {
       global: globalStubs,
     });
 
-    expect(wrapper.text()).toContain('Low Stock');
+    expect(wrapper.text()).toContain('Bestand knapp');
   });
 
   // ─── Chip-Tests ──────────────────────────────────────────────
 
   it('zeigt Kosten-Chip wenn fabric.costs gesetzt ist', () => {
-    const fabric = createFabric({ costs: 12.50 });
+    const fabric = createFabric({ costs: 12.5 });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
       global: globalStubs,
     });
 
     // Der Chip-Text sollte die Kosten enthalten
-    expect(wrapper.text()).toContain('12.50');
+    expect(wrapper.text()).toContain('12,50');
   });
 
   it('zeigt keinen Kosten-Chip wenn costs null ist', () => {
@@ -244,7 +254,7 @@ describe('FabricCard.vue', () => {
       global: globalStubs,
     });
 
-    expect(wrapper.text()).toContain('Project(s)');
+    expect(wrapper.text()).toContain('1 Projekt(e)');
   });
 
   it('zeigt keinen Project(s)-Chip bei leerem projects-Array', () => {
@@ -254,7 +264,7 @@ describe('FabricCard.vue', () => {
       global: globalStubs,
     });
 
-    expect(wrapper.text()).not.toContain('Project(s)');
+    expect(wrapper.text()).not.toContain('Projekt(e)');
   });
 
   // ─── Quick-Action-Tests ──────────────────────────────────────
@@ -266,7 +276,7 @@ describe('FabricCard.vue', () => {
       global: globalStubs,
     });
 
-    expect(wrapper.text()).toContain('Photo');
+    expect(wrapper.text()).toContain('Foto');
   });
 
   it('zeigt keinen Quick-Action-Button wenn fotoPath nicht vorhanden ist', () => {
@@ -276,7 +286,7 @@ describe('FabricCard.vue', () => {
       global: globalStubs,
     });
 
-    expect(wrapper.text()).not.toContain('Photo');
+    expect(wrapper.text()).not.toContain('Foto');
   });
 
   // ─── Deep-Copy-Tests ─────────────────────────────────────────
@@ -311,6 +321,26 @@ describe('FabricCard.vue', () => {
     expect(wrapper.find('.generic-inputs-stub').exists()).toBe(false);
   });
 
+  // ─── Übersicht → Bearbeiten ─────────────────────────────────
+
+  it('öffnet zuerst die Übersicht (readonly) und wechselt über "edit" in den Bearbeiten-Modus', async () => {
+    const fabric = createFabric({ id: 1 });
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: false },
+      global: globalStubs,
+    });
+
+    await wrapper.find('div[class*="glass"]').trigger('click');
+    await wrapper.vm.$nextTick();
+
+    const stub = wrapper.findComponent({ name: 'GenericInputs' });
+    expect(stub.attributes('data-readonly')).toBe('true');
+
+    stub.vm.$emit('edit');
+    await wrapper.vm.$nextTick();
+    expect(stub.attributes('data-readonly')).toBe('false');
+  });
+
   // ─── Loading-Overlay Tests ──────────────────────────────────
 
   it('zeigt LoadingOverlay beim Speichern (localSaving=true)', () => {
@@ -321,15 +351,16 @@ describe('FabricCard.vue', () => {
         ...globalStubs,
         stubs: {
           ...globalStubs.stubs,
-          'LoadingOverlay': {
-            template: '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
+          LoadingOverlay: {
+            template:
+              '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
             props: ['loading', 'label', 'progress'],
           },
         },
       },
     });
 
-    expect(wrapper.html()).toContain('Fabric wird gespeichert');
+    expect(wrapper.html()).toContain('Wird gespeichert');
   });
 
   it('zeigt LoadingOverlay beim Loeschen (isDeleting=true)', () => {
@@ -340,14 +371,15 @@ describe('FabricCard.vue', () => {
         ...globalStubs,
         stubs: {
           ...globalStubs.stubs,
-          'LoadingOverlay': {
-            template: '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
+          LoadingOverlay: {
+            template:
+              '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
             props: ['loading', 'label', 'progress'],
           },
         },
       },
     });
 
-    expect(wrapper.html()).toContain('Fabric wird gelöscht');
+    expect(wrapper.html()).toContain('Wird gelöscht');
   });
 });

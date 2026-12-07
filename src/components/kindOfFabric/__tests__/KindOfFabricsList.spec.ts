@@ -93,9 +93,9 @@ describe('KindOfFabricsList.vue', () => {
   };
 
   const sampleFabrics: KindOfFabric[] = [
-    { id: 1, name: 'Baumwolle' },
-    { id: 2, name: 'Leinen' },
-    { id: 3, name: 'Seide' },
+    { id: 1, name: 'Baumwolle', presetKey: null },
+    { id: 2, name: 'Leinen', presetKey: null },
+    { id: 3, name: 'Seide', presetKey: null },
   ];
 
   beforeEach(() => {
@@ -138,7 +138,8 @@ describe('KindOfFabricsList.vue', () => {
     const store = useKindOfFabricStore();
     if (storeOverrides.isLoading !== undefined) store.isLoading = storeOverrides.isLoading;
     if (storeOverrides.hasError !== undefined) store.hasError = storeOverrides.hasError;
-    if (storeOverrides.kindOfFabrics !== undefined) store.kindOfFabrics = storeOverrides.kindOfFabrics;
+    if (storeOverrides.kindOfFabrics !== undefined)
+      store.kindOfFabrics = storeOverrides.kindOfFabrics;
 
     // Auf Vue-Update warten
     await wrapper.vm.$nextTick();
@@ -150,7 +151,7 @@ describe('KindOfFabricsList.vue', () => {
     mockGetAll.mockReturnValue(new Promise(() => {}));
 
     const wrapper = mountSync();
-    expect(wrapper.text()).toContain('Loading kind of fabrics');
+    expect(wrapper.text()).toContain('Stoffarten werden geladen …');
   });
 
   it('zeigt einen Fehler an, wenn hasError gesetzt ist', async () => {
@@ -159,7 +160,7 @@ describe('KindOfFabricsList.vue', () => {
       hasError: 'Ein Fehler ist aufgetreten',
       kindOfFabrics: [],
     });
-    expect(wrapper.text()).toContain('Ein Fehler ist aufgetreten');
+    expect(wrapper.text()).toContain('Die Daten konnten nicht geladen werden.');
   });
 
   it('zeigt einen leeren Zustand an, wenn keine Stoffarten existieren', async () => {
@@ -168,7 +169,7 @@ describe('KindOfFabricsList.vue', () => {
       hasError: null,
       kindOfFabrics: [],
     });
-    expect(wrapper.text()).toContain('No kind of fabrics defined yet');
+    expect(wrapper.text()).toContain('Noch keine Stoffarten angelegt');
   });
 
   it('rendert alle Stoffarten in der Liste', async () => {

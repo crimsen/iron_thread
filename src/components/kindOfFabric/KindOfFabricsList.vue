@@ -1,33 +1,38 @@
 <!--
 KindOfFabricsList.vue - List component for KindOfFabric entries.
 
-Displays all kind-of-fabric entries in a Quasar list.
-Each item is clickable to open an edit/delete dialog.
-Also provides a delete button directly on each list item.
+Displays all fabric types in a Quasar list. Each item opens an edit/delete
+dialog; a delete button is available directly on each row.
 -->
 
 <template>
-  <!-- Loading indicator -->
-  <div v-if="kindOfFabricStore.isLoading" class="text-center q-pa-md">
+  <!-- Loading indicator (only on the very first load) -->
+  <div
+    v-if="kindOfFabricStore.isLoading && kindOfFabricStore.kindOfFabrics.length === 0"
+    class="column items-center q-pa-xl"
+  >
     <q-spinner color="primary" size="3em" />
-    <p>Loading kind of fabrics...</p>
+    <p class="text-muted q-mt-sm">{{ t('kindOfFabrics.loading') }}</p>
   </div>
 
   <!-- Error message -->
-  <div v-else-if="kindOfFabricStore.hasError" class="text-center q-pa-md text-negative">
-    <q-icon name="error" size="2em" />
-    <p>{{ kindOfFabricStore.hasError }}</p>
+  <div v-else-if="kindOfFabricStore.hasError" class="empty-state text-center q-pa-xl text-negative">
+    <q-icon name="error" size="2.5em" />
+    <p class="q-mt-sm">{{ t('errors.loadFailed') }}</p>
   </div>
 
   <!-- Empty state -->
-  <div v-else-if="!kindOfFabricStore.kindOfFabrics || kindOfFabricStore.kindOfFabrics.length === 0" class="text-center q-pa-md text-grey">
-    <q-icon name="inventory_2" size="3em" />
-    <p>No kind of fabrics defined yet.</p>
-    <p class="text-caption">Use the + button to add one.</p>
+  <div
+    v-else-if="!kindOfFabricStore.kindOfFabrics || kindOfFabricStore.kindOfFabrics.length === 0"
+    class="empty-state text-center q-pa-xl"
+  >
+    <q-icon name="category" size="3.5rem" color="grey-5" />
+    <div class="empty-title q-mt-md">{{ t('kindOfFabrics.empty') }}</div>
+    <div class="text-muted q-mt-xs">{{ t('kindOfFabrics.emptyHint') }}</div>
   </div>
 
-  <!-- List of kind-of-fabric entries -->
-  <q-list v-else bordered separator class="q-ma-md rounded-borders">
+  <!-- List of fabric types -->
+  <q-list v-else class="glass border-radius-all q-ma-md">
     <q-item
       v-for="(kind, index) in kindOfFabricStore.kindOfFabrics"
       :key="`kindOfFabric-${index}`"
@@ -40,8 +45,7 @@ Also provides a delete button directly on each list item.
       </q-item-section>
 
       <q-item-section>
-        <q-item-label>{{ kind.name }}</q-item-label>
-        <q-item-label caption>ID: {{ kind.id }}</q-item-label>
+        <q-item-label class="text-weight-medium">{{ kindOfFabricName(kind, t) }}</q-item-label>
       </q-item-section>
 
       <q-item-section side>
@@ -51,37 +55,53 @@ Also provides a delete button directly on each list item.
           dense
           color="negative"
           icon="delete"
+          :aria-label="t('common.delete')"
           @click.stop="confirmDelete(kind)"
         >
-          <q-tooltip>Delete this kind of fabric</q-tooltip>
+          <q-tooltip>{{ t('common.delete') }}</q-tooltip>
         </q-btn>
       </q-item-section>
     </q-item>
   </q-list>
 
-  <!-- Edit/Create dialog using GenericInputs -->
+  <!-- Edit/Create dialog -->
   <q-dialog v-model="showDialog" @before-show="onBeforeShow" @before-hide="onBeforeHide">
     <GenericInputs
       v-model="currentKindOfFabric"
       :schema="schema"
-      :title="isEditing ? 'Edit Kind of Fabric' : 'New Kind of Fabric'"
+      :title="t('kindOfFabrics.new')"
       :deletable="isEditing"
+      :loading="kindOfFabricStore.isLoading"
+      :loading-label="t('common.saving')"
       @save="save"
       @cancel="cancel"
       @delete="deleteKindOfFabric"
     />
   </q-dialog>
 
+  <!-- Spinner while a fabric type is being deleted (row action). -->
+  <LoadingOverlay :loading="kindOfFabricStore.isDeleting" :label="t('common.deleting')" />
+
   <!-- Delete confirmation dialog -->
   <q-dialog v-model="showDeleteConfirm">
     <q-card class="glass border-radius-all">
       <q-card-section class="row items-center q-gutter-sm">
         <q-icon name="warning" color="negative" size="2em" />
-        <span class="q-ml-sm">Delete "{{ deleteTarget?.name }}"?</span>
+        <span class="q-ml-sm">{{
+          t('kindOfFabrics.deleteConfirm', {
+            name: deleteTarget ? kindOfFabricName(deleteTarget, t) : '',
+          })
+        }}</span>
       </q-card-section>
       <q-card-actions align="right">
-        <q-btn flat label="Cancel" color="primary" v-close-popup />
-        <q-btn flat label="Delete" color="negative" @click="executeDelete" v-close-popup />
+        <q-btn flat :label="t('common.cancel')" color="primary" v-close-popup />
+        <q-btn
+          flat
+          :label="t('common.delete')"
+          color="negative"
+          @click="executeDelete"
+          v-close-popup
+        />
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -95,10 +115,21 @@ Also provides a delete button directly on each list item.
  */
 
 import { onBeforeMount, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useKindOfFabricStore } from 'src/stores/kindOfFabricStore';
 import GenericInputs from 'src/components/generic/GenericInputs.vue';
-import { schema, emptyKindOfFabric, emitSave, emitCancel, emitDelete } from './models';
+import LoadingOverlay from 'src/components/generic/LoadingOverlay.vue';
+import {
+  schema,
+  emptyKindOfFabric,
+  emitSave,
+  emitCancel,
+  emitDelete,
+  kindOfFabricName,
+} from './models';
 import type { KindOfFabric } from 'src/types/kindOfFabric';
+
+const { t } = useI18n();
 
 /** The Pinia store for kind-of-fabric data. */
 const kindOfFabricStore = useKindOfFabricStore();
@@ -118,55 +149,35 @@ const isEditing = ref(false);
 /** The entry that the user wants to delete, before confirmation. */
 const deleteTarget = ref<KindOfFabric | null>(null);
 
-/**
- * Load all KindOfFabric entries from the backend on mount.
- */
+/** Name of the entry as opened for editing — used to detect a preset rename. */
+const originalName = ref<string | null>(null);
+
 onBeforeMount(async () => {
   await kindOfFabricStore.loadKindOfFabrics();
 });
 
-/**
- * Open the edit dialog for an existing KindOfFabric entry.
- *
- * @param kind - The KindOfFabric entry to edit
- */
 const openEditDialog = (kind: KindOfFabric) => {
   currentKindOfFabric.value = { ...kind };
+  originalName.value = kind.name;
   isEditing.value = true;
   showDialog.value = true;
 };
 
-/**
- * Reset the form when the dialog is about to open.
- * If not editing, ensure we start with an empty entry.
- */
 const onBeforeShow = () => {
   if (!isEditing.value) {
     currentKindOfFabric.value = { ...emptyKindOfFabric };
   }
 };
 
-/**
- * Reset editing state when the dialog is hidden.
- */
 const onBeforeHide = () => {
   isEditing.value = false;
 };
 
-/**
- * Open the delete confirmation dialog for a KindOfFabric entry.
- *
- * @param kind - The entry to delete
- */
 const confirmDelete = (kind: KindOfFabric) => {
   deleteTarget.value = kind;
   showDeleteConfirm.value = true;
 };
 
-/**
- * Execute the deletion after user confirmation.
- * Calls the store's delete method and emits the delete event.
- */
 const executeDelete = async () => {
   if (deleteTarget.value) {
     await emitDelete(deleteTarget.value, undefined);
@@ -174,28 +185,30 @@ const executeDelete = async () => {
   }
 };
 
-/**
- * Save the current KindOfFabric entry (create or update).
- *
- * @param kindOfFabric - The data to persist
- */
 const save = async (kindOfFabric: KindOfFabric) => {
+  // Renaming a preset turns it into a user-created fabric type (no i18n key).
+  if (kindOfFabric.presetKey && kindOfFabric.name !== originalName.value) {
+    kindOfFabric.presetKey = null;
+  }
   await emitSave(kindOfFabric, showDialog);
 };
 
-/**
- * Cancel the edit/create dialog without saving.
- */
 const cancel = () => {
   emitCancel(showDialog);
 };
 
-/**
- * Delete a KindOfFabric entry via the edit dialog's delete button.
- *
- * @param kindOfFabric - The entry to delete
- */
 const deleteKindOfFabric = async (kindOfFabric: KindOfFabric) => {
   await emitDelete(kindOfFabric, showDialog);
 };
 </script>
+
+<style scoped>
+.empty-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--it-text);
+}
+.text-muted {
+  color: var(--it-text-muted);
+}
+</style>

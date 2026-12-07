@@ -3,18 +3,26 @@
     <FabricsList />
 
     <!-- Loading-Overlay beim Speichern einer neuen Fabric (inkl. Base64-Konvertierung) -->
-    <LoadingOverlay
-      :loading="localSaving"
-      label="Fabric wird gespeichert …"
-    />
+    <LoadingOverlay :loading="localSaving" :label="t('common.saving')" />
 
     <q-dialog v-model="showAddFabricDialog">
-      <GenericInputs v-model="fab" :schema="schema" @save="save" @cancel="cancel" title="New Fabric" />
+      <GenericInputs
+        v-model="fab"
+        :schema="schema"
+        @save="save"
+        @cancel="cancel"
+        :title="t('fabrics.new')"
+      />
     </q-dialog>
 
     <q-page-sticky position="bottom-right" :offset="[18, 18]">
-      <q-btn class="glass-btn fab-glass glass-text" fab icon="add"
-        @click="openAddFabricDialog" />
+      <q-btn
+        class="glass-bg-primary fab-glass"
+        fab
+        icon="add"
+        :aria-label="t('fabrics.new')"
+        @click="openAddFabricDialog"
+      />
     </q-page-sticky>
   </q-page>
 </template>
@@ -32,10 +40,11 @@ import GenericInputs from 'src/components/generic/GenericInputs.vue';
 import LoadingOverlay from 'src/components/generic/LoadingOverlay.vue';
 import { emitCancel, emitSave, emptyFabric, schema } from 'src/components/fabrics/models';
 import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type { Fabric } from 'src/types/extendedFabric';
-import { toBase64 } from 'src/utils';
 import { useFabricStore } from 'src/stores/fabricStore';
 
+const { t } = useI18n();
 const fabricStore = useFabricStore();
 
 const fab = ref({ ...emptyFabric });
@@ -60,13 +69,10 @@ const openAddFabricDialog = () => {
  */
 const localSaving = ref(false);
 
-const save = async (fabric: Fabric, file: File | undefined = undefined) => {
+const save = async (fabric: Fabric) => {
   localSaving.value = true;
   try {
-    if (file) {
-      const fileData = await toBase64(file);
-      fabric.fileData = fileData.split(',')[1] as string;
-    }
+    // Photo file is streamed to disk by GenericInputs before emitting save.
     await emitSave(fabric, showAddFabricDialog);
   } finally {
     localSaving.value = false;

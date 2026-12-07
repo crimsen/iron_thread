@@ -28,7 +28,7 @@ export const patternApi = {
    * If the pattern ID is -1, a new pattern is created.
    * Otherwise, the existing pattern is updated.
    *
-   * @param pattern - The pattern data to save (may include fileData for PDF upload)
+   * @param pattern - The pattern data to save (may include filePath for PDF upload)
    * @returns Promise resolving to the saved Pattern with generated ID and file paths
    */
   async save(pattern: Pattern): Promise<Pattern> {

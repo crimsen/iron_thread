@@ -22,7 +22,6 @@ vi.mock('src/api/pattern', () => ({
 }));
 
 import { patternApi } from 'src/api/pattern';
-import { debug, error } from '@tauri-apps/plugin-log';
 
 vi.mock('@tauri-apps/plugin-log', () => ({
   debug: vi.fn(),
@@ -61,7 +60,15 @@ describe('patternStore', () => {
     it('lädt Patterns und befüllt den State', async () => {
       const mockData: Pattern[] = [
         { ...savedPattern },
-        { id: 2, name: 'Pattern 2', designer: 'Des 2', price: 5.99, projects: [], filePath: null, filePaths: [] },
+        {
+          id: 2,
+          name: 'Pattern 2',
+          designer: 'Des 2',
+          price: 5.99,
+          projects: [],
+          filePath: null,
+          filePaths: [],
+        },
       ];
       vi.mocked(patternApi.getAll).mockResolvedValue(mockData);
 
@@ -87,10 +94,7 @@ describe('patternStore', () => {
   describe('savePattern - isSaving Flag', () => {
     it('setzt isSaving während des Speicherns und setzt es zurück', async () => {
       vi.mocked(patternApi.save).mockImplementation(
-        () =>
-          new Promise<Pattern>((resolve) =>
-            setTimeout(() => resolve(savedPattern), 50),
-          ),
+        () => new Promise<Pattern>((resolve) => setTimeout(() => resolve(savedPattern), 50)),
       );
 
       const store = usePatternStore();
@@ -172,7 +176,15 @@ describe('patternStore', () => {
       const store = usePatternStore();
       store.patterns = [
         { ...toDelete },
-        { id: 2, name: 'Pattern 2', designer: 'Des 2', price: 5.99, projects: [], filePath: null, filePaths: [] },
+        {
+          id: 2,
+          name: 'Pattern 2',
+          designer: 'Des 2',
+          price: 5.99,
+          projects: [],
+          filePath: null,
+          filePaths: [],
+        },
       ];
 
       vi.mocked(patternApi.deletePattern).mockResolvedValue(1);
@@ -187,7 +199,15 @@ describe('patternStore', () => {
       store.patterns = [{ ...savedPattern }];
 
       vi.mocked(patternApi.deletePattern).mockResolvedValue(99);
-      await store.deletePattern({ id: 99, name: 'Not Found', designer: null, price: null, projects: [], filePath: null, filePaths: [] });
+      await store.deletePattern({
+        id: 99,
+        name: 'Not Found',
+        designer: null,
+        price: null,
+        projects: [],
+        filePath: null,
+        filePaths: [],
+      });
 
       expect(store.patterns).toHaveLength(1);
     });

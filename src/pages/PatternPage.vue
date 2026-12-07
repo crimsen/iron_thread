@@ -13,18 +13,21 @@ for adding new patterns via a dialog.
       <GenericInputs
         v-model="fab"
         :schema="schema"
+        :loading="saving"
+        :loading-label="t('common.saving')"
         @save="save"
         @cancel="cancel"
-        title="New Pattern"
+        :title="t('patterns.new')"
       />
     </q-dialog>
 
     <!-- Floating action button -->
     <q-page-sticky position="bottom-right" :offset="[18, 18]">
       <q-btn
-        class="glass-btn fab-glass glass-text"
+        class="glass-bg-primary fab-glass"
         fab
         icon="add"
+        :aria-label="t('patterns.new')"
         @click="openAddPatternDialog"
       />
     </q-page-sticky>
@@ -36,12 +39,18 @@ import PatternsList from 'src/components/patterns/PatternsList.vue';
 import GenericInputs from 'src/components/generic/GenericInputs.vue';
 import { emitCancel, emitSave, emptyPattern, schema } from 'src/components/patterns/models';
 import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type { Pattern } from 'src/types/extendedPattern';
-import { savePdfToDisk } from 'src/utils';
+import { savePdfToDisk, generatePdfThumbnail } from 'src/utils';
+
+const { t } = useI18n();
 
 const fab = ref({ ...emptyPattern });
 
 const showAddPatternDialog = ref<boolean>(false);
+
+/** Whether a save operation is running (drives the loading spinner). */
+const saving = ref(false);
 
 /**
  * Öffnet den Dialog zum Hinzufügen eines neuen Patterns.
@@ -63,13 +72,16 @@ const openAddPatternDialog = () => {
  * @param file - Optional File object for PDF upload
  */
 const save = async (pattern: Pattern, file: File | undefined = undefined) => {
-  if (file) {
-    // Write the file directly to disk — avoids base64 memory overhead
-    pattern.filePath = await savePdfToDisk(file);
+  saving.value = true;
+  try {
+    if (file) {
+      pattern.filePath = await savePdfToDisk(file);
+      await generatePdfThumbnail(pattern.filePath);
+    }
+    await emitSave(pattern, showAddPatternDialog);
+  } finally {
+    saving.value = false;
   }
-  // fileData is no longer used (replaced by filePath)
-  delete (pattern as Record<string, unknown>).fileData;
-  await emitSave(pattern, showAddPatternDialog);
 };
 
 /** Close the add dialog without saving. */

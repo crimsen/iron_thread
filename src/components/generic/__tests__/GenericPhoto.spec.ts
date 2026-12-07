@@ -62,13 +62,12 @@ describe('GenericPhoto.vue', () => {
     expect(html).toContain('/upload_fabric.png');
   });
 
-  it('zeigt keinen Loesch-Button wenn nur das Platzhalter-Bild sichtbar ist', () => {
+  it('zeigt keinen Löschen-Button wenn nur das Platzhalter-Bild sichtbar ist', () => {
     const wrapper = shallowMount(GenericPhoto, {
       props: { modelValue: null },
     });
-    // q-btn sollte nicht existieren -> kein HTML mit Button-Stub-Klasse
-    const html = wrapper.html();
-    expect(html).not.toContain('q-btn');
+    // Kein Löschen-Button (negativ); Kamera/Galerie-Aktionen sind erlaubt.
+    expect(wrapper.html()).not.toContain('glass-bg-negative');
   });
 
   it('zeigt convertFileSrc(modelValue) wenn modelValue gesetzt und keine lokale Vorschau', () => {
@@ -88,12 +87,12 @@ describe('GenericPhoto.vue', () => {
     expect(html).toContain('<q-btn');
   });
 
-  it('versteckt Loesch-Button im Readonly-Modus', () => {
+  it('versteckt den Löschen-Button im Readonly-Modus', () => {
     const wrapper = shallowMount(GenericPhoto, {
       props: { modelValue: '/path/to/photo.jpg', readonly: true },
     });
-    const html = wrapper.html();
-    expect(html).not.toContain('q-btn');
+    // Der Teilen-Button bleibt verfügbar, der Löschen-Button (negativ) nicht.
+    expect(wrapper.html()).not.toContain('glass-bg-negative');
   });
 
   // ── Lokale Vorschau bei Dateiauswahl ─────────────────────

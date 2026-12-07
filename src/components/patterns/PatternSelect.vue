@@ -6,7 +6,8 @@
     option-value="id"
     multiple
     use-input
-    label="Patterns"
+    :readonly="readonly"
+    :label="t('fields.patterns')"
     map-options
     emit-value
     @filter="filterFn"
@@ -14,7 +15,7 @@
   >
     <template v-slot:selected-item="scope">
       <q-chip
-        removable
+        :removable="!readonly"
         @remove="scope.removeAtIndex(scope.index)"
         color="primary"
         text-color="white"
@@ -37,6 +38,13 @@
 <script setup lang="ts">
 import { usePatternStore } from 'src/stores/patternStore';
 import { computed, onBeforeMount, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+
+const { t } = useI18n();
+
+defineProps<{
+  readonly?: boolean;
+}>();
 
 onBeforeMount(async () => {
   await patternStore.loadPatterns();

@@ -16,8 +16,8 @@ import {
   emitCancel,
   emitSave,
   emitDelete,
+  kindOfFabricName,
 } from 'src/components/kindOfFabric/models';
-import { useKindOfFabricStore } from 'src/stores/kindOfFabricStore';
 import type { KindOfFabric } from 'src/types/kindOfFabric';
 
 // API-Mocks (für den Store)
@@ -50,7 +50,7 @@ describe('KindOfFabric Models', () => {
     it('enthält ein einzelnes name-Feld', () => {
       expect(schema).toHaveLength(1);
       expect(schema[0]!.key).toBe('name');
-      expect(schema[0]!.label).toBe('Name');
+      expect(schema[0]!.label).toBe('fields.name');
       expect(schema[0]!.type).toBe('text');
     });
   });
@@ -59,6 +59,26 @@ describe('KindOfFabric Models', () => {
     it('hat eine ID von -1 und einen leeren Namen', () => {
       expect(emptyKindOfFabric.id).toBe(-1);
       expect(emptyKindOfFabric.name).toBe('');
+    });
+
+    it('hat keinen preset_key (eigene Stoffart)', () => {
+      expect(emptyKindOfFabric.presetKey).toBeNull();
+    });
+  });
+
+  describe('kindOfFabricName', () => {
+    it('übersetzt eine Voreinstellung über i18n', () => {
+      const t = (key: string) => `t:${key}`;
+      expect(kindOfFabricName({ id: 1, name: 'Baumwollwebware', presetKey: 'cotton' }, t)).toBe(
+        't:kindOfFabrics.presets.cotton',
+      );
+    });
+
+    it('gibt bei eigenen Stoffarten den gespeicherten Namen zurück', () => {
+      const t = (key: string) => `t:${key}`;
+      expect(kindOfFabricName({ id: 2, name: 'Mein Stoff', presetKey: null }, t)).toBe(
+        'Mein Stoff',
+      );
     });
   });
 
@@ -77,11 +97,11 @@ describe('KindOfFabric Models', () => {
   describe('emitSave', () => {
     it('ruft store.saveKindOfFabric auf und schließt den Dialog', async () => {
       const { kindOfFabricApi } = await import('src/api/kindOfFabric');
-      const saved: KindOfFabric = { id: 1, name: 'Baumwolle' };
+      const saved: KindOfFabric = { id: 1, name: 'Baumwolle', presetKey: null };
       vi.mocked(kindOfFabricApi.save).mockResolvedValue(saved);
 
       const showDialog = ref(true);
-      await emitSave({ id: -1, name: 'Baumwolle' }, showDialog);
+      await emitSave({ id: -1, name: 'Baumwolle', presetKey: null }, showDialog);
 
       expect(kindOfFabricApi.save).toHaveBeenCalledOnce();
       expect(showDialog.value).toBe(false);
@@ -89,7 +109,7 @@ describe('KindOfFabric Models', () => {
 
     it('funktioniert auch ohne showDialog-Ref', async () => {
       // Sollte keinen Fehler werfen
-      await expect(emitSave({ id: -1, name: 'Test' })).resolves.toBeUndefined();
+      await expect(emitSave({ id: -1, name: 'Test', presetKey: null })).resolves.toBeUndefined();
     });
   });
 
@@ -98,7 +118,7 @@ describe('KindOfFabric Models', () => {
       const { kindOfFabricApi } = await import('src/api/kindOfFabric');
       vi.mocked(kindOfFabricApi.deleteKindOfFabric).mockResolvedValue(1);
 
-      const toDelete: KindOfFabric = { id: 1, name: 'Baumwolle' };
+      const toDelete: KindOfFabric = { id: 1, name: 'Baumwolle', presetKey: null };
       await emitDelete(toDelete);
 
       expect(kindOfFabricApi.deleteKindOfFabric).toHaveBeenCalledWith(toDelete);

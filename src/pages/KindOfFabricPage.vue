@@ -11,7 +11,7 @@ floating action button for adding new entries via a dialog.
     <!-- Floating action button for adding a new kind of fabric -->
     <q-page-sticky position="bottom-right" :offset="[18, 18]">
       <q-btn
-        class="glass-btn fab-glass glass-text"
+        class="glass-bg-primary fab-glass"
         fab
         icon="add"
         @click="showAddDialog = !showAddDialog"

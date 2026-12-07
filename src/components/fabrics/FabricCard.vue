@@ -4,90 +4,102 @@
     Zeigt eine einzelne Fabric als Karte an. Bei Klick öffnet sich ein Dialog
     zum Bearbeiten/Löschen. Während der Speicher- und Lösch-Operationen wird
     ein LoadingOverlay eingeblendet.
-
-    Design und Funktionalität orientieren sich an ProjectCard.vue und
-    PatternCard.vue für ein einheitliches Erscheinungsbild.
   -->
-  <div style="position: relative;">
-    <!-- Loading-Overlay beim Speichern / Base64-Konvertierung -->
-    <LoadingOverlay
-      :loading="localSaving"
-      label="Fabric wird gespeichert …"
-      :absolute="true"
-    />
-
-    <!-- Loading-Overlay beim Löschen -->
+  <div style="position: relative">
+    <LoadingOverlay :loading="localSaving" :label="t('common.saving')" :absolute="true" />
     <LoadingOverlay
       :loading="fabricStore.isDeleting"
-      label="Fabric wird gelöscht …"
+      :label="t('common.deleting')"
       :absolute="true"
     />
 
     <q-card
-      class="glass q-ma-sm border-radius-all"
+      class="glass q-ma-sm border-radius-all fabric-card"
       :class="{ 'stock-low-card': isLowStock }"
       v-ripple
       @click="openFabric"
-      style="position: relative;"
+      style="position: relative"
     >
       <q-card-section horizontal>
         <!-- Fabric-Foto / Thumbnail -->
         <div class="col-auto">
-          <q-img class="thumpnail border-radius-left" :src="image" style="width: 100px; height: 100px;" />
+          <q-img
+            class="thumpnail border-radius-left"
+            :src="image"
+            style="width: 100px; height: 100px"
+          />
         </div>
 
         <div class="col">
-          <!-- Titelzeile: Name prominent anzeigen -->
+          <!-- Name -->
           <div class="row full-width">
             <div class="col-12 q-px-sm q-py-xs">
               <div class="text-h6 text-weight-bold text-primary">
-                {{ fabric.name || 'Unnamed Fabric' }}
+                {{ fabric.name || '—' }}
               </div>
             </div>
           </div>
 
-          <!-- Metadaten: Length, Width, Producer, Type -->
+          <!-- Metadaten -->
           <div class="row full-width justify-center">
             <div class="col-6 q-px-sm q-py-xs">
-              <q-input readonly :modelValue="fabric.length" label="Length (m)" dense />
-            </div>
-            <div class="col-6 q-px-sm q-py-xs">
-              <q-input readonly :modelValue="fabric.width" label="Width (m)" dense />
-            </div>
-            <div class="col-6 q-px-sm q-py-xs">
-              <q-input readonly :modelValue="fabric.producer" label="Producer" dense />
-            </div>
-            <div class="col-6 q-px-sm q-py-xs">
-              <q-input readonly :modelValue="kindOfFabric?.name" label="Type" dense />
-            </div>
-
-            <!-- Verbrauch / Restbestand -->
-            <div class="col-6 q-px-sm q-py-xs">
-              <q-input readonly :modelValue="usedLength.toFixed(1)" label="Used (m)" dense />
+              <q-input
+                readonly
+                :modelValue="formatUnitValue(fabric.length, settings.lengthUnit)"
+                :label="`${t('fields.length')} (${settings.lengthUnit})`"
+                dense
+              />
             </div>
             <div class="col-6 q-px-sm q-py-xs">
               <q-input
                 readonly
-                :modelValue="remainingLength.toFixed(1)"
-                :label="remainingLabel"
+                :modelValue="formatUnitValue(fabric.width, settings.widthUnit)"
+                :label="`${t('fields.width')} (${settings.widthUnit})`"
+                dense
+              />
+            </div>
+            <div class="col-6 q-px-sm q-py-xs">
+              <q-input readonly :modelValue="fabric.producer" :label="t('fields.producer')" dense />
+            </div>
+            <div class="col-6 q-px-sm q-py-xs">
+              <q-input
+                readonly
+                :modelValue="kindOfFabric ? kindOfFabricName(kindOfFabric, t) : ''"
+                :label="t('fields.kindOfFabric')"
+                dense
+              />
+            </div>
+
+            <!-- Verbrauch / Restbestand -->
+            <div class="col-6 q-px-sm q-py-xs">
+              <q-input
+                readonly
+                :modelValue="formatUnitValue(usedLength, settings.lengthUnit)"
+                :label="`${t('fabrics.used')} (${settings.lengthUnit})`"
+                dense
+              />
+            </div>
+            <div class="col-6 q-px-sm q-py-xs">
+              <q-input
+                readonly
+                :modelValue="formatUnitValue(remainingLength, settings.lengthUnit)"
+                :label="`${t('fabrics.remaining')} (${settings.lengthUnit})`"
                 dense
               >
                 <template v-slot:append>
-                  <!-- Warn-Icon bei niedrigem Bestand -->
-                  <q-icon
-                    v-if="isLowStock"
-                    name="warning"
-                    color="orange"
-                    class="cursor-pointer"
-                  >
-                    <q-tooltip>Low Stock: Only {{ remainingLength.toFixed(1) }}m remaining!</q-tooltip>
+                  <q-icon v-if="isLowStock" name="warning" color="orange" class="cursor-pointer">
+                    <q-tooltip>{{
+                      t('fabrics.lowStockTooltip', {
+                        amount: formatLength(remainingLength, settings.lengthUnit),
+                      })
+                    }}</q-tooltip>
                   </q-icon>
                 </template>
               </q-input>
             </div>
           </div>
 
-          <!-- Chips für Metadaten (ähnlich wie ProjectCard/PatternCard) -->
+          <!-- Chips -->
           <div class="row q-px-sm q-py-xs q-gutter-xs">
             <q-chip
               v-if="fabric.costs != null"
@@ -96,7 +108,24 @@
               text-color="white"
               icon="euro"
             >
-              {{ fabric.costs.toFixed(2) }} €
+              {{
+                formatCurrency(
+                  priceFromMeters(fabric.costs, settings.lengthUnit),
+                  settings.currency,
+                  settings.locale,
+                )
+              }}
+              / {{ settings.lengthUnit }}
+            </q-chip>
+            <q-chip
+              v-if="fabric.totalCosts != null"
+              size="sm"
+              color="accent"
+              text-color="white"
+              icon="euro"
+            >
+              {{ t('fabrics.total') }}:
+              {{ formatCurrency(fabric.totalCosts, settings.currency, settings.locale) }}
             </q-chip>
             <q-chip
               v-if="fabric.projects && fabric.projects.length > 0"
@@ -105,33 +134,24 @@
               text-color="white"
               icon="construction"
             >
-              {{ fabric.projects.length }} Project(s)
+              {{ t('fabrics.projects', { count: fabric.projects.length }) }}
             </q-chip>
-            <q-chip
-              v-if="isLowStock"
-              size="sm"
-              color="orange"
-              text-color="white"
-              icon="warning"
-            >
-              Low Stock
+            <q-chip v-if="isLowStock" size="sm" color="orange" text-color="white" icon="warning">
+              {{ t('fabrics.lowStock') }}
             </q-chip>
           </div>
         </div>
       </q-card-section>
 
-      <!-- Quick-Action: Preview-Button bei vorhandenem Foto -->
-      <div
-        v-if="fabric.fotoPath"
-        class="row justify-end q-pa-xs q-gutter-xs"
-      >
+      <!-- Quick-Action: Foto anzeigen -->
+      <div v-if="fabric.fotoPath" class="row justify-end q-pa-xs q-gutter-xs">
         <q-btn
           flat
           dense
           size="sm"
           icon="image"
           color="primary"
-          label="Photo"
+          :label="t('fields.fotoPath')"
           @click.stop="openFabric"
         />
       </div>
@@ -141,9 +161,11 @@
       <GenericInputs
         v-model="modifyFabric"
         :schema="schema"
+        :readonly="mode === 'view'"
         @save="save"
         @cancel="cancel"
         @delete="deleteFabric"
+        @edit="mode = 'edit'"
         deletable
       />
     </q-dialog>
@@ -162,14 +184,20 @@ import { useKindOfFabricStore } from 'src/stores/kindOfFabricStore';
 import { useFabricXProject } from 'src/stores/fabricXProject';
 import { useFabricStore } from 'src/stores/fabricStore';
 import type { Fabric } from 'src/types/extendedFabric';
-import { computed, onBeforeMount, ref } from 'vue';
+import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { debug } from '@tauri-apps/plugin-log';
+import { Notify } from 'quasar';
 import GenericInputs from '../generic/GenericInputs.vue';
 import LoadingOverlay from 'src/components/generic/LoadingOverlay.vue';
 import { emitSave, schema, emitCancel, emitDelete } from './models';
-import { toBase64 } from 'src/utils';
+import { kindOfFabricName } from '../kindOfFabric/models';
+import { useSettingsStore } from 'src/stores/settingsStore';
+import { formatCurrency, formatLength, formatUnitValue, priceFromMeters } from 'src/utils';
 import { isFabricLowStock } from 'src/utils/fabricStock';
+
+const { t } = useI18n();
+const settings = useSettingsStore();
 
 // ─── Stores ──────────────────────────────────────────────────
 const kindOfFabricStore = useKindOfFabricStore();
@@ -180,19 +208,7 @@ const fabricStore = useFabricStore();
 const props = defineProps<{ fabric: Fabric; readonly?: boolean }>();
 
 // ─── Lokales Loading für die Save-Operation ──────────────────
-/**
- * Lokaler Loading-State für die Save-Operation (inkl. Base64-Konvertierung).
- * Ermöglicht es, das LoadingOverlay bereits während der Datei-Konvertierung
- * anzuzeigen, bevor der Store den isSaving-State setzt.
- */
 const localSaving = ref(false);
-
-// ─── Lifecycle ───────────────────────────────────────────────
-onBeforeMount(async () => {
-  await kindOfFabricStore.loadKindOfFabrics();
-  await fabricXProjectStore.loadingFabricXProject();
-  if (props.fabric.fotoPath) await debug(props.fabric.fotoPath);
-});
 
 // ─── Reaktive Werte ──────────────────────────────────────────
 const kindOfFabric = computed(() => {
@@ -202,38 +218,35 @@ const kindOfFabric = computed(() => {
 const showDialog = ref(false);
 const modifyFabric = ref<Fabric>();
 
+/** Dialogstufe: `view` = schreibgeschützte Übersicht, `edit` = Formular. */
+const mode = ref<'view' | 'edit'>('view');
+
 /**
- * Öffnet den Editier-Dialog mit einer Deep Copy des Fabrics.
+ * Öffnet den Dialog mit einer Deep Copy des Fabrics – zunächst als
+ * schreibgeschützte Übersicht; „Bearbeiten“ wechselt in den Editier-Modus.
  * Eine Deep Copy verhindert, dass Änderungen am Dialog direkt das
- * Original im Store mutieren (wie in ProjectCard gehandhabt).
+ * Original im Store mutieren.
  */
 const openFabric = () => {
   if (props.readonly) return;
   modifyFabric.value = JSON.parse(JSON.stringify(props.fabric));
+  mode.value = 'view';
   showDialog.value = true;
 };
 
 const image = computed(() => {
-  if (props.fabric.fotoPath) {
-    const letVal = convertFileSrc(props.fabric.fotoPath);
-    return letVal;
+  const preview = props.fabric.fotoPreviewPath ?? props.fabric.fotoPath;
+  if (preview) {
+    return convertFileSrc(preview);
   }
   return '/upload_fabric.png';
 });
 
 // ─── Save / Cancel / Delete ──────────────────────────────────
-
-/**
- * Speichert eine Fabric. Zeigt während der Base64-Konvertierung
- * und des API-Aufrufs ein LoadingOverlay an.
- */
-const save = async (fabric: Fabric, file: File | undefined = undefined) => {
+const save = async (fabric: Fabric) => {
   localSaving.value = true;
   try {
-    if (file) {
-      const full_base64 = await toBase64(file);
-      fabric.fileData = full_base64.split(',')[1] as string;
-    }
+    // New files are streamed to disk (and the original kept) by GenericInputs.
     await emitSave(fabric, showDialog);
   } finally {
     localSaving.value = false;
@@ -244,57 +257,35 @@ const cancel = () => {
   emitCancel(modifyFabric, showDialog);
 };
 
-/**
- * Löscht eine Fabric über den Store.
- * Der Loading-State wird über `fabricStore.isDeleting` gesteuert.
- */
 const deleteFabric = async (fabric: Fabric) => {
-  await emitDelete(fabric, showDialog);
+  const hidden = await emitDelete(fabric, showDialog);
+  if (hidden) {
+    // The fabric is still used by a project, so it was only hidden.
+    Notify.create({
+      message: t('fabrics.hiddenNotice'),
+      icon: 'visibility_off',
+      color: 'primary',
+    });
+  }
 };
 
 // ─── Berechnungen für Verbrauch / Restbestand ────────────────
-
-/**
- * Verbrauchte Länge des Stoffes über alle Projekte hinweg.
- * Summiert fabricLength aus fabricXProject für diese fabricId.
- */
 const usedLength = computed(() => {
   return fabricXProjectStore.getUsageByFabricId(props.fabric.id || -1);
 });
 
-/**
- * Verbleibende Länge: Gesamtlänge minus verbrauchte Länge.
- * Wird nie negativ (Minimum 0).
- * Die eigentliche Berechnungslogik liegt zentral in `src/utils/fabricStock.ts`,
- * damit Dashboard und FabricCard identisch rechnen.
- */
 const remainingLength = computed(() => {
   return Math.max(0, (props.fabric.length ?? 0) - usedLength.value);
 });
 
-/**
- * Kennzeichnet "Low Stock" über die zentrale Logik aus `src/utils/fabricStock.ts`:
- * - Weniger als 10 % der Gesamtlänge sind übrig ODER
- * - Weniger als 0,5 Meter sind übrig
- * Die Priorität hat der Restbestand (abzüglich Verbrauch), nicht die Gesamtlänge.
- */
 const isLowStock = computed(() => {
   return isFabricLowStock(props.fabric.length ?? 0, remainingLength.value);
 });
-
-/**
- * Dynamisches Label für das "Remaining"-Feld.
- * Zeigt "Left (m)" im Normalzustand und "Left (m) ⚠" bei niedrigem Bestand.
- */
-const remainingLabel = computed(() => {
-  return isLowStock.value ? 'Left (m) ⚠' : 'Left (m)';
-});
 </script>
 <style lang="scss" scoped>
-/**
- * CSS-Klasse für Karten mit niedrigem Stoffbestand.
- * Hebt die Karte mit einem orangefarbenen Rahmen hervor.
- */
+.fabric-card {
+  height: 100%;
+}
 .stock-low-card {
   border: 2px solid orange !important;
   box-shadow: 0 0 8px rgba(255, 165, 0, 0.5);

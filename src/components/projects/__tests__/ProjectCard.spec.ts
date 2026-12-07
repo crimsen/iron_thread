@@ -70,7 +70,7 @@ const sampleProject: Project = {
   fabrics: [],
   patterns: [],
   fotoPaths: [],
-  fileData: [],
+  newFotoPaths: [],
   totalCosts: 25.0,
   fabricCosts: [],
 };
@@ -81,21 +81,29 @@ const globalStubs = {
     'q-card-section': { template: '<div class="stub-section"><slot /></div>' },
     'q-img': { template: '<img class="stub-img" />' },
     'q-input': {
-      template: '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span>' +
+      template:
+        '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span>' +
         '<label>{{ label }}</label></div>',
       props: ['modelValue', 'label'],
     },
-    'q-chip': { template: '<span class="stub-chip"><slot /></span>', props: ['color', 'text-color'] },
+    'q-chip': {
+      template: '<span class="stub-chip"><slot /></span>',
+      props: ['color', 'text-color'],
+    },
     'q-dialog': {
       template: '<div class="stub-dialog" v-if="modelValue"><slot /></div>',
       props: ['modelValue'],
     },
     'q-btn': {
-      template: '<button class="stub-btn" :label="label"' +
+      template:
+        '<button class="stub-btn" :label="label"' +
         ' @click="$attrs.onClick || (() => {})"><slot />{{ label }}</button>',
       props: ['label', 'color', 'flat'],
     },
-    'q-icon': { template: '<span class="stub-icon"><slot /></span>', props: ['name', 'color', 'size'] },
+    'q-icon': {
+      template: '<span class="stub-icon"><slot /></span>',
+      props: ['name', 'color', 'size'],
+    },
     'q-card-actions': { template: '<div class="stub-card-actions"><slot /></div>' },
   },
   directives: { ripple: { mounted: vi.fn() } },
@@ -202,9 +210,9 @@ describe('ProjectCard.vue', () => {
       await wrapper.vm.$nextTick();
       expect(wrapper.text()).toContain('Projekt wirklich löschen?');
 
-      const cancelBtn = wrapper.findAll('.stub-btn').find(
-        (btn) => btn.text().includes('Abbrechen'),
-      );
+      const cancelBtn = wrapper
+        .findAll('.stub-btn')
+        .find((btn) => btn.text().includes('Abbrechen'));
       if (cancelBtn) {
         await cancelBtn.trigger('click');
         await wrapper.vm.$nextTick();
@@ -227,9 +235,7 @@ describe('ProjectCard.vue', () => {
       genericInputs.vm.$emit('delete', sampleProject);
       await wrapper.vm.$nextTick();
 
-      const deleteBtn = wrapper.findAll('.stub-btn').find(
-        (btn) => btn.text().includes('Löschen'),
-      );
+      const deleteBtn = wrapper.findAll('.stub-btn').find((btn) => btn.text().includes('Löschen'));
       expect(deleteBtn).toBeDefined();
 
       if (deleteBtn) {
@@ -258,9 +264,7 @@ describe('ProjectCard.vue', () => {
       genericInputs.vm.$emit('delete', sampleProject);
       await wrapper.vm.$nextTick();
 
-      const deleteBtn = wrapper.findAll('.stub-btn').find(
-        (btn) => btn.text().includes('Löschen'),
-      );
+      const deleteBtn = wrapper.findAll('.stub-btn').find((btn) => btn.text().includes('Löschen'));
       expect(deleteBtn).toBeDefined();
 
       if (deleteBtn) {
@@ -270,7 +274,7 @@ describe('ProjectCard.vue', () => {
         const loadingOverlay = wrapper.findComponent({ name: 'LoadingOverlay' });
         expect(loadingOverlay.exists()).toBe(true);
         expect(loadingOverlay.props('loading')).toBe(true);
-        expect(loadingOverlay.props('label')).toBe('Projekt wird gelöscht …');
+        expect(loadingOverlay.props('label')).toBe('Wird gelöscht …');
       }
     });
   });

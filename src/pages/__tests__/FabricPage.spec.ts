@@ -79,7 +79,7 @@ describe('FabricPage.vue', () => {
     // Das LoadingOverlay sollte gerendert sein
     const overlay = wrapper.find('.loading-overlay-stub');
     expect(overlay.exists()).toBe(true);
-    expect(overlay.attributes('data-label')).toBe('Fabric wird gespeichert …');
+    expect(overlay.attributes('data-label')).toBe('Wird gespeichert …');
   });
 
   it('zeigt LoadingOverlay standardmäßig nicht (loading=false)', () => {

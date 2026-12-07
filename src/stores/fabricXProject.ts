@@ -7,6 +7,8 @@ export const useFabricXProject = defineStore('fabricXProjectStore', {
   state: () => ({
     fabricXProjects: new Map<{ fabricId: number; projectId: number }, number | null>(),
     isLoading: false,
+    /** Whether the usage data was loaded at least once (avoids redundant reloads). */
+    loaded: false,
     hasError: null as string | null,
   }),
   getters: {
@@ -32,7 +34,8 @@ export const useFabricXProject = defineStore('fabricXProjectStore', {
       },
   },
   actions: {
-    async loadingFabricXProject() {
+    async loadingFabricXProject(force = false) {
+      if (this.loaded && !force) return;
       this.isLoading = true;
       try {
         const projectsArray = await fabricXProjectApi.getAll();
@@ -42,6 +45,7 @@ export const useFabricXProject = defineStore('fabricXProjectStore', {
             project.fabricLength,
           ]),
         );
+        this.loaded = true;
       } catch (err) {
         this.hasError = err as string;
         await error(this.hasError);

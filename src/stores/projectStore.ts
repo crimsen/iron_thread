@@ -23,6 +23,8 @@ export const useProjectStore = defineStore('projectStore', {
     projects: [] as Project[],
     /** Flag, ob gerade eine asynchrone Operation läuft (Laden, Speichern, Löschen) */
     isLoading: false,
+    /** Ob die Projekte bereits einmal geladen wurden (verhindert unnötiges Neuladen). */
+    loaded: false,
     /** Fehlermeldung der letzten fehlgeschlagenen Operation, oder null */
     hasError: null as string | null,
   }),
@@ -30,13 +32,16 @@ export const useProjectStore = defineStore('projectStore', {
     /**
      * Lädt alle Projekte aus dem Backend.
      * Setzt isLoading vor dem Aufruf auf true und nach Abschluss (oder Fehler) zurück.
+     * Ohne `force` wird nur beim ersten Mal geladen.
      */
-    async loadProjects() {
+    async loadProjects(force = false) {
+      if (this.loaded && !force) return;
       this.isLoading = true;
       await debug('loading Projects');
       try {
         await debug('waiting for Projects');
         this.projects = await projectApi.getAll();
+        this.loaded = true;
       } catch (err) {
         this.hasError = err as string;
         await error(this.hasError);

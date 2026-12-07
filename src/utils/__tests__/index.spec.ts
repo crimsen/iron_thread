@@ -1,0 +1,118 @@
+/**
+ * Tests für die Utils (src/utils/index.ts).
+ *
+ * Prüft die base64-Konvertierung sowie das Schreiben von PDFs auf die Platte.
+ *
+ * @vitest-environment happy-dom
+ */
+
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+vi.mock('@tauri-apps/api/path', () => ({
+  appDataDir: vi.fn().mockResolvedValue('/data/app'),
+  join: vi.fn(async (...parts: string[]) => parts.join('/')),
+}));
+
+vi.mock('@tauri-apps/plugin-fs', () => ({
+  mkdir: vi.fn().mockResolvedValue(undefined),
+  writeFile: vi.fn().mockResolvedValue(undefined),
+}));
+
+import {
+  toBase64,
+  saveFileToDisk,
+  savePdfToDisk,
+  pdfThumbnailPath,
+  fromMeters,
+  toMeters,
+  priceFromMeters,
+  priceToMeters,
+  formatLength,
+  formatUnitValue,
+  formatCurrency,
+} from 'src/utils';
+
+describe('toBase64', () => {
+  it('liefert einen data-URL-String für eine Datei', async () => {
+    const file = new File(['hello'], 'test.txt', { type: 'text/plain' });
+    const result = await toBase64(file);
+    expect(result.startsWith('data:')).toBe(true);
+  });
+});
+
+describe('saveFileToDisk', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('streamt das Original in den Ziel-Unterordner (ohne Base64)', async () => {
+    const { mkdir, writeFile } = await import('@tauri-apps/plugin-fs');
+    const file = new File(['image-bytes'], 'photo.jpg', { type: 'image/jpeg' });
+
+    const path = await saveFileToDisk(file, 'fabric', 'jpg');
+
+    expect(mkdir).toHaveBeenCalledWith('/data/app/fabric', { recursive: true });
+    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(path.startsWith('/data/app/fabric/')).toBe(true);
+    expect(path.endsWith('.jpg')).toBe(true);
+  });
+});
+
+describe('savePdfToDisk', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('legt das pattern-Verzeichnis an und schreibt die Datei', async () => {
+    const { mkdir, writeFile } = await import('@tauri-apps/plugin-fs');
+    const file = new File(['pdf-bytes'], 'doc.pdf', { type: 'application/pdf' });
+
+    const path = await savePdfToDisk(file);
+
+    expect(mkdir).toHaveBeenCalledWith('/data/app/pattern', { recursive: true });
+    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(path.startsWith('/data/app/pattern/')).toBe(true);
+    expect(path.endsWith('.pdf')).toBe(true);
+  });
+});
+
+describe('pdfThumbnailPath', () => {
+  it('leitet den Sidecar-Pfad aus dem PDF-Pfad ab', () => {
+    expect(pdfThumbnailPath('/data/pattern/a.pdf')).toBe('/data/pattern/a.thumb.png');
+  });
+
+  it('gibt null für Nicht-PDFs oder leere Werte zurück', () => {
+    expect(pdfThumbnailPath('/data/pattern/a.txt')).toBeNull();
+    expect(pdfThumbnailPath(null)).toBeNull();
+  });
+});
+
+describe('unit conversion & formatting', () => {
+  it('rechnet zwischen Meter und Einheiten um (Roundtrip)', () => {
+    expect(fromMeters(1, 'cm')).toBeCloseTo(100);
+    expect(toMeters(100, 'cm')).toBeCloseTo(1);
+    expect(fromMeters(1, 'in')).toBeCloseTo(39.3701, 2);
+    expect(toMeters(39.3701, 'in')).toBeCloseTo(1, 3);
+  });
+
+  it('formatLength hängt die Einheit an', () => {
+    expect(formatLength(1.5, 'm')).toBe('1.5 m');
+    expect(formatLength(1, 'cm')).toBe('100 cm');
+    expect(formatLength(null, 'm')).toBe('—');
+  });
+
+  it('formatUnitValue liefert eine Zahl ohne Einheit', () => {
+    expect(formatUnitValue(1.5, 'm')).toBe('1.5');
+    expect(formatUnitValue(null, 'm')).toBe('');
+  });
+
+  it('formatCurrency formatiert mit Währungssymbol', () => {
+    expect(formatCurrency(12.5, 'EUR', 'de')).toContain('12,50');
+    expect(formatCurrency(null, 'EUR')).toBe('—');
+  });
+
+  it('rechnet Preise pro Meter in die Einheit um (Roundtrip)', () => {
+    // 10 €/m entsprechen 0,10 €/cm bzw. 0,254 €/in.
+    expect(priceFromMeters(10, 'm')).toBeCloseTo(10);
+    expect(priceFromMeters(10, 'cm')).toBeCloseTo(0.1);
+    expect(priceFromMeters(10, 'in')).toBeCloseTo(0.254, 3);
+    expect(priceToMeters(0.1, 'cm')).toBeCloseTo(10);
+    expect(priceToMeters(0.254, 'in')).toBeCloseTo(10, 2);
+  });
+});

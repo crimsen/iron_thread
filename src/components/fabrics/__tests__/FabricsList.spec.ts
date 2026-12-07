@@ -29,9 +29,24 @@ vi.mock('@tauri-apps/plugin-log', () => ({
 vi.mock('src/api/fabric', () => ({
   fabricApi: {
     getAll: vi.fn(),
+    getHidden: vi.fn().mockResolvedValue([]),
     save: vi.fn(),
     deleteFabric: vi.fn(),
+    restoreFabric: vi.fn(),
+    purgeHiddenUnused: vi.fn().mockResolvedValue(0),
   },
+}));
+
+// The list now also loads kind-of-fabrics and fabric_x_project once.
+vi.mock('src/api/kindOfFabric', () => ({
+  kindOfFabricApi: {
+    getAll: vi.fn().mockResolvedValue([]),
+    save: vi.fn(),
+    deleteKindOfFabric: vi.fn(),
+  },
+}));
+vi.mock('src/api/fabricXProject', () => ({
+  fabricXProjectApi: { getAll: vi.fn().mockResolvedValue([]), save: vi.fn() },
 }));
 
 import { fabricApi } from 'src/api/fabric';
@@ -54,17 +69,25 @@ describe('FabricsList.vue', () => {
       'q-card-section': { template: '<div><slot /></div>' },
       'q-img': { template: '<img class="stub-img" />' },
       'q-input': {
-        template: '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label><slot name="append" /></div>',
+        template:
+          '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label><slot name="append" /></div>',
         props: ['modelValue', 'label'],
       },
       'q-icon': { template: '<span class="stub-icon">{{ name }}</span>', props: ['name'] },
       'q-tooltip': { template: '<span class="stub-tooltip"><slot /></span>' },
       'q-dialog': { template: '<div class="stub-dialog"><slot /></div>' },
-      'q-chip': { template: '<span class="stub-chip"><slot /></span>', props: ['color', 'text-color', 'icon', 'size'] },
-      'q-btn': { template: '<button class="stub-btn"><slot /></button>', props: ['label', 'icon', 'color'] },
+      'q-chip': {
+        template: '<span class="stub-chip"><slot /></span>',
+        props: ['color', 'text-color', 'icon', 'size'],
+      },
+      'q-btn': {
+        template: '<button class="stub-btn"><slot /></button>',
+        props: ['label', 'icon', 'color'],
+      },
       'q-linear-progress': { template: '<div class="stub-linear-progress" />' },
       LoadingOverlay: {
-        template: '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
+        template:
+          '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
         props: ['loading', 'label', 'progress'],
       },
     },
@@ -81,11 +104,13 @@ describe('FabricsList.vue', () => {
     length: 5.0,
     width: 1.5,
     costs: null,
+    totalCosts: null,
+    hidden: false,
     producer: 'TestProducer',
     kindOfFabricId: 1,
     dateOfPurchase: null,
     fotoPath: null,
-    fileData: null,
+    newFotoPath: null,
     projects: [],
   };
 
@@ -107,7 +132,7 @@ describe('FabricsList.vue', () => {
     // LoadingOverlay sollte sichtbar sein
     const overlay = wrapper.find('.loading-overlay-stub');
     expect(overlay.exists()).toBe(true);
-    expect(overlay.attributes('data-label')).toBe('Fabrics werden geladen …');
+    expect(overlay.attributes('data-label')).toBe('Stoffe werden geladen …');
   });
 
   it('zeigt kein LoadingOverlay nach dem Laden', async () => {
@@ -138,7 +163,7 @@ describe('FabricsList.vue', () => {
 
     // Der Fabric-Producer, Length und Name sollten im gerenderten HTML erscheinen
     expect(wrapper.html()).toContain('TestProducer');
-    expect(wrapper.html()).toContain('>5<');
+    expect(wrapper.html()).toContain('>5.0<');
     expect(wrapper.html()).toContain('Test Fabric');
   });
 
@@ -152,8 +177,8 @@ describe('FabricsList.vue', () => {
     await flushPromises();
 
     // Der leere Zustand sollte das Icon und den Hinweis enthalten
-    expect(wrapper.text()).toContain('Keine Fabrics vorhanden');
-    expect(wrapper.text()).toContain('+ Button');
+    expect(wrapper.text()).toContain('Noch keine Stoffe angelegt');
+    expect(wrapper.text()).toContain('Tippe auf „+“');
     expect(wrapper.html()).toContain('inventory_2');
   });
 
@@ -166,23 +191,24 @@ describe('FabricsList.vue', () => {
       global: globalStubs,
     });
 
-    expect(wrapper.text()).not.toContain('Keine Fabrics vorhanden');
+    expect(wrapper.text()).not.toContain('Noch keine Stoffe angelegt');
   });
 
-  it('zeigt keine Fabrics waehrend isLoading=true (auch wenn Daten existieren)', async () => {
+  it('zeigt vorhandene Fabrics weiter an, während isLoading=true (kein Overlay)', async () => {
     vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
 
     const wrapper = mount(FabricsList, {
       global: globalStubs,
     });
 
-    // isLoading auf true setzen (waehrend des Ladens)
+    // isLoading auf true setzen, obwohl Daten bereits vorhanden sind
     const store = useFabricStore();
     store.isLoading = true;
     store.fabrics = [sampleFabric];
     await wrapper.vm.$nextTick();
 
-    // FabricCards sollten nicht sichtbar sein
-    expect(wrapper.text()).not.toContain('Test Fabric');
+    // Daten bleiben sichtbar; kein Lade-Overlay (nur beim ersten, leeren Laden)
+    expect(wrapper.text()).toContain('Test Fabric');
+    expect(wrapper.text()).not.toContain('Stoffe werden geladen …');
   });
 });

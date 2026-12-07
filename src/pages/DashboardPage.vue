@@ -1,225 +1,385 @@
 <!--
-DashboardPage.vue — Dashboard-Startseite für Iron Thread.
+DashboardPage.vue — Startseite/Übersicht für Iron Thread.
 
-Bietet einen Schnellüberblick über den gesamten Bestand:
-- Hero-Statistik-Kacheln (Anzahl Fabrics, Patterns, Projekte) — klickbar, navigieren zur jeweiligen Seite
-- Recently Added (die 5 neuesten Einträge pro Kategorie, sortiert nach ID absteigend) — klickbar, navigieren zur Seite
-- Low Stock Fabrics (Stoffe mit length unter einem konfigurierbaren Schwellwert) — klickbar, navigiert zu /fabrics
-- Active Projects (die 3 neuesten Projekte mit Gesamtkosten und Hauptfoto) — klickbar, navigiert zu /projects
-- Floating Action Buttons zum schnellen Hinzufügen neuer Einträge
+Zeigt einen Schnellüberblick über den gesamten Bestand:
+- Statistik-Kacheln (Stoffe, Schnittmuster, Projekte) – klickbar
+- Zuletzt hinzugefügte Einträge
+- Stoffe mit knappem Restbestand
+- Aktive Projekte
+- Schnellzugriff-Buttons (FABs) zum Anlegen neuer Einträge
 -->
-
 <template>
   <q-page class="dashboard-page q-pa-md">
-    <!-- Hero-Statistik-Kacheln (3 nebeneinander) — klickbar -->
+    <!-- Willkommen -->
+    <div class="q-mb-md">
+      <h1 class="welcome-title q-my-none">{{ t('dashboard.welcome') }}</h1>
+      <p class="welcome-subtitle text-weight-regular q-my-xs">{{ t('dashboard.subtitle') }}</p>
+    </div>
+
+    <!-- Statistik-Kacheln -->
     <div class="row q-col-gutter-md q-mb-lg">
       <div class="col-xs-12 col-sm-4">
-        <q-card class="glass glass-strong stat-card clickable" flat @click="navigateTo('/fabrics')" v-ripple>
+        <q-card
+          class="glass glass-strong stat-card clickable"
+          flat
+          v-ripple
+          role="button"
+          :aria-label="t('dashboard.fabrics')"
+          @click="navigateTo('/fabrics')"
+        >
           <q-card-section class="row items-center no-wrap">
             <q-icon name="inventory_2" size="40px" class="stat-icon text-primary q-mr-md" />
             <div>
               <div class="stat-number">{{ fabricStore.fabrics.length }}</div>
-              <div class="stat-label">Fabrics</div>
+              <div class="stat-label">{{ t('dashboard.fabrics') }}</div>
+              <div class="stat-hint">{{ t('dashboard.fabricsHint') }}</div>
             </div>
           </q-card-section>
         </q-card>
       </div>
       <div class="col-xs-12 col-sm-4">
-        <q-card class="glass glass-strong stat-card clickable" flat @click="navigateTo('/patterns')" v-ripple>
+        <q-card
+          class="glass glass-strong stat-card clickable"
+          flat
+          v-ripple
+          role="button"
+          :aria-label="t('dashboard.patterns')"
+          @click="navigateTo('/patterns')"
+        >
           <q-card-section class="row items-center no-wrap">
             <q-icon name="content_paste" size="40px" class="stat-icon text-secondary q-mr-md" />
             <div>
               <div class="stat-number">{{ patternStore.patterns.length }}</div>
-              <div class="stat-label">Patterns</div>
+              <div class="stat-label">{{ t('dashboard.patterns') }}</div>
+              <div class="stat-hint">{{ t('dashboard.patternsHint') }}</div>
             </div>
           </q-card-section>
         </q-card>
       </div>
       <div class="col-xs-12 col-sm-4">
-        <q-card class="glass glass-strong stat-card clickable" flat @click="navigateTo('/projects')" v-ripple>
+        <q-card
+          class="glass glass-strong stat-card clickable"
+          flat
+          v-ripple
+          role="button"
+          :aria-label="t('dashboard.projects')"
+          @click="navigateTo('/projects')"
+        >
           <q-card-section class="row items-center no-wrap">
             <q-icon name="folder" size="40px" class="stat-icon text-accent q-mr-md" />
             <div>
               <div class="stat-number">{{ projectStore.projects.length }}</div>
-              <div class="stat-label">Projects</div>
+              <div class="stat-label">{{ t('dashboard.projects') }}</div>
+              <div class="stat-hint">{{ t('dashboard.projectsHint') }}</div>
             </div>
           </q-card-section>
         </q-card>
       </div>
     </div>
-    <!-- Recently Added -->
-    <h6 class="section-title text-grey-8 q-mt-lg q-mb-sm">Recently Added</h6>
+
+    <!-- Zuletzt hinzugefügt -->
+    <h2 class="section-title q-mt-lg q-mb-sm">{{ t('nav.dashboard') }}</h2>
     <div class="row q-col-gutter-md q-mb-lg">
-      <!-- Fabrics -->
+      <!-- Stoffe -->
       <div class="col-xs-12 col-md-4">
         <q-card class="glass border-radius-all" flat>
           <q-card-section class="q-pb-none">
             <div class="text-subtitle2 text-weight-bold text-primary q-mb-xs">
-              <q-icon name="inventory_2" size="18px" class="q-mr-xs" /> Fabrics
+              <q-icon name="inventory_2" size="18px" class="q-mr-xs" /> {{ t('dashboard.fabrics') }}
             </div>
           </q-card-section>
           <q-list dense separator class="recent-list">
-            <q-item v-for="fab in recentFabrics" :key="'rf-' + fab.id" class="recent-item clickable" v-ripple @click="navigateTo('/fabrics')">
+            <q-item
+              v-for="fab in recentFabrics"
+              :key="'rf-' + fab.id"
+              class="recent-item clickable"
+              v-ripple
+              @click="navigateTo('/fabrics')"
+            >
               <q-item-section avatar class="q-py-xs">
                 <q-avatar rounded size="40px" class="thumbnail-avatar">
-                  <q-img v-if="fab.fotoPath" :src="convertFileSrc(fab.fotoPath)" class="thumbnail-img" fit="cover" />
+                  <q-img
+                    v-if="fabricThumb(fab)"
+                    :src="fabricThumb(fab)"
+                    class="thumbnail-img"
+                    fit="cover"
+                  />
                   <q-icon v-else name="image" size="24px" color="grey-4" />
                 </q-avatar>
               </q-item-section>
               <q-item-section>
-                <q-item-label class="text-weight-medium">{{ fab.name || 'Unnamed' }}</q-item-label>
-                <q-item-label caption>{{ fab.length ?? '—' }} m</q-item-label>
+                <q-item-label class="text-weight-medium">{{
+                  fab.name || t('fabrics.noPhoto')
+                }}</q-item-label>
+                <q-item-label caption>{{
+                  formatLength(fab.length, settings.lengthUnit)
+                }}</q-item-label>
               </q-item-section>
             </q-item>
-            <q-item v-if="recentFabrics.length === 0" class="text-grey-5 justify-center">
-              <q-item-section class="text-center">No fabrics yet</q-item-section>
+            <q-item v-if="recentFabrics.length === 0" class="justify-center">
+              <q-item-section class="text-center text-muted">{{
+                t('fabrics.empty')
+              }}</q-item-section>
             </q-item>
           </q-list>
         </q-card>
       </div>
 
-      <!-- Patterns -->
+      <!-- Schnittmuster -->
       <div class="col-xs-12 col-md-4">
         <q-card class="glass border-radius-all" flat>
           <q-card-section class="q-pb-none">
             <div class="text-subtitle2 text-weight-bold text-secondary q-mb-xs">
-              <q-icon name="content_paste" size="18px" class="q-mr-xs" /> Patterns
+              <q-icon name="content_paste" size="18px" class="q-mr-xs" />
+              {{ t('dashboard.patterns') }}
             </div>
           </q-card-section>
           <q-list dense separator class="recent-list">
-            <q-item v-for="pat in recentPatterns" :key="'rp-' + pat.id" class="recent-item clickable" v-ripple @click="navigateTo('/patterns')">
+            <q-item
+              v-for="pat in recentPatterns"
+              :key="'rp-' + pat.id"
+              class="recent-item clickable"
+              v-ripple
+              @click="navigateTo('/patterns')"
+            >
               <q-item-section avatar class="q-py-xs">
                 <q-avatar rounded size="40px" class="thumbnail-avatar">
                   <q-icon name="picture_as_pdf" size="24px" color="grey-5" />
                 </q-avatar>
               </q-item-section>
               <q-item-section>
-                <q-item-label class="text-weight-medium">{{ pat.name || 'Unnamed' }}</q-item-label>
+                <q-item-label class="text-weight-medium">{{ pat.name || '—' }}</q-item-label>
                 <q-item-label caption>{{ pat.designer || '—' }}</q-item-label>
               </q-item-section>
             </q-item>
-            <q-item v-if="recentPatterns.length === 0" class="text-grey-5 justify-center">
-              <q-item-section class="text-center">No patterns yet</q-item-section>
+            <q-item v-if="recentPatterns.length === 0" class="justify-center">
+              <q-item-section class="text-center text-muted">{{
+                t('patterns.empty')
+              }}</q-item-section>
             </q-item>
           </q-list>
         </q-card>
       </div>
 
-      <!-- Projects -->
+      <!-- Projekte -->
       <div class="col-xs-12 col-md-4">
         <q-card class="glass border-radius-all" flat>
           <q-card-section class="q-pb-none">
             <div class="text-subtitle2 text-weight-bold text-accent q-mb-xs">
-              <q-icon name="folder" size="18px" class="q-mr-xs" /> Projects
+              <q-icon name="folder" size="18px" class="q-mr-xs" /> {{ t('dashboard.projects') }}
             </div>
           </q-card-section>
           <q-list dense separator class="recent-list">
-            <q-item v-for="proj in recentProjects" :key="'rproj-' + proj.id" class="recent-item clickable" v-ripple @click="navigateTo('/projects')">
+            <q-item
+              v-for="proj in recentProjects"
+              :key="'rproj-' + proj.id"
+              class="recent-item clickable"
+              v-ripple
+              @click="navigateTo('/projects')"
+            >
               <q-item-section avatar class="q-py-xs">
                 <q-avatar rounded size="40px" class="thumbnail-avatar">
-                  <q-img v-if="proj.fotoPaths && proj.fotoPaths.length > 0" :src="convertFileSrc(proj.fotoPaths[0]!)" class="thumbnail-img" fit="cover" />
+                  <q-img
+                    v-if="proj.fotoPaths && proj.fotoPaths.length > 0"
+                    :src="convertFileSrc(proj.fotoPaths[0]!)"
+                    class="thumbnail-img"
+                    fit="cover"
+                  />
                   <q-icon v-else name="folder_open" size="24px" color="grey-4" />
                 </q-avatar>
               </q-item-section>
               <q-item-section>
-                <q-item-label class="text-weight-medium">{{ proj.name || 'Unnamed' }}</q-item-label>
-                <q-item-label caption>{{ proj.totalCosts != null ? `${proj.totalCosts.toFixed(2)} €` : '—' }}</q-item-label>
+                <q-item-label class="text-weight-medium">{{ proj.name || '—' }}</q-item-label>
+                <q-item-label caption>{{
+                  formatCurrency(proj.totalCosts, settings.currency, settings.locale)
+                }}</q-item-label>
               </q-item-section>
             </q-item>
-            <q-item v-if="recentProjects.length === 0" class="text-grey-5 justify-center">
-              <q-item-section class="text-center">No projects yet</q-item-section>
+            <q-item v-if="recentProjects.length === 0" class="justify-center">
+              <q-item-section class="text-center text-muted">{{
+                t('projects.empty')
+              }}</q-item-section>
             </q-item>
           </q-list>
         </q-card>
       </div>
     </div>
-    <!-- Low Stock Fabrics -->
+
+    <!-- Knapper Bestand -->
     <q-card class="glass border-radius-all q-mb-lg" flat>
       <q-card-section>
         <div class="text-subtitle1 text-weight-bold text-warning q-mb-sm">
-          <q-icon name="warning" size="20px" class="q-mr-xs" /> Low Stock Fabrics
-          <q-badge color="warning" class="q-ml-sm" text-color="dark">{{ lowStockFabrics.length }}</q-badge>
+          <q-icon name="warning" size="20px" class="q-mr-xs" /> {{ t('dashboard.lowStock') }}
+          <q-badge color="warning" class="q-ml-sm" text-color="dark">{{
+            lowStockFabrics.length
+          }}</q-badge>
+        </div>
+        <div class="text-caption text-muted">
+          {{
+            t('dashboard.lowStockHint', {
+              threshold: formatLength(LOW_STOCK_THRESHOLD, settings.lengthUnit),
+            })
+          }}
         </div>
       </q-card-section>
       <q-card-section class="q-pt-none" v-if="lowStockFabrics.length > 0">
         <q-list dense separator>
-          <q-item v-for="fab in lowStockFabrics" :key="'ls-' + fab.id" class="low-stock-item clickable" v-ripple @click="navigateTo('/fabrics')">
+          <q-item
+            v-for="fab in lowStockFabrics"
+            :key="'ls-' + fab.id"
+            class="low-stock-item clickable"
+            v-ripple
+            @click="navigateTo('/fabrics')"
+          >
             <q-item-section avatar>
               <q-avatar rounded size="40px" class="thumbnail-avatar">
-                <q-img v-if="fab.fotoPath" :src="convertFileSrc(fab.fotoPath)" class="thumbnail-img" fit="cover" />
+                <q-img
+                  v-if="fabricThumb(fab)"
+                  :src="fabricThumb(fab)"
+                  class="thumbnail-img"
+                  fit="cover"
+                />
                 <q-icon v-else name="image" size="24px" color="grey-4" />
               </q-avatar>
             </q-item-section>
             <q-item-section>
               <q-item-label class="text-weight-medium">
-                <!-- Warn-Icon als visuelle Hervorhebung des knappen Bestands -->
                 <q-icon name="warning" size="16px" color="orange" class="q-mr-xs" />
-                {{ fab.name || 'Unnamed' }}
+                {{ fab.name || '—' }}
               </q-item-label>
               <q-item-label caption>{{ fab.producer || '—' }}</q-item-label>
             </q-item-section>
             <q-item-section side>
               <div class="column items-end">
-                <span class="text-caption text-grey-6">Used: {{ formatMeters(fab.usedLength) }}</span>
-                <span class="text-weight-bold text-negative">{{ formatMeters(fab.remainingLength) }} left</span>
+                <span class="text-caption text-muted"
+                  >{{ formatLength(fab.remainingLength, settings.lengthUnit) }}
+                  {{ t('fabrics.remaining') }}</span
+                >
               </div>
             </q-item-section>
           </q-item>
         </q-list>
       </q-card-section>
-      <q-card-section class="q-pt-none text-center text-grey-5" v-else>
+      <q-card-section class="q-pt-none text-center" v-else>
         <q-icon name="check_circle" size="32px" color="positive" />
-        <p class="q-mt-xs">All fabrics are well stocked!</p>
+        <p class="q-mt-xs text-muted">{{ t('dashboard.lowStockEmpty') }}</p>
       </q-card-section>
     </q-card>
 
-    <!-- Active Projects -->
-    <h6 class="section-title text-grey-8 q-mt-lg q-mb-sm">Active Projects</h6>
+    <!-- Aktive Projekte -->
+    <h2 class="section-title q-mt-lg q-mb-sm">{{ t('projects.title') }}</h2>
     <div class="row q-col-gutter-md q-mb-lg">
       <div v-for="proj in activeProjects" :key="'ap-' + proj.id" class="col-xs-12 col-md-4">
-        <q-card class="glass border-radius-all project-card clickable" flat v-ripple @click="navigateTo('/projects')">
-          <q-img v-if="proj.fotoPaths && proj.fotoPaths.length > 0" :src="convertFileSrc(proj.fotoPaths[0]!)" class="project-card-image border-radius-top" fit="cover" height="140px">
+        <q-card
+          class="glass border-radius-all project-card clickable"
+          flat
+          v-ripple
+          @click="navigateTo('/projects')"
+        >
+          <q-img
+            v-if="proj.fotoPaths && proj.fotoPaths.length > 0"
+            :src="convertFileSrc(proj.fotoPaths[0]!)"
+            class="project-card-image border-radius-top"
+            fit="cover"
+            height="140px"
+          >
             <div class="absolute-bottom text-subtitle2 text-weight-bold">{{ proj.name }}</div>
           </q-img>
-          <q-card-section v-else class="project-card-noimage border-radius-top column items-center justify-center">
+          <q-card-section
+            v-else
+            class="project-card-noimage border-radius-top column items-center justify-center"
+          >
             <q-icon name="folder_open" size="48px" color="grey-3" />
-            <div class="text-subtitle2 text-weight-bold q-mt-sm text-grey-7">{{ proj.name }}</div>
+            <div class="text-subtitle2 text-weight-bold q-mt-sm">{{ proj.name }}</div>
           </q-card-section>
           <q-card-section class="q-py-sm row justify-between items-center">
-            <span class="text-caption text-grey-7">Size: {{ proj.size ?? '—' }}</span>
-            <span class="text-weight-bold text-primary">{{ proj.totalCosts != null ? `${proj.totalCosts.toFixed(2)} €` : '—' }}</span>
+            <span class="text-caption text-muted"
+              >{{ t('fields.size') }}: {{ proj.size ?? '—' }}</span
+            >
+            <span class="text-weight-bold text-primary">{{
+              formatCurrency(proj.totalCosts, settings.currency, settings.locale)
+            }}</span>
           </q-card-section>
         </q-card>
       </div>
-      <div v-if="activeProjects.length === 0" class="col-12 text-center text-grey-5 q-py-lg">
+      <div v-if="activeProjects.length === 0" class="col-12 text-center q-py-lg">
         <q-icon name="construction" size="40px" color="grey-4" />
-        <p class="q-mt-sm">No active projects yet.</p>
+        <p class="q-mt-sm text-muted">{{ t('projects.empty') }}</p>
       </div>
     </div>
-    <!-- Quick Action FABs -->
+
+    <!-- Schnellzugriff -->
     <q-page-sticky position="bottom-right" :offset="[18, 100]">
       <div class="column q-gutter-sm items-end">
-        <q-btn class="glass-btn fab-glass" fab icon="inventory_2" color="primary" @click="openAddFabricDialog">
-          <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, -8]">Add Fabric</q-tooltip>
+        <q-btn
+          class="glass-bg-primary fab-glass"
+          fab
+          icon="inventory_2"
+          :aria-label="t('fabrics.new')"
+          @click="openAddFabricDialog"
+        >
+          <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, -8]">{{
+            t('fabrics.new')
+          }}</q-tooltip>
         </q-btn>
-        <q-btn class="glass-btn fab-glass" fab icon="content_paste" color="secondary" @click="openAddPatternDialog">
-          <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, -8]">Add Pattern</q-tooltip>
+        <q-btn
+          class="glass-bg-secondary fab-glass"
+          fab
+          icon="content_paste"
+          :aria-label="t('patterns.new')"
+          @click="openAddPatternDialog"
+        >
+          <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, -8]">{{
+            t('patterns.new')
+          }}</q-tooltip>
         </q-btn>
-        <q-btn class="glass-btn fab-glass" fab icon="folder" color="accent" @click="openAddProjectDialog">
-          <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, -8]">Add Project</q-tooltip>
+        <q-btn
+          class="glass-bg-accent fab-glass"
+          fab
+          icon="folder"
+          :aria-label="t('projects.new')"
+          @click="openAddProjectDialog"
+        >
+          <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, -8]">{{
+            t('projects.new')
+          }}</q-tooltip>
         </q-btn>
       </div>
     </q-page-sticky>
 
-    <!-- Add-Dialoge -->
+    <!-- Hinzufügen-Dialoge -->
     <q-dialog v-model="showAddFabricDialog">
-      <GenericInputs v-model="newFabric" :schema="fabricSchema" @save="saveFabric" @cancel="cancelAddFabric" title="New Fabric" />
+      <GenericInputs
+        v-model="newFabric"
+        :schema="fabricSchema"
+        :loading="saving"
+        :loading-label="t('common.saving')"
+        @save="saveFabric"
+        @cancel="cancelAddFabric"
+        :title="t('fabrics.new')"
+      />
     </q-dialog>
     <q-dialog v-model="showAddPatternDialog">
-      <GenericInputs v-model="newPattern" :schema="patternSchema" @save="savePattern" @cancel="cancelAddPattern" title="New Pattern" />
+      <GenericInputs
+        v-model="newPattern"
+        :schema="patternSchema"
+        :loading="saving"
+        :loading-label="t('common.saving')"
+        @save="savePattern"
+        @cancel="cancelAddPattern"
+        :title="t('patterns.new')"
+      />
     </q-dialog>
     <q-dialog v-model="showAddProjectDialog">
-      <GenericInputs v-model="newProject" :schema="projectSchema" @save="saveProject" @cancel="cancelAddProject" title="New Project" />
+      <GenericInputs
+        v-model="newProject"
+        :schema="projectSchema"
+        :loading="saving"
+        :loading-label="t('common.saving')"
+        @save="saveProject"
+        @cancel="cancelAddProject"
+        :title="t('projects.new')"
+      />
     </q-dialog>
   </q-page>
 </template>
@@ -229,13 +389,13 @@ Bietet einen Schnellüberblick über den gesamten Bestand:
  * DashboardPage — zentrale Übersichtsseite der Iron-Thread-Anwendung.
  *
  * Lädt beim Mounten alle Daten aus den Pinia-Stores und stellt sie
- * in übersichtlichen Dashboard-Komponenten dar.
- * Alle relevanten Elemente sind klickbar und navigieren per Vue-Router
- * zur entsprechenden Detailseite.
+ * in übersichtlichen Dashboard-Komponenten dar. Alle relevanten Elemente
+ * sind klickbar und navigieren per Vue-Router zur entsprechenden Detailseite.
  */
 
 import { onBeforeMount, ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
+import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { debug } from '@tauri-apps/plugin-log';
 
@@ -251,7 +411,11 @@ import type { Pattern } from 'src/types/extendedPattern';
 import type { Project } from 'src/types/extendenProject';
 
 // Low-Stock-Logik (geteilt mit FabricCard.vue)
-import { computeFabricStockUsage, isFabricLowStock } from 'src/utils/fabricStock';
+import {
+  LOW_STOCK_ABSOLUTE_METERS as LOW_STOCK_THRESHOLD,
+  computeFabricStockUsage,
+  isFabricLowStock,
+} from 'src/utils/fabricStock';
 
 // Models (Schema + Empty + Save/Cancel-Helper)
 import {
@@ -275,28 +439,23 @@ import {
 
 // Generic Inputs
 import GenericInputs from 'src/components/generic/GenericInputs.vue';
-import { toBase64 } from 'src/utils';
+import { useSettingsStore } from 'src/stores/settingsStore';
+import { formatCurrency, formatLength } from 'src/utils';
 
-// Router-Instanz für Navigation
+const { t } = useI18n();
+const settings = useSettingsStore();
 const router = useRouter();
 
-/**
- * Navigiert zur angegebenen Route.
- * Wird von allen klickbaren Dashboard-Elementen verwendet.
- *
- * @param path - Der Zielpfad (z. B. '/fabrics', '/patterns', '/projects')
- */
+/** Navigiert zur angegebenen Route. */
 const navigateTo = (path: string): void => {
   router.push(path);
 };
 
-// Store-Instanzen
 const fabricStore = useFabricStore();
 const fabricXProjectStore = useFabricXProject();
 const patternStore = usePatternStore();
 const projectStore = useProjectStore();
 
-// Daten beim Mounten laden (inkl. Verbrauchsdaten für die Low-Stock-Bewertung)
 onBeforeMount(async () => {
   await debug('DashboardPage: loading all stores');
   await Promise.all([
@@ -308,26 +467,12 @@ onBeforeMount(async () => {
   await debug('DashboardPage: all stores loaded');
 });
 
-/**
- * Ein Eintrag im Low-Stock-Widget: Ein Stoff erweitert um die berechneten
- * Bestandskennzahlen (verbrauchte und verbleibende Länge in Metern).
- */
+/** Ein Low-Stock-Eintrag: Stoff inkl. berechneter Bestandskennzahlen. */
 type LowStockFabric = Fabric & {
-  /** Über alle Projekte verbrauchte Länge in Metern. */
   usedLength: number;
-  /** Verbleibende Länge in Metern (Gesamtlänge − Verbrauch, nie negativ). */
   remainingLength: number;
 };
 
-/**
- * Low Stock Fabrics: Alle Stoffe, deren **Restbestand** knapp wird.
- *
- * Die Bewertung basiert – anders als früher – nicht auf der absoluten
- * Gesamtlänge, sondern auf der verbleibenden Länge nach Abzug des Verbrauchs
- * (`fabricLength` aus `fabric_x_project`). Die Schwellwerte sind zentral in
- * `src/utils/fabricStock.ts` definiert und identisch zu `FabricCard.vue`.
- * Die Liste wird nach dem kritischsten Restbestand (aufsteigend) sortiert.
- */
 const lowStockFabrics = computed<LowStockFabric[]>(() =>
   fabricStore.fabrics
     .map((fabric) => {
@@ -339,14 +484,6 @@ const lowStockFabrics = computed<LowStockFabric[]>(() =>
     .sort((a, b) => a.remainingLength - b.remainingLength),
 );
 
-/**
- * Formatiert eine Meterangabe einheitlich mit einer Nachkommastelle.
- *
- * @param meters - Länge in Metern.
- * @returns Formatierter String, z. B. `"3.5 m"`.
- */
-const formatMeters = (meters: number): string => `${meters.toFixed(1)} m`;
-
 const recentFabrics = computed<Fabric[]>(() =>
   [...fabricStore.fabrics].sort((a, b) => b.id - a.id).slice(0, 5),
 );
@@ -357,15 +494,22 @@ const recentProjects = computed<Project[]>(() =>
   [...projectStore.projects].sort((a, b) => b.id - a.id).slice(0, 5),
 );
 
-// Active Projects (3 neueste)
 const activeProjects = computed<Project[]>(() =>
   [...projectStore.projects].sort((a, b) => b.id - a.id).slice(0, 3),
 );
 
-// Dialog-Controls
+/** Thumbnail source for a fabric (downscaled preview preferred, original as fallback). */
+const fabricThumb = (fabric: Fabric): string | undefined => {
+  const path = fabric.fotoPreviewPath ?? fabric.fotoPath;
+  return path ? convertFileSrc(path) : undefined;
+};
+
 const showAddFabricDialog = ref(false);
 const showAddPatternDialog = ref(false);
 const showAddProjectDialog = ref(false);
+
+/** Whether one of the quick-add dialogs is currently saving (drives the spinner). */
+const saving = ref(false);
 
 const newFabric = ref<Fabric>({ ...emptyFabric });
 const newPattern = ref<Pattern>({ ...emptyPattern });
@@ -384,67 +528,38 @@ const openAddProjectDialog = () => {
   showAddProjectDialog.value = true;
 };
 
-/**
- * Speichert einen neuen Fabric-Eintrag.
- * Konvertiert ein optionales Foto in Base64 und weist es `fabric.fileData` zu.
- *
- * @param fabric - Der zu speichernde Fabric-Eintrag
- * @param file - Optionales Foto-File zum Base64-Kodieren
- * @see {@link fabricSave} für den tatsächlichen Speichervorgang
- */
-const saveFabric = async (fabric: Fabric, file: File | undefined = undefined) => {
-  if (file) {
-    const fileData = await toBase64(file);
-    fabric.fileData = fileData.split(',')[1] as string;
+const saveFabric = async (fabric: Fabric) => {
+  saving.value = true;
+  try {
+    // Photo file streamed to disk by GenericInputs before emit.
+    await fabricSave(fabric, showAddFabricDialog);
+  } finally {
+    saving.value = false;
   }
-  await fabricSave(fabric, showAddFabricDialog);
 };
 
-/**
- * Speichert einen neuen Pattern-Eintrag.
- * PDF-Dateien werden direkt per `savePdfToDisk` auf der Festplatte gespeichert,
- * um den Base64-Memory-Overhead zu vermeiden. Danach wird `fileData` gelöscht,
- * da Patterns keine Base64-Bilddaten benötigen.
- *
- * @param pattern - Der zu speichernde Pattern-Eintrag
- * @param file - Optionales PDF-File zum Speichern auf Disk
- * @see {@link savePdfToDisk} für das platzsparende PDF-Handling
- * @see {@link patternSave} für den tatsächlichen Speichervorgang
- */
 const savePattern = async (pattern: Pattern, file: File | undefined = undefined) => {
-  const { savePdfToDisk: savePatternPdf } = await import('src/utils');
-  if (file) {
-    pattern.filePath = await savePatternPdf(file);
+  saving.value = true;
+  try {
+    const { savePdfToDisk: savePatternPdf, generatePdfThumbnail } = await import('src/utils');
+    if (file) {
+      pattern.filePath = await savePatternPdf(file);
+      await generatePdfThumbnail(pattern.filePath);
+    }
+    await patternSave(pattern, showAddPatternDialog);
+  } finally {
+    saving.value = false;
   }
-  delete (pattern as Record<string, unknown>).fileData;
-  await patternSave(pattern, showAddPatternDialog);
 };
 
-/**
- * Speichert einen neuen Project-Eintrag.
- * Konvertiert ein optionales Foto in Base64 und speichert es als Array
- * in `project.fileData`, da das Typ-Feld `string[]` (Mehrfach-Foto-Unterstützung) erwartet.
- *
- * @param project - Der zu speichernde Project-Eintrag
- * @param file - Optionales Foto-File zum Base64-Kodieren
- * @see {@link projectSave} für den tatsächlichen Speichervorgang
- * @see {@link Project.fileData} in `src/types/extendenProject.ts`
- */
-const saveProject = async (project: Project, file: File | undefined = undefined) => {
-  if (file) {
-    const fullBase64 = await toBase64(file);
-    /**
-     * Base64-String in ein Array wrappen, da `Project.fileData`
-     * als `string[]` (Mehrfach-Foto-Unterstützung) deklariert ist.
-     * Ein einzelnes Foto wird als Eintrag im Array abgelegt.
-     *
-     * @see {@link Project.fileData} in `src/types/extendenProject.ts`
-     */
-    // Non-null assertion (!) da das Split-Ergebnis garantiert existiert
-    // (toBase64 liefert eine gültige data:-URL)
-    project.fileData = [fullBase64.split(',')[1]!];
+const saveProject = async (project: Project) => {
+  saving.value = true;
+  try {
+    // New photos are streamed to disk by GenericInputs before emit.
+    await projectSave(project, undefined, showAddProjectDialog);
+  } finally {
+    saving.value = false;
   }
-  await projectSave(project, file, showAddProjectDialog);
 };
 
 const cancelAddFabric = () => fabricCancel(undefined, showAddFabricDialog);
@@ -453,48 +568,73 @@ const cancelAddProject = () => projectCancel(undefined, showAddProjectDialog);
 </script>
 
 <style lang="scss" scoped>
-/**
- * DashboardPage – Spezifische Styles.
- * Glas-Effekte sind in src/css/app.scss definiert.
- */
+.dashboard-page {
+  max-width: 1100px;
+  margin: 0 auto;
+}
 
-/**
- * Klickbare Elemente erhalten einen Pointer-Cursor,
- * um die Interaktivität visuell zu signalisieren.
- */
+.welcome-title {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--it-text);
+}
+
+.welcome-subtitle {
+  color: var(--it-text-muted);
+}
+
 .clickable {
   cursor: pointer;
 }
 
 .stat-card {
-  transition: transform 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
-  &:hover { transform: translateY(-3px); }
+  transition: transform var(--it-dur) var(--it-ease);
+  &:hover {
+    transform: translateY(-3px);
+  }
+}
+.stat-icon {
+  filter: drop-shadow(0 2px 6px rgba(109, 77, 242, 0.25));
 }
 .stat-number {
   font-size: 2rem;
   font-weight: 700;
   line-height: 1.1;
-  color: rgba(40, 40, 40, 0.92);
+  color: var(--it-text);
 }
 .stat-label {
   font-size: 0.85rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: rgba(40, 40, 40, 0.55);
+  color: var(--it-text);
 }
+.stat-hint {
+  font-size: 0.72rem;
+  color: var(--it-text-muted);
+}
+
 .section-title {
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.3);
-  padding-bottom: 4px;
+  font-weight: 700;
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+  color: var(--it-text);
+  border-bottom: 1px solid var(--it-border-soft);
+  padding-bottom: 6px;
 }
+
+.text-muted {
+  color: var(--it-text-muted);
+}
+
 .recent-list .recent-item,
 .low-stock-item {
-  border-radius: 8px;
+  border-radius: var(--it-radius-sm);
   margin: 2px 4px;
   transition: background 0.2s ease;
-  &:hover { background: rgba(255, 255, 255, 0.25); }
+  &:hover {
+    background: var(--it-surface-soft);
+  }
 }
 .thumbnail-avatar {
   overflow: hidden;
@@ -505,13 +645,19 @@ const cancelAddProject = () => projectCancel(undefined, showAddProjectDialog);
   height: 100%;
 }
 .project-card {
-  transition: transform 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
-  &:hover { transform: translateY(-3px); }
+  transition: transform var(--it-dur) var(--it-ease);
+  &:hover {
+    transform: translateY(-3px);
+  }
 }
-.project-card-image { border-radius: 0.75rem 0.75rem 0 0; }
+.project-card-image {
+  border-radius: var(--it-radius) var(--it-radius) 0 0;
+}
 .project-card-noimage {
   height: 140px;
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--it-surface-soft);
 }
-.q-page-sticky .column { pointer-events: auto; }
+.q-page-sticky .column {
+  pointer-events: auto;
+}
 </style>

@@ -1,14 +1,13 @@
 <template>
   <q-card
-    class="glass q-ma-sm border-radius-all"
+    class="glass q-ma-sm border-radius-all card-fill"
     v-ripple
     @click="openProject"
     style="position: relative"
   >
-    <!-- Loading-Overlay während des Löschvorgangs -->
     <LoadingOverlay
       :loading="projectStore.isLoading && isDeleting"
-      label="Projekt wird gelöscht …"
+      :label="t('common.deleting')"
       :absolute="true"
     />
 
@@ -24,44 +23,51 @@
             style="width: 60px; height: 60px; object-fit: cover"
           />
         </div>
-        <q-img
-          v-else
-          class="thumpnail border-radius-left"
-          src="/upload_fabric.png"
-        />
+        <q-img v-else class="thumpnail border-radius-left" src="/upload_fabric.png" />
       </div>
 
       <div class="col">
         <div class="row full-width justify-center">
           <div class="col-6 q-px-sm q-py-xs">
-            <q-input readonly :modelValue="project.name" label="Name" />
+            <q-input readonly :modelValue="project.name" :label="t('fields.name')" />
           </div>
           <div class="col-6 q-px-sm q-py-xs">
-            <q-input readonly :modelValue="project.size" label="Size" />
+            <q-input readonly :modelValue="project.size" :label="t('fields.size')" />
           </div>
         </div>
         <div class="row q-px-sm q-py-xs" v-if="project.totalCosts != null">
-          <q-input readonly :modelValue="`${project.totalCosts.toFixed(2)} \u20AC`" label="Total Costs" />
+          <q-input
+            readonly
+            :modelValue="formatCurrency(project.totalCosts, settings.currency, settings.locale)"
+            :label="t('fields.totalCosts')"
+          />
         </div>
         <div class="row q-px-sm q-py-xs" v-if="project.patterns?.length > 0">
-          <q-chip size="sm" color="secondary" text-color="white">{{ project.patterns.length }} Pattern(s)</q-chip>
+          <q-chip size="sm" color="secondary" text-color="white">
+            {{ t('projects.patterns', { count: project.patterns.length }) }}
+          </q-chip>
         </div>
         <div class="row q-px-sm q-py-xs" v-if="(project.fotoPaths?.length ?? 0) > 1">
-          <q-chip size="sm" color="accent" text-color="white">{{ project.fotoPaths.length }} Foto(s)</q-chip>
+          <q-chip size="sm" color="accent" text-color="white">
+            {{ t('projects.photos', { count: project.fotoPaths.length }) }}
+          </q-chip>
         </div>
       </div>
     </q-card-section>
   </q-card>
 
-  <!-- Bearbeiten-Dialog -->
+  <!-- Übersicht / Bearbeiten-Dialog -->
   <q-dialog v-model="showDialog" v-if="modifyProject">
     <GenericInputs
       v-model="modifyProject"
       :schema="schema"
+      :readonly="mode === 'view'"
       :loading="projectStore.isLoading"
+      :loading-label="t('common.saving')"
       @save="save"
       @cancel="cancel"
       @delete="requestDelete"
+      @edit="mode = 'edit'"
       deletable
     />
   </q-dialog>
@@ -71,30 +77,24 @@
     <q-card class="glass border-radius-all">
       <q-card-section class="row items-center q-gutter-md">
         <q-icon name="warning" color="negative" size="3rem" />
-        <div class="text-h6">Projekt wirklich löschen?</div>
+        <div class="text-h6">{{ t('projects.deleteConfirmTitle') }}</div>
       </q-card-section>
       <q-card-section class="q-pt-none">
         <p>
-          Das Projekt <strong>{{ modifyProject?.name || 'unbekannt' }}</strong>
-          und alle zugehörigen Fotos werden endgültig gelöscht.
+          {{
+            t('projects.deleteConfirmBody', { name: modifyProject?.name || t('projects.unknown') })
+          }}
         </p>
-        <p class="text-caption text-grey">
-          Verknüpfte Stoffe und Schnittmuster bleiben erhalten.
-        </p>
+        <p class="text-caption text-muted">{{ t('projects.deleteConfirmNote') }}</p>
       </q-card-section>
       <q-card-actions align="right">
         <q-btn
           flat
-          label="Abbrechen"
+          :label="t('common.cancel')"
           color="primary"
           @click="showConfirmDelete = false"
         />
-        <q-btn
-          flat
-          label="Löschen"
-          color="negative"
-          @click="confirmDelete"
-        />
+        <q-btn flat :label="t('common.delete')" color="negative" @click="confirmDelete" />
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -104,104 +104,73 @@
 import { useProjectStore } from 'src/stores/projectStore';
 import type { Project } from 'src/types/extendenProject';
 import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import GenericInputs from '../generic/GenericInputs.vue';
 import LoadingOverlay from 'src/components/generic/LoadingOverlay.vue';
 import { schema, emitCancel, emitSave, emitDelete } from './models';
-import { toBase64 } from 'src/utils';
-import { info } from '@tauri-apps/plugin-log';
+import { useSettingsStore } from 'src/stores/settingsStore';
+import { formatCurrency } from 'src/utils';
+
+const { t } = useI18n();
+const settings = useSettingsStore();
 
 const props = defineProps<{ project: Project }>();
 
-/**
- * Steuert die Sichtbarkeit des Bearbeiten-Dialogs.
- */
+/** Steuert die Sichtbarkeit des Bearbeiten-Dialogs. */
 const showDialog = ref(false);
 
-/**
- * Steuert die Sichtbarkeit des Lösch-Bestätigungsdialogs.
- */
+/** Steuert die Sichtbarkeit des Lösch-Bestätigungsdialogs. */
 const showConfirmDelete = ref(false);
 
-/**
- * Flag, ob gerade ein Löschvorgang läuft.
- * Wird verwendet, um das LoadingOverlay spezifisch für den Löschvorgang
- * anzuzeigen (unterscheidbar vom Speicher-Ladezustand).
- */
+/** Flag, ob gerade ein Löschvorgang läuft. */
 const isDeleting = ref(false);
 
-/**
- * Kopie des aktuell bearbeiteten Projekts (Deep Copy).
- */
+/** Kopie des aktuell bearbeiteten Projekts (Deep Copy). */
 const modifyProject = ref<Project>();
 
+/** Dialogstufe: `view` = schreibgeschützte Übersicht, `edit` = Formular. */
+const mode = ref<'view' | 'edit'>('view');
+
 /**
- * Öffnet den Bearbeiten-Dialog.
- * Erzeugt eine tiefe Kopie des Projekts, um das Original nicht zu mutieren.
+ * Öffnet den Dialog mit einer Deep Copy – zunächst als schreibgeschützte
+ * Übersicht; „Bearbeiten“ wechselt in den Editier-Modus. Die Deep Copy
+ * verhindert, dass Änderungen am Original vorgenommen werden.
  */
 const openProject = () => {
-  // Create a deep copy to avoid mutating the original project
   modifyProject.value = JSON.parse(JSON.stringify(props.project));
+  mode.value = 'view';
   showDialog.value = true;
 };
 
-/** All photo paths to display, limited to a reasonable preview count (up to 3). */
+/** All display photo paths (previews when available), limited to 3. */
 const allPhotos = computed(() => {
-  const paths = props.project.fotoPaths;
-  if (paths && paths.length > 0) {
-    return paths.slice(0, 3);
-  }
-  return [];
+  const previews = props.project.fotoPreviewPaths;
+  const paths = previews && previews.length > 0 ? previews : props.project.fotoPaths;
+  return paths && paths.length > 0 ? paths.slice(0, 3) : [];
 });
+
+const projectStore = useProjectStore();
 
 /**
  * Save handler: converts pending file data to base64 and persists.
- * Supports both single photo (legacy fabric-style) and multiple photos.
- *
- * Sets `projectStore.isLoading = true` BEFORE base64 conversion so the
- * LoadingOverlay in GenericInputs covers both the conversion AND the
- * subsequent backend save_project call.
- *
- * When saving a project with multiple photos:
- * - Existing photos are kept via `fotoPaths` (list of paths)
- * - New photos are uploaded via `fileData` (array of base64 strings)
- * - Photos removed by user are already filtered out of `fotoPaths`
  */
-const projectStore = useProjectStore();
-const save = async (project: Project, file: File | undefined = undefined) => {
-  // Activate loading overlay before the potentially slow base64 conversion
+const save = async (project: Project) => {
   projectStore.isLoading = true;
-  // Handle single file upload (fotoPath) - legacy support for fabric-style single photo
-  if (file) {
-    const full_base64 = await toBase64(file);
-    project.fileData = [full_base64.split(',')[1] as string];
-  }
-
-  // Convert new multiple photos if any are pending
-  // GenericMultiPhoto manages new photos via fileData field already set on modelCopy
-  // The parent store handles the rest via projectApi.save()
-
+  // New photos are streamed to disk by GenericInputs before emitting save.
   await emitSave(project, undefined, showDialog);
-  await info('click save');
 };
 
 const cancel = () => {
   emitCancel(modifyProject, showDialog);
 };
 
-/**
- * Wird aufgerufen, wenn der Benutzer im GenericInputs auf "Delete" klickt.
- * Öffnet den Bestätigungsdialog.
- */
+/** Wird aufgerufen, wenn der Benutzer auf "Löschen" klickt. */
 const requestDelete = () => {
   showConfirmDelete.value = true;
 };
 
-/**
- * Bestätigt das Löschen des Projekts.
- * Ruft emitDelete auf, das den Store deleteProject aufruft,
- * und schließt danach beide Dialoge.
- */
+/** Bestätigt das Löschen des Projekts. */
 const confirmDelete = async () => {
   if (!modifyProject.value) return;
   isDeleting.value = true;
@@ -210,4 +179,11 @@ const confirmDelete = async () => {
   isDeleting.value = false;
 };
 </script>
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.card-fill {
+  height: 100%;
+}
+.text-muted {
+  color: var(--it-text-muted);
+}
+</style>

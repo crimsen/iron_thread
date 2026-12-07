@@ -32,10 +32,7 @@ export interface FabricStockUsage {
  * @param usedLength  - Über alle Projekte verbrauchte Länge in Metern.
  * @returns Objekt mit Gesamtlänge, verbrauchter und verbleibender Länge.
  */
-export function computeFabricStockUsage(
-  totalLength: number,
-  usedLength: number,
-): FabricStockUsage {
+export function computeFabricStockUsage(totalLength: number, usedLength: number): FabricStockUsage {
   return {
     totalLength,
     usedLength,

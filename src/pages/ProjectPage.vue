@@ -6,16 +6,18 @@
         v-model="fab"
         :schema="schema"
         :loading="projectStore.isLoading"
+        :loading-label="t('common.saving')"
         @save="save"
         @cancel="cancel"
-        title="New Project"
+        :title="t('projects.new')"
       />
     </q-dialog>
     <q-page-sticky position="bottom-right" :offset="[18, 18]">
       <q-btn
-        class="glass-btn fab-glass glass-text"
+        class="glass-bg-primary fab-glass"
         fab
         icon="add"
+        :aria-label="t('projects.new')"
         @click="openAddProjectDialog"
       />
     </q-page-sticky>
@@ -27,9 +29,11 @@ import ProjectsList from 'src/components/projects/ProjectsList.vue';
 import GenericInputs from 'src/components/generic/GenericInputs.vue';
 import { emitCancel, emitSave, emptyProject, schema } from 'src/components/projects/models';
 import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { Project } from 'src/types/extendenProject';
-import { toBase64 } from 'src/utils';
 import { useProjectStore } from 'src/stores/projectStore';
+
+const { t } = useI18n();
 
 const projectStore = useProjectStore();
 const fab = ref({ ...emptyProject });
@@ -46,14 +50,10 @@ const openAddProjectDialog = () => {
   showAddProjectDialog.value = true;
 };
 
-const save = async (project: Project, file: File | undefined = undefined) => {
-  // Activate loading overlay before base64 conversion and backend save call
+const save = async (project: Project) => {
   projectStore.isLoading = true;
-  if (file) {
-    const fileData = await toBase64(file);
-    project.fileData = [fileData.split(',')[1] as string];
-  }
-  await emitSave(project, file, showAddProjectDialog);
+  // Photo files are streamed to disk by GenericInputs before emitting save.
+  await emitSave(project, undefined, showAddProjectDialog);
 };
 
 const cancel = () => {

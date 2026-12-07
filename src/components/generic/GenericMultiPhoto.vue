@@ -1,19 +1,31 @@
 <template>
   <div class="column items-center q-gutter-sm" style="width: 100%">
     <!-- Gallery grid of all photos -->
-    <div v-if="displayPaths.length > 0" class="row q-gutter-xs justify-center" style="width: 100%">
+    <div v-if="displayPhotos.length > 0" class="row q-gutter-xs justify-center" style="width: 100%">
       <div
-        v-for="(photo, index) in displayPaths"
+        v-for="(photo, index) in displayPhotos"
         :key="index"
         class="relative-position"
         style="width: 80px; height: 80px"
       >
         <q-img
-          :src="photo.displayUrl"
+          :src="photo.url"
           style="width: 80px; height: 80px; object-fit: cover"
           class="border-radius-all cursor-pointer"
           @click="emit('select', index)"
         />
+        <!-- Original (volle Qualität) teilen/öffnen – wie beim Stoff. -->
+        <q-btn
+          v-if="photo.path"
+          class="glass-btn absolute-top-left"
+          icon="share"
+          round
+          size="xs"
+          style="z-index: 999; pointer-events: auto; top: -6px; left: -6px"
+          @click.stop="shareOriginal(photo.path)"
+        >
+          <q-tooltip>{{ t('fabrics.download') }}</q-tooltip>
+        </q-btn>
         <!-- Delete button per photo -->
         <q-btn
           v-if="!readonly"
@@ -28,28 +40,39 @@
     </div>
 
     <!-- Placeholder when no photos -->
-    <div v-else class="text-caption text-grey q-pa-md">
-      Keine Fotos vorhanden
+    <div v-else class="text-caption text-muted q-pa-md">{{ t('projects.photosEmpty') }}</div>
+
+    <!-- Capture actions: native camera or gallery -->
+    <div v-if="!readonly" class="column items-center q-gutter-xs q-mt-sm">
+      <q-btn
+        icon="photo_camera"
+        :label="t('fabrics.takePhoto')"
+        class="glass-btn glass-bg-primary glass-text border-radius-all"
+        @click="triggerTakePhoto"
+      />
+      <q-btn
+        icon="photo_library"
+        :label="t('fabrics.fromGallery')"
+        class="glass-btn glass-text border-radius-all"
+        @click="triggerGallery"
+      />
     </div>
 
-    <!-- Add new photo button -->
-    <q-btn
-      v-if="!readonly"
-      icon="add_a_photo"
-      label="Foto hinzufügen"
-      class="glass-btn glass-bg-primary glass-text border-radius-all q-mt-sm"
-      @click="triggerUpload"
-    />
-
-    <!-- Hidden file input -->
+    <!-- Hidden file inputs (fallbacks for the native camera / gallery) -->
     <q-file
       v-if="!readonly"
-      ref="fileInputRef"
+      ref="cameraInputRef"
       accept="image/*"
-      v-model="newFile"
+      v-model="pickedFile"
       capture="environment"
       v-show="false"
-      @update:model-value="onNewFileSelected"
+    />
+    <q-file
+      v-if="!readonly"
+      ref="galleryInputRef"
+      accept="image/*"
+      v-model="pickedFile"
+      v-show="false"
     />
   </div>
 </template>
@@ -58,121 +81,128 @@
 /**
  * GenericMultiPhoto - Gallery component for managing multiple photos.
  *
- * Manages existing photos (via modelValue = string[] of paths) and new photo uploads.
- * New photos are converted to base64 immediately and emitted to the parent.
- *
- * Props:
- * - modelValue: string[] - List of photo paths (existing photos on disk)
- * - readonly: boolean - If true, hides add/delete buttons
- *
- * Emits:
- * - update:modelValue: string[] - Updated list of photo paths (after delete)
- * - update:base64: string[] - Array of base64-encoded new photo data
- * - select: number - When a photo is clicked (index)
+ * - `modelValue` holds the **original** photo paths (identity/removal).
+ * - `previewPaths` holds the downscaled preview paths used for display.
+ * - New photos come either from the **native camera** (already on disk, emitted via
+ *   `update:paths`) or from the gallery (Files previewed via object URL, emitted via
+ *   `update:files`). No base64.
  */
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type { QFile } from 'quasar';
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { takePhotoToDisk } from 'src/utils';
 
-/** Internal type representing a photo in the gallery. */
-interface GalleryPhoto {
-  /** Display URL (Tauri file path or data:image URL) */
-  displayUrl: string;
-  /** Whether this is a newly added photo */
-  isNew: boolean;
-}
+const { t } = useI18n();
 
 const modelValue = defineModel<string[]>({ required: true });
 
-const props = defineProps<{
-  readonly?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    readonly?: boolean;
+    /** Display paths (previews), parallel to `modelValue`. Falls back to the originals. */
+    previewPaths?: string[];
+    /** Subdir under the app data dir where natively captured photos are stored. */
+    subdir?: string;
+  }>(),
+  { subdir: 'project' },
+);
 
 const emit = defineEmits<{
-  'update:base64': [base64Array: string[]];
-  'select': [index: number];
+  'update:files': [files: File[]];
+  'update:paths': [paths: string[]];
+  select: [index: number];
 }>();
 
-const fileInputRef = ref<QFile | null>(null);
-const newFile = ref<File | null>(null);
+const cameraInputRef = ref<QFile | null>(null);
+const galleryInputRef = ref<QFile | null>(null);
+const pickedFile = ref<File | null>(null);
 
-/** Base64-encoded data for newly uploaded photos (without data:image/... prefix). */
-const pendingBase64 = ref<string[]>([]);
-/** Paths of existing photos that the user has marked for deletion. */
-const pendingDeletions = ref<string[]>([]);
+/** Natively captured photos (already stored under the app data dir). */
+const capturedPaths = ref<string[]>([]);
+/** Newly picked gallery files not yet saved, with their local preview URLs. */
+const newFiles = ref<{ file: File; url: string }[]>([]);
 
-/**
- * Combined list of paths (minus deleted ones) and previews for new files.
- */
-const displayPaths = computed<GalleryPhoto[]>(() => {
-  const photos: GalleryPhoto[] = [];
-  const existingPaths = modelValue.value.filter(p => !pendingDeletions.value.includes(p));
-  for (const p of existingPaths) {
-    photos.push({ displayUrl: convertFileSrc(p), isNew: false });
-  }
-  for (const base64 of pendingBase64.value) {
-    photos.push({ displayUrl: `data:image/png;base64,${base64}`, isNew: true });
-  }
-  return photos;
+/** Combined list of existing photos, captured photos and new-file previews. */
+const displayPhotos = computed<
+  { url: string; kind: 'existing' | 'captured' | 'new'; path?: string }[]
+>(() => {
+  const existing = modelValue.value.map((path, index) => ({
+    url: convertFileSrc(props.previewPaths?.[index] ?? path),
+    kind: 'existing' as const,
+    path,
+  }));
+  const captured = capturedPaths.value.map((path) => ({
+    url: convertFileSrc(path),
+    kind: 'captured' as const,
+    path,
+  }));
+  const pending = newFiles.value.map((entry) => ({ url: entry.url, kind: 'new' as const }));
+  return [...existing, ...captured, ...pending];
 });
 
-/** Open the file picker dialog. */
-const triggerUpload = () => {
-  fileInputRef.value?.pickFiles();
-};
-
-/** Convert a File to base64 string (without prefix). */
-const fileToBase64 = (file: File): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = () => {
-      const result = reader.result as string | null;
-      resolve(result ? (result.split(',')[1] ?? '') : '');
-    };
-    reader.onerror = reject;
-  });
-};
-
-/**
- * Handle new file selection: convert to base64, store, and emit.
- */
-const onNewFileSelected = async (file: File) => {
-  if (!file) return;
+/** Open the original photo (full quality) in the system viewer. */
+const shareOriginal = async (path?: string) => {
+  if (!path) return;
   try {
-    const base64 = await fileToBase64(file);
-    pendingBase64.value.push(base64);
-    emit('update:base64', [...pendingBase64.value]);
+    const { openPath } = await import('@tauri-apps/plugin-opener');
+    await openPath(path);
   } catch (e) {
-    console.error('Fehler beim Konvertieren des Fotos:', e);
+    console.warn('shareOriginal: could not open original', e);
   }
 };
 
-/**
- * Remove a photo by its display index.
- * Updates modelValue (for existing photos) or pending arrays (for new photos).
- */
+const triggerGallery = () => {
+  galleryInputRef.value?.pickFiles();
+};
+
+/** Take a photo with the native camera (falls back to the file input). */
+const triggerTakePhoto = async () => {
+  const path = await takePhotoToDisk(props.subdir);
+  if (path) {
+    capturedPaths.value.push(path);
+    emit('update:paths', [...capturedPaths.value]);
+    return;
+  }
+  cameraInputRef.value?.pickFiles();
+};
+
+watch(pickedFile, (file) => {
+  if (!file) return;
+  newFiles.value.push({ file, url: URL.createObjectURL(file) });
+  emit(
+    'update:files',
+    newFiles.value.map((n) => n.file),
+  );
+  pickedFile.value = null;
+});
+
 const removePhoto = (index: number) => {
-  const photo = displayPaths.value[index];
-  if (!photo) return;
+  const existingCount = modelValue.value.length;
+  const capturedCount = capturedPaths.value.length;
 
-  if (photo.isNew) {
-    const existingCount = modelValue.value.filter(p => !pendingDeletions.value.includes(p)).length;
-    const newIndex = index - existingCount;
-    if (newIndex >= 0 && newIndex < pendingBase64.value.length) {
-      pendingBase64.value.splice(newIndex, 1);
-    }
+  if (index < existingCount) {
+    modelValue.value = modelValue.value.filter((_, i) => i !== index);
+  } else if (index < existingCount + capturedCount) {
+    capturedPaths.value.splice(index - existingCount, 1);
+    emit('update:paths', [...capturedPaths.value]);
   } else {
-    const existingPaths = modelValue.value.filter(p => !pendingDeletions.value.includes(p));
-    const targetPath = existingPaths[index];
-    if (targetPath) {
-      pendingDeletions.value.push(targetPath);
-      // Update modelValue to exclude this path
-      modelValue.value = modelValue.value.filter(p => !pendingDeletions.value.includes(p));
+    const newIndex = index - existingCount - capturedCount;
+    const entry = newFiles.value[newIndex];
+    if (entry) {
+      URL.revokeObjectURL(entry.url);
+      newFiles.value.splice(newIndex, 1);
+      emit(
+        'update:files',
+        newFiles.value.map((n) => n.file),
+      );
     }
   }
-
-  // Re-emit updated base64 array
-  emit('update:base64', [...pendingBase64.value]);
 };
+
+onBeforeUnmount(() => {
+  for (const entry of newFiles.value) {
+    URL.revokeObjectURL(entry.url);
+  }
+});
 </script>

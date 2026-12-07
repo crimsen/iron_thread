@@ -11,11 +11,11 @@ import { usePatternStore } from 'src/stores/patternStore';
  * Each entry defines a form field with its key, label, and input type.
  */
 export const schema: FieldConfigPattern[] = [
-  { key: 'filePaths', label: 'PDF', type: 'filePath' },
-  { key: 'name', label: 'Name', type: 'text' },
-  { key: 'designer', label: 'Designer', type: 'text' },
-  { key: 'price', label: 'Price', type: 'number' },
-  { key: 'projects', label: 'Projects', type: 'ModifyProjects' },
+  { key: 'filePaths', label: 'fields.filePaths', type: 'filePath' },
+  { key: 'name', label: 'fields.name', type: 'text' },
+  { key: 'designer', label: 'fields.designer', type: 'text' },
+  { key: 'price', label: 'fields.price', type: 'number' },
+  { key: 'projects', label: 'fields.projects', type: 'ModifyProjects' },
 ];
 
 /** An empty Pattern object used as a template for creating new patterns. */

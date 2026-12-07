@@ -7,10 +7,7 @@
   -->
   <div
     class="loading-spinner"
-    :class="[
-      `spinner--${size}`,
-      colorClass,
-    ]"
+    :class="[`spinner--${size}`, colorClass]"
     role="status"
     aria-label="Lädt"
   >
@@ -56,12 +53,18 @@ const props = withDefaults(
 const colorClass = computed((): string => {
   // Quasar-Built-in-Farben (class="text-primary") oder benutzerdefinierte Farbe
   const quasarColors = [
-    'primary', 'secondary', 'accent', 'positive', 'negative',
-    'info', 'warning', 'dark', 'white', 'black',
+    'primary',
+    'secondary',
+    'accent',
+    'positive',
+    'negative',
+    'info',
+    'warning',
+    'dark',
+    'white',
+    'black',
   ];
-  return quasarColors.includes(props.color)
-    ? `text-${props.color}`
-    : '';
+  return quasarColors.includes(props.color) ? `text-${props.color}` : '';
 });
 </script>
 

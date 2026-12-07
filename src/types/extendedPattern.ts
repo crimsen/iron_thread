@@ -14,7 +14,7 @@ export type Pattern = OP & {
   projects: Array<ProjectForPattern>;
   /**
    * File path of a newly uploaded PDF (set by `savePdfToDisk` before saving to backend).
-   * This replaces the old `fileData` base64 approach to avoid OOM on large PDFs.
+   * This replaces the old base64 approach to avoid OOM on large PDFs.
    * Not persisted on the backend pattern DTO — used transiently during save.
    */
   filePath?: string | null;

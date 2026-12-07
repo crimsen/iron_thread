@@ -1,41 +1,69 @@
 <template>
-  <div class="relative-position self-center" style="width: fit-content">
-    <!--
-      Zeigt das Bild an: Entweder die lokale Vorschau (bei neu ausgewählter Datei)
-      oder das bereits gespeicherte Bild aus dem Store (convertFileSrc),
-      oder ein Platzhalter-Bild.
-    -->
-    <q-img
-      :class="`border-radius-all ${thumbnail ? 'thumpnail' : 'thumpnail-input'} self-center`"
-      :src="computedImage"
-      @click="triggerUpload"
-    />
-    <!--
-      Lösch-Button: Nur sichtbar, wenn ein Bild vorhanden ist und die Komponente
-      nicht schreibgeschützt ist.
-    -->
-    <q-btn
-      v-if="(computedImage !== placeholderImage) && !readonly"
-      class="glass-btn glass-bg-negative q-ma-sm absolute-top-right"
-      icon="delete"
-      round
-      size="sm"
-      style="z-index: 999; pointer-events: auto"
-      @click.stop="deleteImage"
-    />
-    <slot></slot>
-    <!--
-      Unsichtbarer Datei-Input (q-file). Sobald der Benutzer eine Datei auswählt,
-      wird imageFile über v-model aktualisiert und der watch-Handler erzeugt
-      sofort eine lokale Vorschau per URL.createObjectURL.
-    -->
+  <div class="column items-center" style="width: fit-content">
+    <!-- Photo frame: sized exactly to the image so overlays sit on the photo. -->
+    <div class="photo-frame relative-position">
+      <q-img
+        :class="`border-radius-all ${thumbnail ? 'thumpnail' : 'thumpnail-input'}`"
+        :src="computedImage"
+        @click="triggerCamera"
+      />
+      <!-- Löschen: nur wenn ein Bild vorhanden ist und nicht schreibgeschützt. -->
+      <q-btn
+        v-if="computedImage !== placeholderImage && !readonly"
+        class="glass-btn glass-bg-negative absolute-top-right"
+        icon="delete"
+        round
+        size="sm"
+        style="z-index: 999; pointer-events: auto; top: -6px; right: -6px"
+        @click.stop="deleteImage"
+      />
+      <!-- Original (volle Qualität) teilen/öffnen -->
+      <q-btn
+        v-if="modelValue"
+        class="glass-btn absolute-top-left"
+        icon="share"
+        round
+        size="sm"
+        style="z-index: 999; pointer-events: auto; top: -6px; left: -6px"
+        @click.stop="shareOriginal"
+      >
+        <q-tooltip>{{ t('fabrics.download') }}</q-tooltip>
+      </q-btn>
+      <slot></slot>
+    </div>
+
+    <!-- Aufnahme-Aktionen: Kamera oder Galerie (klar getrennt) -->
+    <div v-if="!readonly" class="column items-center q-mt-sm q-gutter-xs">
+      <q-btn
+        class="glass-btn glass-bg-primary glass-text border-radius-all"
+        icon="photo_camera"
+        :label="t('fabrics.takePhoto')"
+        @click="triggerTakePhoto"
+      />
+      <q-btn
+        class="glass-btn glass-text border-radius-all"
+        icon="photo_library"
+        :label="t('fabrics.fromGallery')"
+        @click="triggerGallery"
+      />
+    </div>
+
+    <!-- Versteckter Kamera-Input (erzwingt die Kamera) -->
     <q-file
       v-if="!readonly"
-      ref="fileInputRef"
+      ref="cameraInputRef"
       accept="image/*"
       v-model="imageFile"
       v-show="false"
       capture="environment"
+    />
+    <!-- Versteckter Galerie-Input -->
+    <q-file
+      v-if="!readonly"
+      ref="galleryInputRef"
+      accept="image/*"
+      v-model="imageFile"
+      v-show="false"
     />
   </div>
 </template>
@@ -44,72 +72,59 @@
 /**
  * @file GenericPhoto.vue
  *
- * Universelle Komponente zum Anzeigen und Hochladen eines einzelnen Fotos.
+ * Universelle Komponente zum Anzeigen und Aufnehmen/Hochladen eines einzelnen Fotos.
  * Unterstützt:
  * - Anzeige eines bereits gespeicherten Bildes (über modelValue = Dateipfad)
- * - Lokale Vorschau per Object URL sofort nach der Dateiauswahl
- * - Löschen des aktuellen Bildes
+ * - Lokale Vorschau per Object URL sofort nach der Aufnahme/Auswahl
+ * - Getrennte Aktionen: „Foto aufnehmen“ (Kamera) und „Aus Galerie wählen“
+ * - Löschen und Teilen/Öffnen des Originals
  *
- * @emits update:file – Wird gefeuert, wenn eine neue Datei ausgewählt oder
- *   gelöscht wird. Der Parent (GenericInputs) übergibt das File-Objekt
- *   dann beim Speichern an das Backend.
+ * @emits update:file – Wird gefeuert, wenn eine neue Datei gewählt oder gelöscht wird.
  */
 
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { takePhotoToDisk } from 'src/utils';
 import type { QFile } from 'quasar';
 
-// ── Props / V-Model ────────────────────────────────────────────
+const { t } = useI18n();
 
-/**
- * modelValue: Der Dateipfad des gespeicherten Bildes (aus der DB).
- * - Beim Erstellen: `null` → Platzhalter wird angezeigt
- * - Beim Bearbeiten: Pfad-String → Bild wird via convertFileSrc geladen
- */
 const modelValue = defineModel<string | null>();
 
 const props = defineProps<{
   readonly?: boolean;
   thumbnail?: boolean;
+  /** Subdir under the app data dir where a natively captured photo is stored. */
+  subdir?: string;
 }>();
 
 const emit = defineEmits<{
-  /**
-   * Wird ausgelöst, wenn der Benutzer eine Datei auswählt (`file` is defined)
-   * oder das Bild löscht (`file` is undefined).
-   */
   'update:file': [data: File | undefined];
+  'update:path': [path: string | undefined];
 }>();
 
-// ── Reaktive Zustände ──────────────────────────────────────────
+/** Referenzen auf die versteckten q-file-Inputs (Kamera / Galerie). */
+const cameraInputRef = ref<QFile>();
+const galleryInputRef = ref<QFile>();
 
-/** Referenz auf den versteckten q-file-Input */
-const fileInputRef = ref<QFile>();
-
-/** Das vom Benutzer ausgewählte File-Objekt (wird via v-model auf q-file gesetzt) */
+/** Das vom Benutzer gewählte File-Objekt (v-model beider q-files). */
 const imageFile = ref<File>();
 
-/**
- * Temporäre Object-URL für die lokale Vorschau.
- * Wird via `URL.createObjectURL(file)` erzeugt, sobald der Benutzer
- * eine Datei auswählt – noch bevor gespeichert wird.
- */
+/** Pfad eines per nativer Kamera aufgenommenen Fotos (bereits auf der Platte). */
+const capturedPath = ref<string | null>(null);
+
+/** Temporäre Object-URL für die lokale Vorschau. */
 const localPreviewUrl = ref<string | null>(null);
 
-/** Platzhalter-Bild, wenn kein Foto vorhanden ist */
 const placeholderImage = '/upload_fabric.png';
 
-// ── Computed ───────────────────────────────────────────────────
-
-/**
- * Ermittelt die anzuzeigende Bild-URL:
- * 1. Lokale Vorschau (nach Dateiauswahl, vor dem Speichern)
- * 2. Gespeichertes Bild aus der DB (via Tauri's convertFileSrc)
- * 3. Platzhalter
- */
 const computedImage = computed<string>(() => {
   if (localPreviewUrl.value) {
     return localPreviewUrl.value;
+  }
+  if (capturedPath.value) {
+    return convertFileSrc(capturedPath.value);
   }
   if (modelValue.value) {
     return convertFileSrc(modelValue.value);
@@ -117,37 +132,17 @@ const computedImage = computed<string>(() => {
   return placeholderImage;
 });
 
-// ── Watcher: Lokale Vorschau bei Dateiauswahl ──────────────────
-
-/**
- * Sobald der Benutzer eine Datei über den q-file-Dialog auswählt,
- * wird `imageFile` aktualisiert. Dieser Watcher erzeugt sofort eine
- * lokale Vorschau per Object URL und benachrichtigt den Parent.
- *
- * Alte Object URLs werden revokt, um Speicherlecks zu vermeiden.
- */
 watch(imageFile, (newFile) => {
-  // Vorherige Object-URL aufräumen
   if (localPreviewUrl.value) {
     URL.revokeObjectURL(localPreviewUrl.value);
     localPreviewUrl.value = null;
   }
-
   if (newFile) {
-    // Lokale Vorschau erzeugen
     localPreviewUrl.value = URL.createObjectURL(newFile);
   }
-
-  // Parent über die Dateiauswahl informieren
   emit('update:file', newFile ?? undefined);
 });
 
-// ── Lifecycle ──────────────────────────────────────────────────
-
-/**
- * Beim Zerstören der Komponente die lokale Object-URL aufräumen,
- * falls sie noch nicht revokt wurde.
- */
 onBeforeUnmount(() => {
   if (localPreviewUrl.value) {
     URL.revokeObjectURL(localPreviewUrl.value);
@@ -155,27 +150,40 @@ onBeforeUnmount(() => {
   }
 });
 
-// ── Aktionen ───────────────────────────────────────────────────
-
-/**
- * Öffnet den Datei-Dialog.
- * Nur im Nicht-Readonly-Modus verfügbar.
- */
-const triggerUpload = () => {
+/** Öffnet die Kamera (WebView-Input, Fallback). */
+const triggerCamera = () => {
   if (props.readonly) return;
-  fileInputRef.value?.pickFiles();
+  cameraInputRef.value?.pickFiles();
 };
 
 /**
- * Löscht das aktuelle Bild:
- * - Bei lokaler Vorschau (Object URL): URL revoken und zurücksetzen
- * - Bei gespeichertem Bild (modelValue): modelValue zurücksetzen
- *
- * Danach wird der Parent via `update:file` informiert.
+ * Nimmt ein Foto mit der nativen System-Kamera auf. Ist die native Kamera nicht
+ * verfügbar (z. B. Desktop), wird der Kamera-Input als Fallback genutzt.
  */
+const triggerTakePhoto = async () => {
+  if (props.readonly) return;
+  const path = await takePhotoToDisk(props.subdir ?? 'fabric');
+  if (path) {
+    capturedPath.value = path;
+    emit('update:path', path);
+    return;
+  }
+  cameraInputRef.value?.pickFiles();
+};
+
+/** Öffnet die Galerie/Dateiauswahl. */
+const triggerGallery = () => {
+  if (props.readonly) return;
+  galleryInputRef.value?.pickFiles();
+};
+
 const deleteImage = () => {
+  if (capturedPath.value) {
+    capturedPath.value = null;
+    emit('update:path', undefined);
+    return;
+  }
   if (localPreviewUrl.value) {
-    // Lokale Vorschau löschen
     URL.revokeObjectURL(localPreviewUrl.value);
     localPreviewUrl.value = null;
     imageFile.value = undefined;
@@ -183,13 +191,26 @@ const deleteImage = () => {
     return;
   }
   if (modelValue.value) {
-    // Gespeichertes Bild löschen
     modelValue.value = null;
     emit('update:file', undefined);
+  }
+};
+
+/** Öffnet das Originalfoto (volle Qualität) über das System zum Teilen/Ansehen. */
+const shareOriginal = async () => {
+  if (!modelValue.value) return;
+  try {
+    const { openPath } = await import('@tauri-apps/plugin-opener');
+    await openPath(modelValue.value);
+  } catch (e) {
+    console.warn('shareOriginal: could not open original', e);
   }
 };
 </script>
 
 <style lang="scss" scoped>
-/* Keine zusätzlichen Styles nötig – Klassen werden von Quasar bereitgestellt. */
+.photo-frame {
+  width: fit-content;
+  margin: 0 auto;
+}
 </style>

@@ -13,6 +13,10 @@ export const usePatternStore = defineStore('patternStore', {
     isLoading: false,
     /** Whether a save operation is in progress (separate from isLoading) */
     isSaving: false,
+    /** Whether a delete operation is in progress */
+    isDeleting: false,
+    /** Whether patterns were loaded at least once (avoids redundant reloads). */
+    loaded: false,
     /** Error message from the last failed operation, or null */
     hasError: null as string | null,
   }),
@@ -20,13 +24,16 @@ export const usePatternStore = defineStore('patternStore', {
     /**
      * Load all patterns from the backend.
      * Updates the `patterns` array and handles loading/error states.
+     * Without `force` it only loads once.
      */
-    async loadPatterns() {
+    async loadPatterns(force = false) {
+      if (this.loaded && !force) return;
       this.isLoading = true;
       await debug('loading Patterns');
       try {
         await debug('waiting for Patterns');
         this.patterns = await patternApi.getAll();
+        this.loaded = true;
       } catch (err) {
         this.hasError = err as string;
         await error(this.hasError);
@@ -69,6 +76,7 @@ export const usePatternStore = defineStore('patternStore', {
      * @param pattern - The pattern to delete
      */
     async deletePattern(pattern: Pattern) {
+      this.isDeleting = true;
       try {
         const retVal = await patternApi.deletePattern(pattern);
         await debug(`delete ${JSON.stringify(retVal)}`);
@@ -78,6 +86,8 @@ export const usePatternStore = defineStore('patternStore', {
         }
       } catch (e) {
         await error(`error: ${JSON.stringify(e)}`);
+      } finally {
+        this.isDeleting = false;
       }
     },
   },

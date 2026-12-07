@@ -40,7 +40,7 @@ const sampleProject: Project = {
   fabrics: [],
   patterns: [],
   fotoPaths: [],
-  fileData: [],
+  newFotoPaths: [],
   totalCosts: null,
   fabricCosts: [],
 };

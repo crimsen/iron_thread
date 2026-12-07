@@ -4,14 +4,15 @@ import type { Ref } from 'vue';
 import { useFabricStore } from 'src/stores/fabricStore';
 
 export const schema: FieldConfigFabric[] = [
-  { key: 'fotoPath', label: 'Foto', type: 'fotoPath' },
-  { key: 'name', label: 'Name', type: 'text' },
-  { key: 'length', label: 'Length', type: 'number' },
-  { key: 'width', label: 'Width', type: 'number' },
-  { key: 'kindOfFabricId', label: 'Kind of Fabric', type: 'KindOfFabricSelect' },
-  { key: 'costs', label: 'Costs', type: 'number' },
-  { key: 'producer', label: 'Producer', type: 'text' },
-  { key: 'dateOfPurchase', label: 'Date of purchase', type: 'date' },
+  { key: 'fotoPath', label: 'fields.fotoPath', type: 'fotoPath' },
+  { key: 'name', label: 'fields.name', type: 'text' },
+  { key: 'length', label: 'fields.length', type: 'number' },
+  { key: 'width', label: 'fields.width', type: 'number' },
+  { key: 'kindOfFabricId', label: 'fields.kindOfFabric', type: 'KindOfFabricSelect' },
+  { key: 'totalCosts', label: 'fields.totalPaid', type: 'number' },
+  { key: 'costs', label: 'fields.costs', type: 'number' },
+  { key: 'producer', label: 'fields.producer', type: 'text' },
+  { key: 'dateOfPurchase', label: 'fields.dateOfPurchase', type: 'date' },
 ];
 
 export const emptyFabric: Fabric = {
@@ -20,11 +21,14 @@ export const emptyFabric: Fabric = {
   length: null,
   width: null,
   costs: null,
+  totalCosts: null,
   fotoPath: null,
+  fotoPreviewPath: null,
+  newFotoPath: null,
   producer: null,
   kindOfFabricId: null,
   dateOfPurchase: null,
-  fileData: null,
+  hidden: false,
   projects: [],
 };
 
@@ -45,8 +49,9 @@ export const emitSave = async (value: Fabric, showDialog: Ref<boolean> | undefin
 export const emitDelete = async (
   fabric: Fabric,
   showDialog: Ref<boolean> | undefined = undefined,
-) => {
+): Promise<boolean> => {
   const fabricStore = useFabricStore();
-  await fabricStore.deleteFabric(fabric);
+  const hidden = await fabricStore.deleteFabric(fabric);
   if (showDialog) showDialog.value = false;
+  return hidden;
 };

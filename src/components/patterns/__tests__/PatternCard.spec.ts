@@ -14,11 +14,6 @@ import PatternCard from 'src/components/patterns/PatternCard.vue';
 import { usePatternStore } from 'src/stores/patternStore';
 import type { Pattern } from 'src/types/extendedPattern';
 
-// Hilfsfunktion, um alle ausstehenden Mikrotasks zu leeren
-function flushPromises() {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
 // API-Mocks (für den Store)
 vi.mock('src/api/pattern', () => ({
   patternApi: {
@@ -61,7 +56,8 @@ vi.mock('src/components/generic/LoadingOverlay.vue', () => ({
   default: {
     name: 'LoadingOverlay',
     props: ['loading', 'label', 'absolute'],
-    template: '<div v-if=\"loading\" class=\"loading-overlay-stub\" data-label=\"{{ label }}\">{{ label }}</div>',
+    template:
+      '<div v-if="loading" class="loading-overlay-stub" data-label="{{ label }}">{{ label }}</div>',
   },
 }));
 
@@ -70,7 +66,7 @@ vi.mock('src/components/patterns/PdfThumbnail.vue', () => ({
   default: {
     name: 'PdfThumbnail',
     props: ['filePath', 'fileCount'],
-    template: '<div class=\"pdf-thumbnail-stub\"></div>',
+    template: '<div class="pdf-thumbnail-stub"></div>',
   },
 }));
 
@@ -79,7 +75,7 @@ vi.mock('src/components/patterns/PdfPreview.vue', () => ({
   default: {
     name: 'PdfPreview',
     props: ['filePath', 'modelValue'],
-    template: '<div class=\"pdf-preview-stub\"></div>',
+    template: '<div class="pdf-preview-stub"></div>',
   },
 }));
 describe('PatternCard.vue', () => {
@@ -87,21 +83,22 @@ describe('PatternCard.vue', () => {
   const globalStubs = {
     stubs: {
       'q-card': {
-        template: '<div class=\"stub-card\"><slot /></div>',
+        template: '<div class="stub-card"><slot /></div>',
       },
-      'q-card-section': { template: '<div class=\"stub-card-section\"><slot /></div>' },
+      'q-card-section': { template: '<div class="stub-card-section"><slot /></div>' },
       'q-input': {
-        template: '<div class=\"stub-input\"><span class=\"stub-model\">{{ modelValue }}</span><label>{{ label }}</label></div>',
+        template:
+          '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label></div>',
         props: ['modelValue', 'label', 'readonly'],
       },
-      'q-icon': { template: '<span class=\"stub-icon\">{{ name }}</span>', props: ['name'] },
-      'q-chip': { template: '<span class=\"stub-chip\"><slot /></span>' },
+      'q-icon': { template: '<span class="stub-icon">{{ name }}</span>', props: ['name'] },
+      'q-chip': { template: '<span class="stub-chip"><slot /></span>' },
       'q-btn': {
-        template: '<button class=\"stub-btn\" :disabled=\"disabled\"><slot /></button>',
+        template: '<button class="stub-btn" :disabled="disabled"><slot /></button>',
         props: ['disabled', 'label'],
       },
       'q-dialog': {
-        template: '<div class=\"stub-dialog\" v-if=\"modelValue !== false\"><slot /></div>',
+        template: '<div class="stub-dialog" v-if="modelValue !== false"><slot /></div>',
         props: ['modelValue'],
       },
     },
@@ -135,7 +132,7 @@ describe('PatternCard.vue', () => {
 
     expect(wrapper.text()).toContain('Test Pattern');
     expect(wrapper.text()).toContain('Test Designer');
-    expect(wrapper.text()).toContain('10.99');
+    expect(wrapper.text()).toContain('10,99');
   });
 
   it('zeigt kein LoadingOverlay im Ruhezustand', () => {
@@ -181,7 +178,7 @@ describe('PatternCard.vue', () => {
     expect(wrapper.find('.loading-overlay-stub').exists()).toBe(false);
   });
 
-  it('zeigt den Label-Text "Saving pattern..." während isSaving aktiv ist', async () => {
+  it('zeigt den Label-Text "Wird gespeichert …" während isSaving aktiv ist', async () => {
     const wrapper = mount(PatternCard, {
       props: { pattern: samplePattern },
       global: globalStubs,
@@ -191,8 +188,7 @@ describe('PatternCard.vue', () => {
     store.isSaving = true;
     await wrapper.vm.$nextTick();
 
-    // Der Label-Text sollte "Saving pattern..." enthalten
-    expect(wrapper.text()).toContain('Saving pattern...');
+    expect(wrapper.text()).toContain('Wird gespeichert …');
   });
 
   it('übergibt isSaving als loading-Prop an GenericInputs', async () => {

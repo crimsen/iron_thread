@@ -1,35 +1,34 @@
 <template>
   <!--
-    PdfThumbnail.vue – PDF thumbnail preview component.
+    PdfThumbnail.vue – PDF thumbnail preview.
 
-    Renders a small preview of the first page of a PDF file using an <object> tag.
-    Falls back to a PDF icon if the preview cannot be loaded.
-    Uses Tauri's convertFileSrc to translate a local file path into a webview-compatible URL.
+    Android's system WebView cannot render PDFs inside `<object>`/`<embed>`, so a
+    real raster thumbnail (first page) is generated at upload time and stored next
+    to the PDF (`<uuid>.thumb.png`). This component shows that PNG and falls back to
+    a PDF icon when no thumbnail is available.
   -->
   <div
     class="pdf-thumbnail border-radius-left column items-center justify-center bg-grey-3"
     style="width: 100px; height: 100px; cursor: pointer; overflow: hidden; position: relative"
     @click="filePath && $emit('preview', filePath)"
   >
-    <!-- PDF preview via <object> – shows first page if browser supports it -->
-    <object
-      v-if="filePath"
-      :data="pdfUrl"
-      type="application/pdf"
-      width="100"
-      height="100"
-      style="pointer-events: none"
-      @error="showFallback = true"
+    <q-img
+      v-if="thumbUrl && !showFallback"
+      :src="thumbUrl"
+      width="100px"
+      height="100px"
+      fit="cover"
     >
-      <!-- Fallback: PDF icon when object fails (no PDF viewer, etc.) -->
-      <div class="fallback-icon column items-center justify-center full-height">
-        <q-icon name="picture_as_pdf" size="40px" :color="hasFiles ? 'red' : 'grey-5'" />
-      </div>
-    </object>
+      <template v-slot:error>
+        <div class="fallback-icon column items-center justify-center full-height">
+          <q-icon name="picture_as_pdf" size="40px" :color="hasFiles ? 'red' : 'grey-5'" />
+        </div>
+      </template>
+    </q-img>
 
-    <!-- Loading spinner while the PDF loads -->
-    <div v-if="loading" class="absolute-center">
-      <q-spinner size="24px" color="primary" />
+    <!-- Fallback: PDF icon when no thumbnail exists -->
+    <div v-else class="fallback-icon column items-center justify-center full-height">
+      <q-icon name="picture_as_pdf" size="40px" :color="hasFiles ? 'red' : 'grey-5'" />
     </div>
 
     <!-- File count badge -->
@@ -47,55 +46,42 @@
 /**
  * @file PdfThumbnail.vue
  *
- * Displays a small PDF thumbnail preview in pattern cards.
- * Uses Tauri's asset protocol to serve the PDF from the local filesystem.
- *
- * @emits preview - Emitted when the thumbnail is clicked, with the file path as payload
+ * Displays a small PDF thumbnail (generated PNG) in pattern cards.
+ * @emits preview - Emitted on click, with the PDF path as payload
  */
 import { computed, ref, watch } from 'vue';
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { pdfThumbnailPath } from 'src/utils';
 
-const props = withDefaults(defineProps<{
-  /** Absolute path to the PDF file on disk */
-  filePath: string | null;
-  /** Total number of PDF files (for showing "+N" badge) */
-  fileCount?: number;
-}>(), {
-  filePath: null as string | null,
-  fileCount: 0,
-});
+const props = withDefaults(
+  defineProps<{
+    filePath: string | null;
+    fileCount?: number;
+  }>(),
+  {
+    filePath: null,
+    fileCount: 0,
+  },
+);
 
 defineEmits<{
   preview: [path: string];
 }>();
 
 const showFallback = ref(false);
-const loading = ref(true);
-const hasFiles = computed(() => !!props.filePath);
 
-/**
- * Convert the local file path to a webview URL via Tauri's asset protocol.
- * This allows <object> and other HTML elements to load local files.
- */
-const pdfUrl = computed(() => {
-  if (props.filePath) {
-    return convertFileSrc(props.filePath);
-  }
-  return '';
+const thumbUrl = computed(() => {
+  const thumb = pdfThumbnailPath(props.filePath);
+  return thumb ? convertFileSrc(thumb) : null;
 });
 
-// Hide loading spinner once the object tag has a chance to load
+const hasFiles = computed(() => !!props.filePath);
+
 watch(
   () => props.filePath,
   () => {
-    loading.value = true;
     showFallback.value = false;
-    // Give the object tag time to load
-    setTimeout(() => {
-      loading.value = false;
-    }, 1000);
   },
-  { immediate: true },
 );
 </script>
 

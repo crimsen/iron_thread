@@ -3,15 +3,13 @@ import type { FieldConfigProject } from '../generic/genericType';
 import type { Ref } from 'vue';
 import { useProjectStore } from 'src/stores/projectStore';
 
-// TODO: Delete eslint ignore
-/* eslint-disable */
-
 export const schema: FieldConfigProject[] = [
-  { key: 'fotoPaths', label: 'Fotos', type: 'MultipleFotos' },
-  { key: 'name', label: 'Name', type: 'text' },
-  { key: 'size', label: 'Size', type: 'number' },
-  { key: 'fabrics', label: 'Fabrics', type: 'ModifyFabrics' },
-  { key: 'patterns', label: 'Patterns', type: 'ModifyPatterns' },
+  { key: 'fotoPaths', label: 'fields.fotoPaths', type: 'MultipleFotos' },
+  { key: 'name', label: 'fields.name', type: 'text' },
+  { key: 'size', label: 'fields.size', type: 'number' },
+  { key: 'fabrics', label: 'fields.fabrics', type: 'ModifyFabrics' },
+  { key: 'fabricCosts', label: 'fields.fabricCosts', type: 'FabricCosts' },
+  { key: 'patterns', label: 'fields.patterns', type: 'ModifyPatterns' },
 ];
 
 export const emptyProject: Project = {
@@ -21,7 +19,8 @@ export const emptyProject: Project = {
   fabrics: [],
   patterns: [],
   fotoPaths: [],
-  fileData: [],
+  fotoPreviewPaths: [],
+  newFotoPaths: [],
   totalCosts: null,
   fabricCosts: [],
 };

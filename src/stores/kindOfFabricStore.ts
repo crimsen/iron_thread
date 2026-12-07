@@ -11,6 +11,10 @@ export const useKindOfFabricStore = defineStore('kindOfFabricStore', {
     kindOfFabrics: [] as KindOfFabric[],
     /** Whether a data-loading operation is in progress */
     isLoading: false,
+    /** Whether a delete operation is in progress */
+    isDeleting: false,
+    /** Whether the data was loaded at least once (avoids redundant reloads). */
+    loaded: false,
     /** Error message from the last failed operation, or null */
     hasError: null as string | null,
   }),
@@ -49,12 +53,14 @@ export const useKindOfFabricStore = defineStore('kindOfFabricStore', {
      * Load all kind-of-fabric entries from the backend.
      * Updates the `kindOfFabrics` array and handles loading/error states.
      */
-    async loadKindOfFabrics() {
+    async loadKindOfFabrics(force = false) {
+      if (this.loaded && !force) return;
       this.isLoading = true;
       await debug('loading KindOfFabrics');
       try {
         await debug('waiting for KindOfFabrics');
         this.kindOfFabrics = await kindOfFabricApi.getAll();
+        this.loaded = true;
       } catch (err) {
         this.hasError = err as string;
         await error(this.hasError);
@@ -95,6 +101,7 @@ export const useKindOfFabricStore = defineStore('kindOfFabricStore', {
      * @param kindOfFabric - The kind-of-fabric to delete
      */
     async deleteKindOfFabric(kindOfFabric: KindOfFabric) {
+      this.isDeleting = true;
       try {
         const retVal = await kindOfFabricApi.deleteKindOfFabric(kindOfFabric);
         await debug(`delete ${JSON.stringify(retVal)}`);
@@ -104,6 +111,8 @@ export const useKindOfFabricStore = defineStore('kindOfFabricStore', {
         }
       } catch (e) {
         await error(`error: ${JSON.stringify(e)}`);
+      } finally {
+        this.isDeleting = false;
       }
     },
   },

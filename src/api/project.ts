@@ -18,7 +18,7 @@ export const projectApi = {
       console.error('Fehler beim Löschen:', e);
     }
   },
-async deleteProjectPhoto(filePath: string): Promise<void> {
+  async deleteProjectPhoto(filePath: string): Promise<void> {
     try {
       await invoke('delete_project_photo', { filePath });
     } catch (e) {

@@ -15,7 +15,7 @@ import { useKindOfFabricStore } from 'src/stores/kindOfFabricStore';
  * Contains only a `name` text field since KindOfFabric has only `id` and `name`.
  */
 export const schema: FieldConfigKindOfFabric[] = [
-  { key: 'name', label: 'Name', type: 'text' },
+  { key: 'name', label: 'fields.name', type: 'text' },
 ];
 
 /**
@@ -25,7 +25,15 @@ export const schema: FieldConfigKindOfFabric[] = [
 export const emptyKindOfFabric: KindOfFabric = {
   id: -1,
   name: '',
+  presetKey: null,
 };
+
+/**
+ * Display name of a kind-of-fabric: preset entries are translated via i18n,
+ * user-created entries show their stored name.
+ */
+export const kindOfFabricName = (kind: KindOfFabric, t: (key: string) => string): string =>
+  kind.presetKey ? t(`kindOfFabrics.presets.${kind.presetKey}`) : kind.name;
 
 /**
  * Close a dialog without saving.

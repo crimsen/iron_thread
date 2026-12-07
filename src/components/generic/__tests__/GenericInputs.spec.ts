@@ -14,22 +14,10 @@ import { mount } from '@vue/test-utils';
 import GenericInputs from 'src/components/generic/GenericInputs.vue';
 import type { FieldConfigProject, FieldConfigPattern } from 'src/components/generic/genericType';
 
-// Promise-aehnliches Objekt, das .catch() unterstuetzt (fuer debug/error/info)
-const { createLogMock } = vi.hoisted(() => ({
-  createLogMock: () => {
-    const fn = vi.fn(() => ({
-      catch: vi.fn(),
-      then: vi.fn(),
-      finally: vi.fn(),
-    }));
-    return fn;
-  },
-}));
-
 vi.mock('@tauri-apps/plugin-log', () => ({
-  debug: createLogMock(),
-  error: createLogMock(),
-  info: createLogMock(),
+  debug: vi.fn(() => ({ catch: vi.fn() })),
+  error: vi.fn(() => ({ catch: vi.fn() })),
+  info: vi.fn(() => ({ catch: vi.fn() })),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -54,7 +42,11 @@ vi.mock('src/components/generic/GenericPhoto.vue', () => ({
   default: { name: 'GenericPhoto', template: '<div class="stub-generic-photo"></div>' },
 }));
 vi.mock('src/components/generic/GenericMultiPhoto.vue', () => ({
-  default: { name: 'GenericMultiPhoto', template: '<div class="stub-multi-photo" />', props: ['modelValue'] },
+  default: {
+    name: 'GenericMultiPhoto',
+    template: '<div class="stub-multi-photo" />',
+    props: ['modelValue'],
+  },
 }));
 vi.mock('src/components/fabrics/FabricSelect.vue', () => ({
   default: { name: 'FabricSelect', template: '<div class="stub-fabric-select"></div>' },
@@ -72,27 +64,46 @@ const projectSchema: FieldConfigProject[] = [
   { key: 'size', label: 'Size', type: 'number' },
 ];
 
-const patternSchema: FieldConfigPattern[] = [
-  { key: 'name', label: 'Name', type: 'text' },
-];
+const patternSchema: FieldConfigPattern[] = [{ key: 'name', label: 'Name', type: 'text' }];
 
 const patternModelValue = {
-  id: -1, name: 'Test', designer: null, price: null,
-  projects: [], filePath: null, filePaths: [],
+  id: -1,
+  name: 'Test',
+  designer: null,
+  price: null,
+  projects: [],
+  filePath: null,
+  filePaths: [],
 };
 
 /** Leeres Fabric-Objekt (wie `emptyFabric` in models.ts). */
 const emptyFabric = {
-  id: -1, name: null, length: null, width: null, costs: null,
-  fotoPath: null, producer: null, kindOfFabricId: null,
-  dateOfPurchase: null, fileData: null, projects: [],
+  id: -1,
+  name: null,
+  length: null,
+  width: null,
+  costs: null,
+  fotoPath: null,
+  producer: null,
+  kindOfFabricId: null,
+  dateOfPurchase: null,
+  newFotoPath: null,
+  projects: [],
 };
 
 /** Beispiel-Fabric mit vorhandenen Daten (Edit-Modus). */
 const existingFabric = {
-  id: 42, name: 'Cotton Twill', length: 5.0, width: 1.5, costs: 12.99,
-  fotoPath: '/path/to/photo.jpg', producer: 'FabricCo',
-  kindOfFabricId: 1, dateOfPurchase: '2024-01-15', fileData: null, projects: [],
+  id: 42,
+  name: 'Cotton Twill',
+  length: 5.0,
+  width: 1.5,
+  costs: 12.99,
+  fotoPath: '/path/to/photo.jpg',
+  producer: 'FabricCo',
+  kindOfFabricId: 1,
+  dateOfPurchase: '2024-01-15',
+  newFotoPath: null,
+  projects: [],
 };
 
 // ── Globale Stubs ──────────────────────────────────────────
@@ -111,7 +122,10 @@ const globalStubs = {
       template: '<button class="stub-btn" :disabled="disable">{{ label }}<slot /></button>',
       props: ['disable', 'label'],
     },
-    'q-chip': { template: '<span class="stub-chip"><slot /></span>', props: ['color', 'text-color'] },
+    'q-chip': {
+      template: '<span class="stub-chip"><slot /></span>',
+      props: ['color', 'text-color'],
+    },
   },
   directives: {
     ripple: { mounted: vi.fn() },
@@ -161,14 +175,16 @@ describe('GenericInputs.vue', () => {
       props: { modelValue: patternModelValue, schema: patternSchema, loading: true },
       global: globalStubs,
     });
-    expect(wrapper.find('.stub-loading-overlay').text()).toContain('Saving...');
+    expect(wrapper.find('.stub-loading-overlay').text()).toContain('Wird geladen …');
   });
 
   it('zeigt custom-Label wenn loadingLabel gesetzt ist', () => {
     const wrapper = mount(GenericInputs, {
       props: {
-        modelValue: patternModelValue, schema: patternSchema,
-        loading: true, loadingLabel: 'Custom Label',
+        modelValue: patternModelValue,
+        schema: patternSchema,
+        loading: true,
+        loadingLabel: 'Custom Label',
       },
       global: globalStubs,
     });
@@ -184,7 +200,7 @@ describe('GenericInputs.vue', () => {
     });
     const btn = wrapper.find('button.stub-btn[disabled]');
     expect(btn.exists()).toBe(true);
-    expect(btn.text()).toBe('Save');
+    expect(btn.text()).toBe('Speichern');
   });
 
   it('aktiviert Save-Button wenn loading=false', () => {
@@ -193,7 +209,7 @@ describe('GenericInputs.vue', () => {
       global: globalStubs,
     });
     const btns = wrapper.findAll('button.stub-btn');
-    const saveBtn = btns.filter((b) => b.text() === 'Save')[0];
+    const saveBtn = btns.filter((b) => b.text() === 'Speichern')[0];
     expect(saveBtn).toBeDefined();
     expect(saveBtn!.attributes('disabled')).toBeUndefined();
   });
@@ -239,7 +255,7 @@ describe('GenericInputs.vue', () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.emitted('cancel')).toBeTruthy();
   });
-// ═════════════════════════════════════════════════════════
+  // ═════════════════════════════════════════════════════════
   // Create-Reset-Verhalten
   // ═════════════════════════════════════════════════════════
 
@@ -389,6 +405,49 @@ describe('GenericInputs.vue', () => {
       expect(actions.exists()).toBe(true);
       const btns = actions.findAll('.stub-btn');
       expect(btns.length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════
+  // Read-only-Übersicht
+  // ═════════════════════════════════════════════════════════
+
+  describe('Read-only-Modus', () => {
+    it('zeigt "Bearbeiten" + "Schließen", aber kein Speichern/Löschen', () => {
+      const wrapper = mount(GenericInputs, {
+        props: {
+          modelValue: { name: 'Test', size: 10 },
+          schema: projectSchema,
+          readonly: true,
+          deletable: true,
+        },
+        global: globalStubs,
+      });
+      const labels = wrapper.findAll('button.stub-btn').map((b) => b.text());
+      expect(labels).toContain('Bearbeiten');
+      expect(labels).toContain('Schließen');
+      expect(labels).not.toContain('Speichern');
+      expect(labels).not.toContain('Löschen');
+    });
+
+    it('emittiert "edit" beim Klick auf Bearbeiten', async () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { name: 'Test', size: 10 }, schema: projectSchema, readonly: true },
+        global: globalStubs,
+      });
+      const editBtn = wrapper.findAll('button.stub-btn').find((b) => b.text() === 'Bearbeiten');
+      await editBtn!.trigger('click');
+      expect(wrapper.emitted('edit')).toBeTruthy();
+    });
+
+    it('emittiert "cancel" beim Klick auf Schließen', async () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { name: 'Test', size: 10 }, schema: projectSchema, readonly: true },
+        global: globalStubs,
+      });
+      const closeBtn = wrapper.findAll('button.stub-btn').find((b) => b.text() === 'Schließen');
+      await closeBtn!.trigger('click');
+      expect(wrapper.emitted('cancel')).toBeTruthy();
     });
   });
 });
