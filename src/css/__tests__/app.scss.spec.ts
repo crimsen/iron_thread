@@ -13,10 +13,7 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
 /** Liest den Inhalt der app.scss als String. */
-const cssContent = readFileSync(
-  resolve(__dirname, '../app.scss'),
-  'utf-8',
-);
+const cssContent = readFileSync(resolve(__dirname, '../app.scss'), 'utf-8');
 
 describe('app.scss Dialog-Scroll-Regeln', () => {
   /**
@@ -69,13 +66,23 @@ describe('app.scss Dialog-Scroll-Regeln', () => {
   });
 
   /**
-   * Prüft, ob die `max-height: 60vh` für .q-card__section im Dialog existiert.
+   * Prüft, ob `.q-card__section` im Dialog als Flex-Scrollbereich dient
+   * (min-height: 0 + flex) – so bleiben Toolbar und Actions fix und nur der
+   * Inhalt scrollt (ersetzt die frühere max-height-Lösung).
    */
-  it('enthält max-height für .q-card__section im Dialog', () => {
+  it('nutzt einen Flex-Scrollbereich für .q-card__section im Dialog', () => {
     const dialogSectionMatch = cssContent.match(
       /\.q-dialog\s*\{[\s\S]*?\.q-card__section\s*\{[\s\S]*?\}/,
     );
     expect(dialogSectionMatch).not.toBeNull();
-    expect(dialogSectionMatch![0]).toContain('max-height: 60vh');
+    expect(dialogSectionMatch![0]).toContain('min-height: 0');
+    expect(dialogSectionMatch![0]).toContain('flex: 1 1 auto');
+  });
+
+  /**
+   * Prüft, ob die Dialog-Card als Flex-Spalte layoutet wird.
+   */
+  it('macht die Dialog-Card zu einer Flex-Spalte', () => {
+    expect(cssContent).toMatch(/flex-direction: column/);
   });
 });

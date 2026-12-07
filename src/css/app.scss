@@ -1,26 +1,96 @@
 @use 'sass:color';
 
 // ============================================================
-// Iron Thread – Global Styles (Glossy / Glass Design)
+// Iron Thread – Global Styles
+// Glass design system with design tokens, dark mode and a11y.
 // ============================================================
 
-/* ── Background ─────────────────────────────────────────── */
+// ------------------------------------------------------------
+// Design tokens (light)
+// ------------------------------------------------------------
+:root {
+  --it-bg-base: #f1eefb;
+  --it-bg-grad-1: rgba(109, 77, 242, 0.14);
+  --it-bg-grad-2: rgba(180, 85, 214, 0.1);
+  --it-bg-grad-3: rgba(79, 143, 232, 0.08);
+  --it-bg-grad-4: rgba(255, 255, 255, 0.6);
+
+  --it-text: rgba(24, 28, 40, 0.92);
+  --it-text-muted: rgba(42, 52, 74, 0.62);
+  --it-text-shadow: 0 1px 3px rgba(255, 255, 255, 0.5);
+
+  --it-surface: rgba(255, 255, 255, 0.45);
+  --it-surface-strong: rgba(255, 255, 255, 0.66);
+  --it-surface-hover: rgba(255, 255, 255, 0.6);
+  --it-surface-soft: rgba(255, 255, 255, 0.22);
+
+  --it-border: rgba(255, 255, 255, 0.55);
+  --it-border-soft: rgba(255, 255, 255, 0.2);
+  --it-shadow: 0 8px 32px rgba(31, 38, 135, 0.12);
+  --it-shadow-lg: 0 25px 60px rgba(0, 0, 0, 0.2);
+  --it-highlight: rgba(255, 255, 255, 0.6);
+
+  --it-blur: 24px;
+  --it-blur-strong: 32px;
+  --it-blur-soft: 16px;
+
+  --it-radius-sm: 0.5rem;
+  --it-radius: 0.9rem;
+  --it-radius-lg: 1.25rem;
+
+  --it-focus-ring: 0 0 0 3px rgba(109, 77, 242, 0.5);
+  --it-dur: 0.25s;
+  --it-ease: cubic-bezier(0.25, 0.8, 0.25, 1);
+
+  --it-nav-active-bg: rgba(109, 77, 242, 0.18);
+  --it-nav-active-text: #2f2170;
+}
+
+// ------------------------------------------------------------
+// Design tokens (dark)
+// Activated by Quasar's `body--dark` or the OS preference.
+// ------------------------------------------------------------
+body.body--dark {
+  --it-bg-base: #0d0b26;
+  --it-bg-grad-1: rgba(109, 77, 242, 0.24);
+  --it-bg-grad-2: rgba(180, 85, 214, 0.18);
+  --it-bg-grad-3: rgba(79, 143, 232, 0.14);
+  --it-bg-grad-4: rgba(255, 255, 255, 0.04);
+
+  --it-text: rgba(238, 242, 252, 0.95);
+  --it-text-muted: rgba(210, 218, 236, 0.66);
+  --it-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+
+  --it-surface: rgba(34, 29, 66, 0.55);
+  --it-surface-strong: rgba(38, 33, 74, 0.74);
+  --it-surface-hover: rgba(50, 44, 92, 0.7);
+  --it-surface-soft: rgba(255, 255, 255, 0.06);
+
+  --it-border: rgba(255, 255, 255, 0.16);
+  --it-border-soft: rgba(255, 255, 255, 0.08);
+  --it-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  --it-shadow-lg: 0 25px 60px rgba(0, 0, 0, 0.6);
+  --it-highlight: rgba(255, 255, 255, 0.22);
+
+  --it-nav-active-bg: rgba(150, 120, 255, 0.26);
+  --it-nav-active-text: #e6ddff;
+}
+
+// ------------------------------------------------------------
+// Background
+// ------------------------------------------------------------
 body {
   margin: 0;
   padding: 0;
   min-height: 100vh;
+  color: var(--it-text);
 
-  // Base colour – cool slightly blueish grey
-  background-color: #e2e8f0;
-
-  // Animated glass-gradient background with brand colour hints
+  background-color: var(--it-bg-base);
   background-image:
-    radial-gradient(ellipse at 20% 50%, rgba(59, 130, 246, 0.12) 0%, transparent 55%),
-    radial-gradient(ellipse at 80% 20%, rgba(139, 92, 246, 0.08) 0%, transparent 50%),
-    radial-gradient(ellipse at 50% 80%, rgba(20, 184, 166, 0.06) 0%, transparent 45%),
-    radial-gradient(at 0% 0%, rgba(255, 255, 255, 0.6) 0px, transparent 50%),
-    radial-gradient(at 100% 100%, rgba(156, 163, 175, 0.15) 0px, transparent 50%);
-
+    radial-gradient(ellipse at 20% 50%, var(--it-bg-grad-1) 0%, transparent 55%),
+    radial-gradient(ellipse at 80% 20%, var(--it-bg-grad-2) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 80%, var(--it-bg-grad-3) 0%, transparent 45%),
+    radial-gradient(at 0% 0%, var(--it-bg-grad-4) 0px, transparent 50%);
   background-attachment: fixed;
   background-size: 100% 100%;
 
@@ -38,63 +108,78 @@ body {
   }
 }
 
-/* ── Core Glass Class ──────────────────────────────────── */
-.glass {
-  background: rgba(255, 255, 255, 0.45) !important;
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  border-right-color: rgba(255, 255, 255, 0.2);
-  border-bottom-color: rgba(255, 255, 255, 0.15);
-
-  box-shadow:
-    0 8px 32px 0 rgba(31, 38, 135, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.6);
-
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.5) 0%,
-    rgba(255, 255, 255, 0.08) 100%
-  ) !important;
-
-  color: rgba(40, 40, 40, 0.92);
-  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.5);
-
-  transition: all 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
+// ------------------------------------------------------------
+// Accessibility: visible keyboard focus everywhere
+// ------------------------------------------------------------
+:focus-visible {
+  outline: none;
+  box-shadow: var(--it-focus-ring);
+  border-radius: var(--it-radius-sm);
 }
 
-/* ── Glass Helper Variants ─────────────────────────────── */
-.glass-strong {
-  background: rgba(255, 255, 255, 0.6) !important;
-  backdrop-filter: blur(32px) saturate(160%);
-  -webkit-backdrop-filter: blur(32px) saturate(160%);
-  box-shadow:
-    0 8px 40px 0 rgba(31, 38, 135, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+// Quasar already highlights focused fields (colored outline) — don't stack a second ring.
+.q-field :focus-visible {
+  box-shadow: none;
+}
+
+// ------------------------------------------------------------
+// Core glass class
+// ------------------------------------------------------------
+.glass {
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.65) 0%,
-    rgba(255, 255, 255, 0.12) 100%
+    var(--it-surface-strong) 0%,
+    var(--it-surface) 100%
   ) !important;
+  backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--it-blur)) saturate(180%);
+
+  border: 1px solid var(--it-border);
+  border-right-color: var(--it-border-soft);
+  border-bottom-color: var(--it-border-soft);
+
+  box-shadow:
+    var(--it-shadow),
+    inset 0 1px 0 var(--it-highlight);
+
+  color: var(--it-text);
+  text-shadow: var(--it-text-shadow);
+  transition:
+    background var(--it-dur) var(--it-ease),
+    box-shadow var(--it-dur) var(--it-ease),
+    transform var(--it-dur) var(--it-ease);
+}
+
+.glass-strong {
+  background: linear-gradient(
+    135deg,
+    var(--it-surface-strong) 0%,
+    var(--it-surface) 100%
+  ) !important;
+  backdrop-filter: blur(var(--it-blur-strong)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--it-blur-strong)) saturate(160%);
+  box-shadow:
+    var(--it-shadow-lg),
+    inset 0 1px 0 var(--it-highlight);
 }
 
 .glass-text {
-  color: rgba(40, 40, 40, 0.92) !important;
-  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.5) !important;
+  color: var(--it-text) !important;
+  text-shadow: var(--it-text-shadow) !important;
 }
 
 .glass-drawer {
   background: transparent !important;
 }
 
-/* ── Drawer ─────────────────────────────────────────────── */
+// ------------------------------------------------------------
+// Drawer
+// ------------------------------------------------------------
 .glass-drawer .q-drawer__content {
-  background: rgba(255, 255, 255, 0.4) !important;
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-
-  border-right: 1px solid rgba(255, 255, 255, 0.35);
+  background: var(--it-surface) !important;
+  backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  border-right: 1px solid var(--it-border-soft);
 }
 
 .q-drawer--on-top {
@@ -102,49 +187,45 @@ body {
 }
 
 .q-drawer {
-  background: rgba(255, 255, 255, 0.4) !important;
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  border-right-color: rgba(255, 255, 255, 0.15);
-  border-bottom-color: rgba(255, 255, 255, 0.1);
-  border-radius: 0 1rem 1rem 0;
-
-  margin: 0.5rem 0 0.5rem 0;
-
-  box-shadow:
-    0 8px 32px 0 rgba(31, 38, 135, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.5);
-
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.45) 0%,
-    rgba(255, 255, 255, 0.08) 100%
+    var(--it-surface-strong) 0%,
+    var(--it-surface) 100%
   ) !important;
+  backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--it-blur)) saturate(180%);
 
-  color: rgba(50, 50, 50, 0.92);
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.4);
+  border: 1px solid var(--it-border);
+  border-right-color: var(--it-border-soft);
+  border-bottom-color: var(--it-border-soft);
+  border-radius: 0 var(--it-radius-lg) var(--it-radius-lg) 0;
+
+  margin: calc(0.5rem + env(safe-area-inset-top)) 0 calc(0.5rem + env(safe-area-inset-bottom)) 0;
+  box-shadow:
+    var(--it-shadow),
+    inset 0 1px 0 var(--it-highlight);
+
+  color: var(--it-text);
+  text-shadow: var(--it-text-shadow);
 }
 
-/* ── Drawer Navigation Items ────────────────────────────── */
+// ------------------------------------------------------------
+// Drawer navigation items
+// ------------------------------------------------------------
 .q-drawer {
   .q-item.q-router-link--active,
   .q-item--active {
-    background: rgba(59, 130, 246, 0.2) !important;
-    color: #1e40af !important;
+    background: var(--it-nav-active-bg) !important;
+    color: var(--it-nav-active-text) !important;
     box-shadow:
-      0 0 20px rgba(59, 130, 246, 0.25),
-      inset 0 0 12px rgba(59, 130, 246, 0.08);
+      0 0 20px rgba(109, 77, 242, 0.25),
+      inset 0 0 12px rgba(109, 77, 242, 0.08);
 
     margin: 4px 10px;
-    border-radius: 12px;
-
+    border-radius: var(--it-radius);
     border-left: 3px solid $primary;
-
     transition: all 0.3s ease;
-
-    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.6);
+    text-shadow: none;
     font-weight: 600;
 
     .q-item__section--side .q-icon {
@@ -152,17 +233,16 @@ body {
     }
   }
 
-  /* Hover-Effekt: Sanftes Aufleuchten */
   .q-item:hover:not(.q-item--active) {
-    background: rgba(255, 255, 255, 0.2);
-    border-radius: 12px;
+    background: var(--it-surface-soft);
+    border-radius: var(--it-radius);
     margin: 4px 10px;
     transform: translateX(4px);
     transition: all 0.2s ease;
   }
 
   .q-item {
-    border-radius: 8px;
+    border-radius: var(--it-radius-sm);
     margin: 2px 10px;
     padding: 10px 12px;
     transition: all 0.2s ease;
@@ -177,115 +257,128 @@ body {
     letter-spacing: 0.02em;
   }
 }
-/* ── Glass Buttons ─────────────────────────────────────── */
+
+// ------------------------------------------------------------
+// Glass buttons
+// ------------------------------------------------------------
 .glass-btn {
-  background: rgba(255, 255, 255, 0.18) !important;
+  background: linear-gradient(
+    to bottom,
+    var(--it-surface-hover) 0%,
+    var(--it-surface-soft) 100%
+  ) !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  border: 1px solid var(--it-border);
+  color: var(--it-text);
+  text-shadow: var(--it-text-shadow);
+  transition: all 0.3s var(--it-ease);
+}
 
-  color: white;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
-  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+// ------------------------------------------------------------
+// Floating action buttons — strong colored glass, visible in light & dark
+// ------------------------------------------------------------
+.fab-glass {
+  background: linear-gradient(135deg, rgba($primary, 0.96), rgba($primary, 0.82)) !important;
+  color: #fff !important;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow:
+    0 6px 22px rgba($primary, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  backdrop-filter: blur(var(--it-blur-soft)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--it-blur-soft)) saturate(160%);
+  transition: filter 0.2s var(--it-ease);
 
-  background: linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0.25) 0%,
-    rgba(255, 255, 255, 0.02) 100%
-  ) !important;
-
-  // FAB-specific enhancements
-  &.fab-glass {
-    box-shadow:
-      0 4px 20px rgba(59, 130, 246, 0.35),
-      0 0 0 0 rgba(59, 130, 246, 0.4);
-    animation: fab-pulse 3s infinite ease-in-out;
+  &:hover {
+    filter: brightness(1.08);
+  }
+  &:active {
+    filter: brightness(0.94);
   }
 }
 
-/* FAB Pulse Animation */
-@keyframes fab-pulse {
-  0%, 100% {
-    box-shadow:
-      0 4px 20px rgba(59, 130, 246, 0.35),
-      0 0 0 0 rgba(59, 130, 246, 0.2);
-  }
-  50% {
-    box-shadow:
-      0 4px 28px rgba(59, 130, 246, 0.5),
-      0 0 0 8px rgba(59, 130, 246, 0);
-  }
-}
-/* ── Themed Glass Backgrounds ───────────────────────────── */
+// ------------------------------------------------------------
+// Themed glass backgrounds
+// ------------------------------------------------------------
 $colors: (
-  'primary':   $primary,
+  'primary': $primary,
   'secondary': $secondary,
-  'accent':    $accent,
-  'positive':  $positive,
-  'negative':  $negative,
-  'info':      $info,
-  'warning':   $warning,
-  'dark':      $dark,
+  'accent': $accent,
+  'positive': $positive,
+  'negative': $negative,
+  'info': $info,
+  'warning': $warning,
+  'dark': $dark,
 );
 
 @each $name, $color in $colors {
   .glass-bg-#{$name} {
-    background: rgba($color, 0.18) !important;
-    backdrop-filter: blur(16px) saturate(160%);
-    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    background: rgba($color, 0.2) !important;
+    backdrop-filter: blur(var(--it-blur-soft)) saturate(160%);
+    -webkit-backdrop-filter: blur(var(--it-blur-soft)) saturate(160%);
 
-    border: 1px solid rgba($color, 0.35);
-
+    border: 1px solid rgba($color, 0.38);
     box-shadow:
       inset 0 0 12px rgba($color, 0.12),
       0 4px 15px rgba(0, 0, 0, 0.08);
 
-    @if (color.channel($color, "lightness", $space: hsl) > 65) {
+    @if (color.channel($color, 'lightness', $space: hsl) > 65) {
       color: #1d1d1d;
     } @else {
       color: white;
     }
   }
+
+  // Strong, clearly visible fill for floating action buttons of this color.
+  .glass-bg-#{$name}.fab-glass {
+    background: linear-gradient(135deg, rgba($color, 0.96), rgba($color, 0.82)) !important;
+    color: #fff !important;
+    box-shadow:
+      0 6px 22px rgba($color, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  }
 }
 
-/* ── Glass Button States ───────────────────────────────── */
-
-/* Hover: more glow, slight lift */
+// ------------------------------------------------------------
+// Glass button states
+// ------------------------------------------------------------
 .glass-btn:hover {
-  background: rgba(255, 255, 255, 0.35) !important;
-  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: var(--it-surface-hover) !important;
+  border: 1px solid var(--it-border);
   box-shadow:
     0 0 20px rgba(255, 255, 255, 0.25),
     0 8px 25px rgba(31, 38, 135, 0.15);
   transform: translateY(-2px);
 }
 
-/* Active: pressed glass effect */
 .glass-btn:active {
   transform: translateY(1px);
-  background: rgba(255, 255, 255, 0.08) !important;
+  background: var(--it-surface-soft) !important;
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.15);
 }
-/* ── Cards (Read-Only Inputs inside Glass Cards) ────────── */
+
+// ------------------------------------------------------------
+// Cards
+// ------------------------------------------------------------
 .q-card.glass {
   position: relative;
   overflow: hidden;
 
   .q-field--readonly {
     .q-field__control {
-      background: rgba(255, 255, 255, 0.15) !important;
-      border-radius: 8px;
+      background: var(--it-surface-soft) !important;
+      border-radius: var(--it-radius-sm);
       box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.04);
     }
 
     .q-field__native {
-      color: rgba(40, 40, 40, 0.85);
+      color: var(--it-text);
       font-weight: 500;
     }
 
     .q-field__label {
-      color: rgba(40, 40, 40, 0.55);
+      color: var(--it-text-muted);
       font-weight: 600;
       font-size: 0.7rem;
       text-transform: uppercase;
@@ -293,15 +386,13 @@ $colors: (
     }
   }
 
-  // Hover lift effect on the whole card
   &:hover {
     transform: translateY(-2px);
     box-shadow:
-      0 12px 40px 0 rgba(31, 38, 135, 0.18),
-      inset 0 1px 0 rgba(255, 255, 255, 0.7);
+      var(--it-shadow-lg),
+      inset 0 1px 0 var(--it-highlight);
   }
 
-  // Subtle inner highlight on the top edge
   &::before {
     content: '';
     position: absolute;
@@ -309,86 +400,71 @@ $colors: (
     left: 10%;
     width: 80%;
     height: 1px;
-    background: linear-gradient(
-      90deg,
-      transparent,
-      rgba(255, 255, 255, 0.6),
-      transparent
-    );
+    background: linear-gradient(90deg, transparent, var(--it-highlight), transparent);
     pointer-events: none;
   }
 }
 
-/* ── Dialogs ────────────────────────────────────────────── */
-/**
- * Dialog-spezifische Überschreibungen für die Glass-Card.
- *
- * Die Basis-Regel `.q-card.glass` (oben, Z. 271) setzt `overflow: hidden`,
- * was das Scrollen von langen Formularen blockieren würde. Hier wird dies
- * für alle `q-dialog`-Kontexte überschrieben:
- *
- * 1. `overflow-x: hidden`  → Verhindert horizontalen Überlauf (z. B. durch breite Selects)
- * 2. `overflow-y: auto`    → Ermöglicht vertikales Scrollen bei langen Inhalten
- * 3. `max-height: 85vh`    → Begrenzung auf 85 % der Viewport-Höhe
- * 4. `.q-card__section`    → Erhält zusätzlich `max-height: 60vh` und eigenes `overflow-y: auto`
- *                          → So scrollt der Inhalt, während Toolbar und Actions statisch bleiben
- */
+// ------------------------------------------------------------
+// Dialogs
+// ------------------------------------------------------------
 .q-dialog {
   .q-card.glass {
-    // Überschreibe `overflow: hidden` aus der Basis-Regel:
-    // - Vertikales Scrollen erlauben (bei langen Formularen)
-    // - Horizontalen Überlauf verstecken (verhindert horizontale Scrollleiste)
-    overflow-x: hidden;
-    overflow-y: auto;
+    // Flex column: toolbar and actions stay fixed, the section is the only scroll area.
+    display: flex;
+    flex-direction: column;
     max-height: 85vh;
+    overflow: hidden;
 
-    box-shadow:
-      0 25px 60px rgba(0, 0, 0, 0.2),
-      0 0 0 1px rgba(255, 255, 255, 0.1);
-    border-radius: 1rem;
+    box-shadow: var(--it-shadow-lg);
+    border-radius: var(--it-radius-lg);
     min-width: 340px;
     max-width: 95vw;
 
-    // Dialog toolbar (title) – bleibt oben fixiert, scrollt nicht mit
     .q-toolbar {
-      background: rgba(255, 255, 255, 0.2);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 1rem 1rem 0 0;
+      flex: 0 0 auto;
+      background: var(--it-surface-soft);
+      border-bottom: 1px solid var(--it-border-soft);
+      border-radius: var(--it-radius-lg) var(--it-radius-lg) 0 0;
       font-weight: 600;
       font-size: 1.1rem;
-      color: rgba(40, 40, 40, 0.9);
+      color: var(--it-text);
     }
 
-    /**
-     * Scrollbarer Inhaltsbereich innerhalb des Dialogs.
-     *
-     * - `max-height: 60vh` → Beschränkt die Höhe, damit nicht der gesamte Dialog
-     *   den Bildschirm ausfüllt (Toolbar und Actions bleiben sichtbar)
-     * - `overflow-x: hidden` → Verhindert horizontales Scrollen durch breite Felder
-     * - `overflow-y: auto`   → Vertikales Scrollen bei langen Formularen
-     */
     .q-card__section {
-      max-height: 60vh;
+      flex: 1 1 auto;
+      // min-height:0 lets the flex item shrink so overflow scrolling actually works.
+      min-height: 0;
       overflow-x: hidden;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
     }
 
-    // Dialog action buttons (Save / Cancel / Delete) – bleibt unten fixiert
     .q-card__actions {
-      border-top: 1px solid rgba(255, 255, 255, 0.15);
+      flex: 0 0 auto;
+      border-top: 1px solid var(--it-border-soft);
       padding: 12px 16px;
       gap: 8px;
     }
   }
 }
 
-/* ── Header ─────────────────────────────────────────────── */
+// ------------------------------------------------------------
+// Header / page safe areas (edge-to-edge)
+// ------------------------------------------------------------
+// Keep page content clear of the bottom navigation/gesture bar.
+.q-page-container {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
 .q-header.glass {
+  // `padding-top` (not margin) so Quasar reserves the extra height for the page.
+  padding-top: env(safe-area-inset-top);
   margin: 0.5rem 0.75rem 0 !important;
-  border-radius: 0.75rem !important;
+  border-radius: var(--it-radius) !important;
   box-shadow:
-    0 4px 24px rgba(31, 38, 135, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.6) !important;
+    var(--it-shadow),
+    inset 0 1px 0 var(--it-highlight) !important;
 
   .q-toolbar {
     min-height: 48px;
@@ -396,17 +472,21 @@ $colors: (
   }
 }
 
-/* ── Select / Dropdown Glass Styling ────────────────────── */
+// ------------------------------------------------------------
+// Menus
+// ------------------------------------------------------------
 .q-menu {
-  background: rgba(255, 255, 255, 0.85) !important;
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
-  border-radius: 12px;
+  background: var(--it-surface-strong) !important;
+  backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  border: 1px solid var(--it-border);
+  box-shadow: var(--it-shadow);
+  border-radius: var(--it-radius);
 }
 
-/* ── Utility Classes ────────────────────────────────────── */
+// ------------------------------------------------------------
+// Utility classes
+// ------------------------------------------------------------
 .thumpnail {
   height: 6rem;
   width: 6rem;
@@ -419,35 +499,62 @@ $colors: (
   object-fit: cover;
 }
 
-/* Border-radius helpers */
-.border-radius-all          { border-radius: 0.75rem; }
-.border-radius-left         { border-radius: 0.75rem 0 0 0.75rem; }
-.border-radius-right        { border-radius: 0 0.75rem 0.75rem 0; }
-.border-radius-top          { border-radius: 0.75rem 0.75rem 0 0; }
-.border-radius-bottom       { border-radius: 0 0 0.75rem 0.75rem; }
-.border-radius-top-left     { border-radius: 0.75rem 0 0 0; }
-.border-radius-top-right    { border-radius: 0 0.75rem 0 0; }
-.border-radius-bottom-right { border-radius: 0 0 0.75rem 0; }
-.border-radius-bottom-left  { border-radius: 0 0 0 0.75rem; }
+// Smaller photo preview on phones so form fields fit without excessive scrolling.
+@media (max-width: 599px) {
+  .thumpnail-input {
+    height: 9rem;
+    width: 9rem;
+  }
+}
 
-/* ── Quasar Chip Overrides ──────────────────────────────── */
+.border-radius-all {
+  border-radius: var(--it-radius);
+}
+.border-radius-left {
+  border-radius: var(--it-radius) 0 0 var(--it-radius);
+}
+.border-radius-right {
+  border-radius: 0 var(--it-radius) var(--it-radius) 0;
+}
+.border-radius-top {
+  border-radius: var(--it-radius) var(--it-radius) 0 0;
+}
+.border-radius-bottom {
+  border-radius: 0 0 var(--it-radius) var(--it-radius);
+}
+.border-radius-top-left {
+  border-radius: var(--it-radius) 0 0 0;
+}
+.border-radius-top-right {
+  border-radius: 0 var(--it-radius) 0 0;
+}
+.border-radius-bottom-right {
+  border-radius: 0 0 var(--it-radius) 0;
+}
+.border-radius-bottom-left {
+  border-radius: 0 0 0 var(--it-radius);
+}
+
+// ------------------------------------------------------------
+// Chips and inputs
+// ------------------------------------------------------------
 .q-chip {
   font-weight: 600;
 }
 
-/* ── Input Fields (General) ─────────────────────────────── */
 .q-field--outlined .q-field__control {
-  background: rgba(255, 255, 255, 0.25) !important;
+  background: var(--it-surface-soft) !important;
   border-radius: 10px;
   transition: all 0.2s ease;
 }
 
 .q-field--outlined.q-field--focused .q-field__control {
-  background: rgba(255, 255, 255, 0.4) !important;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+  background: var(--it-surface-hover) !important;
 }
 
-/* Scrollbar styling for the entire app */
+// ------------------------------------------------------------
+// Scrollbar
+// ------------------------------------------------------------
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -461,4 +568,23 @@ $colors: (
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(0, 0, 0, 0.2);
+}
+
+// ------------------------------------------------------------
+// Reduced motion: respect the OS preference
+// ------------------------------------------------------------
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .glass-btn:hover,
+  .q-card.glass:hover {
+    transform: none;
+  }
 }

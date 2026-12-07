@@ -1,4 +1,4 @@
-import { defineBoot } from '#q-app/wrappers';
+import { defineBoot } from '#q-app';
 import { QFile, QInput, QSelect } from 'quasar';
 // "async" is optional;
 // more info on params: https://v2.quasar.dev/quasar-cli-vite/boot-files
@@ -19,7 +19,6 @@ export default defineBoot(() => {
     stackLabel: true,
   });
 });
-/* eslint-disable @typescript-eslint/no-explicit-any */
 const SetComponentDefaults = <T>(component: any, defaults: Partial<T>): void => {
   Object.keys(defaults).forEach((prop: string) => {
     component.props[prop] =
@@ -34,4 +33,3 @@ const SetComponentDefaults = <T>(component: any, defaults: Partial<T>): void => 
           };
   });
 };
-/* eslint-enable @typescript-eslint/no-explicit-any */

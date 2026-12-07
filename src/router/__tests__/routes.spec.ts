@@ -57,7 +57,16 @@ describe('Router-Konfiguration', () => {
         .filter((r) => r.name)
         .map((r) => r.name as string)
         .sort();
-      expect(names).toEqual(['dashboard', 'fabrics', 'kindOfFabrics', 'patterns', 'projects']);
+      expect(names).toEqual([
+        'about',
+        'dashboard',
+        'fabrics',
+        'kindOfFabrics',
+        'licenses',
+        'patterns',
+        'projects',
+        'settings',
+      ]);
     });
   });
 });

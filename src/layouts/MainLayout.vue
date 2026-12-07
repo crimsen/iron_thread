@@ -2,46 +2,30 @@
   <q-layout view="lHh Lpr lFf">
     <q-header elevated class="glass border-radius-all q-ma-md">
       <q-toolbar>
-        <q-btn flat dense round icon="menu" aria-label="Menu" @click="toggleLeftDrawer" />
+        <q-btn flat dense round icon="menu" :aria-label="t('app.menu')" @click="toggleLeftDrawer" />
+        <q-toolbar-title class="text-weight-bold text-body1 q-ml-sm">
+          {{ t('app.name') }}
+        </q-toolbar-title>
       </q-toolbar>
     </q-header>
 
-    <q-drawer class="glass-drawer" v-model="leftDrawerOpen" :width="200">
+    <q-drawer class="glass-drawer" v-model="leftDrawerOpen" :width="220">
       <q-list>
-        <q-item-label header class="text-weight-bold text-uppercase text-grey-8 q-mt-md">Navigation</q-item-label>
-        <q-item clickable v-ripple :to="{ name: 'dashboard' }" exact>
+        <q-item-label header class="text-weight-bold text-uppercase text-grey-8 q-mt-md">
+          {{ t('app.name') }}
+        </q-item-label>
+        <q-item
+          v-for="link in navLinks"
+          :key="link.name"
+          clickable
+          v-ripple
+          :to="{ name: link.name }"
+          exact
+        >
           <q-item-section avatar>
-            <q-icon name="dashboard" />
+            <q-icon :name="link.icon" />
           </q-item-section>
-          <q-item-section>Dashboard</q-item-section>
-        </q-item>
-        <q-item clickable v-ripple :to="{ name: 'fabrics' }" exact>
-          <q-item-section avatar>
-            <q-icon name="inventory_2" />
-          </q-item-section>
-          <q-item-section>Fabrics</q-item-section>
-        </q-item>
-        <q-item clickable v-ripple :to="{ name: 'patterns' }" exact>
-          <q-item-section avatar>
-            <q-icon name="content_paste" />
-          </q-item-section>
-          <q-item-section>Patterns</q-item-section>
-        </q-item>
-        <q-item clickable v-ripple :to="{ name: 'projects' }" exact>
-          <q-item-section avatar>
-            <q-icon name="folder" />
-          </q-item-section>
-          <q-item-section>Projects</q-item-section>
-        </q-item>
-        <!--
-          Navigationslink zur Stoffarten-Verwaltung (Kind of Fabrics).
-          Verwendet das Icon 'category' und zeigt den Eintrag "Kind of Fabrics" an.
-        -->
-        <q-item clickable v-ripple :to="{ name: 'kindOfFabrics' }" exact>
-          <q-item-section avatar>
-            <q-icon name="category" />
-          </q-item-section>
-          <q-item-section>Kind of Fabrics</q-item-section>
+          <q-item-section>{{ t(link.label) }}</q-item-section>
         </q-item>
       </q-list>
     </q-drawer>
@@ -56,24 +40,32 @@
 /**
  * @file MainLayout.vue
  *
- * Haupt-Layout-Komponente der Anwendung.
- * Enthält:
- * - Eine Kopfzeile (q-header) mit einem Menü-Button zum Umschalten der Seitenleiste
- * - Eine Seitenleiste (q-drawer) mit der Hauptnavigation
- * - Den Inhaltsbereich (q-page-container) mit dem Router-View
+ * Haupt-Layout der Anwendung: Kopfzeile mit Titel, eine Navigations-Seitenleiste
+ * und der Inhaltsbereich (router-view). Theme- und Sprachwahl liegen auf der
+ * Einstellungsseite.
  *
- * Die Navigationseinträge verlinken auf die benannten Routes aus `src/router/routes.ts`.
- * Das Layout verwendet Quasar-Komponenten und das 'glass'-Designsystem.
+ * Alle sichtbaren Texte laufen über vue-i18n (Standard: Deutsch).
  */
 import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 /** Steuert die Sichtbarkeit der linken Seitenleiste (Drawer). */
 const leftDrawerOpen = ref(false);
 
-/**
- * Schaltet den linken Drawer um.
- * Wird vom Menü-Button in der Kopfzeile aufgeruf.*/
+const { t } = useI18n();
+
 function toggleLeftDrawer() {
   leftDrawerOpen.value = !leftDrawerOpen.value;
 }
+
+/** Navigationseinträge (Route-Name + Icon + i18n-Key). */
+const navLinks = [
+  { name: 'dashboard', icon: 'dashboard', label: 'nav.dashboard' },
+  { name: 'fabrics', icon: 'inventory_2', label: 'nav.fabrics' },
+  { name: 'patterns', icon: 'content_paste', label: 'nav.patterns' },
+  { name: 'projects', icon: 'folder', label: 'nav.projects' },
+  { name: 'kindOfFabrics', icon: 'category', label: 'nav.kindOfFabrics' },
+  { name: 'settings', icon: 'settings', label: 'nav.settings' },
+  { name: 'about', icon: 'info', label: 'nav.about' },
+] as const;
 </script>
