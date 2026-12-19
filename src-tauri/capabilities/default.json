@@ -7,8 +7,49 @@
   ],
   "permissions": [
     "core:default",
+    "opener:default",
+    "native-camera:allow-take-picture",
+    "native-camera:allow-pick-image",
+    "native-camera:allow-share-file",
+    "system-bars:allow-set-light-icons",
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [
+        {
+          "path": "$APPDATA/**"
+        }
+      ]
+    },
     "store:default",
     "sql:default",
-    "log:default"
+    "log:default",
+    "fs:default",
+    "core:image:allow-from-path",
+    "core:image:allow-from-bytes",
+    "fs:allow-appdata-read",
+    "fs:allow-appdata-write",
+    "fs:allow-mkdir",
+    "fs:allow-read-file",
+    "fs:allow-write-file",
+    "fs:allow-appdata-read-recursive",
+    "fs:allow-appdata-write-recursive",
+    "fs:allow-copy-file",
+    {
+      "identifier": "fs:scope",
+      "allow": [
+        {
+          "path": "$APPDATA/**"
+        },
+        {
+          "path": "$APPCACHE/**"
+        },
+        {
+          "path": "$RESOURCE/**"
+        },
+        {
+          "path": "$APPLocalData/**"
+        }
+      ]
+    }
   ]
 }

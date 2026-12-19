@@ -7,4 +7,10 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Splash-Screen: Verlauf Indigo → Violett (wie das App-Logo). -->
+    <color name="splash_bg_top">#16123a</color>
+    <color name="splash_bg_bottom">#6d4df2</color>
+    <!-- Einzelfarbe für den Android-12+-System-Splash (dort kein Verlauf möglich). -->
+    <color name="splash_bg_solid">#423096</color>
 </resources>

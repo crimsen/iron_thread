@@ -1,0 +1,217 @@
+<template>
+  <div class="column items-center" style="width: fit-content">
+    <!-- Photo frame: sized exactly to the image so overlays sit on the photo. -->
+    <div class="photo-frame relative-position">
+      <q-img
+        :class="`border-radius-all ${thumbnail ? 'thumpnail' : 'thumpnail-input'}`"
+        :src="computedImage"
+        @click="triggerCamera"
+      />
+      <!-- Löschen: nur wenn ein Bild vorhanden ist und nicht schreibgeschützt. -->
+      <q-btn
+        v-if="computedImage !== placeholderImage && !readonly"
+        class="glass-btn glass-bg-negative absolute-top-right"
+        icon="delete"
+        round
+        size="sm"
+        style="z-index: 999; pointer-events: auto; top: -6px; right: -6px"
+        @click.stop="deleteImage"
+      />
+      <!-- Original (volle Qualität) teilen/öffnen -->
+      <q-btn
+        v-if="modelValue"
+        class="glass-btn absolute-top-left"
+        icon="share"
+        round
+        size="sm"
+        style="z-index: 999; pointer-events: auto; top: -6px; left: -6px"
+        @click.stop="shareOriginal"
+      >
+        <q-tooltip>{{ t('fabrics.download') }}</q-tooltip>
+      </q-btn>
+      <slot></slot>
+    </div>
+
+    <!-- Aufnahme-Aktionen: Kamera oder Galerie (klar getrennt) -->
+    <div v-if="!readonly" class="column items-center q-mt-sm q-gutter-xs">
+      <q-btn
+        class="glass-btn glass-bg-primary glass-text border-radius-all"
+        icon="photo_camera"
+        :label="t('fabrics.takePhoto')"
+        @click="triggerTakePhoto"
+      />
+      <q-btn
+        class="glass-btn glass-text border-radius-all"
+        icon="photo_library"
+        :label="t('fabrics.fromGallery')"
+        @click="triggerGallery"
+      />
+    </div>
+
+    <!-- Versteckter Kamera-Input (erzwingt die Kamera) -->
+    <q-file
+      v-if="!readonly"
+      ref="cameraInputRef"
+      accept="image/*"
+      v-model="imageFile"
+      style="position: fixed; left: -10000px; top: 0; width: 1px; height: 1px; opacity: 0"
+      capture="environment"
+    />
+    <!-- Versteckter Galerie-Input -->
+    <q-file
+      v-if="!readonly"
+      ref="galleryInputRef"
+      accept="image/*"
+      v-model="imageFile"
+      style="position: fixed; left: -10000px; top: 0; width: 1px; height: 1px; opacity: 0"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * @file GenericPhoto.vue
+ *
+ * Universelle Komponente zum Anzeigen und Aufnehmen/Hochladen eines einzelnen Fotos.
+ * Unterstützt:
+ * - Anzeige eines bereits gespeicherten Bildes (über modelValue = Dateipfad)
+ * - Lokale Vorschau per Object URL sofort nach der Aufnahme/Auswahl
+ * - Getrennte Aktionen: „Foto aufnehmen“ (Kamera) und „Aus Galerie wählen“
+ * - Löschen und Teilen/Öffnen des Originals
+ *
+ * @emits update:file – Wird gefeuert, wenn eine neue Datei gewählt oder gelöscht wird.
+ */
+
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import { pickImageToDisk, shareFile, takePhotoToDisk } from 'src/utils';
+import type { QFile } from 'quasar';
+
+const { t } = useI18n();
+
+const modelValue = defineModel<string | null>();
+
+const props = defineProps<{
+  readonly?: boolean;
+  thumbnail?: boolean;
+  /** Subdir under the app data dir where a natively captured photo is stored. */
+  subdir?: string;
+}>();
+
+const emit = defineEmits<{
+  'update:file': [data: File | undefined];
+  'update:path': [path: string | undefined];
+}>();
+
+/** Referenzen auf die versteckten q-file-Inputs (Kamera / Galerie). */
+const cameraInputRef = ref<QFile>();
+const galleryInputRef = ref<QFile>();
+
+/** Das vom Benutzer gewählte File-Objekt (v-model beider q-files). */
+const imageFile = ref<File>();
+
+/** Pfad eines per nativer Kamera aufgenommenen Fotos (bereits auf der Platte). */
+const capturedPath = ref<string | null>(null);
+
+/** Temporäre Object-URL für die lokale Vorschau. */
+const localPreviewUrl = ref<string | null>(null);
+
+const placeholderImage = '/upload_fabric.png';
+
+const computedImage = computed<string>(() => {
+  if (localPreviewUrl.value) {
+    return localPreviewUrl.value;
+  }
+  if (capturedPath.value) {
+    return convertFileSrc(capturedPath.value);
+  }
+  if (modelValue.value) {
+    return convertFileSrc(modelValue.value);
+  }
+  return placeholderImage;
+});
+
+watch(imageFile, (newFile) => {
+  if (localPreviewUrl.value) {
+    URL.revokeObjectURL(localPreviewUrl.value);
+    localPreviewUrl.value = null;
+  }
+  if (newFile) {
+    localPreviewUrl.value = URL.createObjectURL(newFile);
+  }
+  emit('update:file', newFile ?? undefined);
+});
+
+onBeforeUnmount(() => {
+  if (localPreviewUrl.value) {
+    URL.revokeObjectURL(localPreviewUrl.value);
+    localPreviewUrl.value = null;
+  }
+});
+
+/** Öffnet die Kamera (WebView-Input, Fallback). */
+const triggerCamera = () => {
+  if (props.readonly) return;
+  cameraInputRef.value?.pickFiles();
+};
+
+/**
+ * Nimmt ein Foto mit der nativen System-Kamera auf. Ist die native Kamera nicht
+ * verfügbar (z. B. Desktop), wird der Kamera-Input als Fallback genutzt.
+ */
+const triggerTakePhoto = async () => {
+  if (props.readonly) return;
+  const path = await takePhotoToDisk(props.subdir ?? 'fabric');
+  if (path) {
+    capturedPath.value = path;
+    emit('update:path', path);
+    return;
+  }
+  cameraInputRef.value?.pickFiles();
+};
+
+/** Öffnet die Galerie/Dateiauswahl (zuerst der native Picker, sonst Web-Input). */
+const triggerGallery = async () => {
+  if (props.readonly) return;
+  const path = await pickImageToDisk(props.subdir ?? 'fabric');
+  if (path) {
+    capturedPath.value = path;
+    emit('update:path', path);
+    return;
+  }
+  galleryInputRef.value?.pickFiles();
+};
+
+const deleteImage = () => {
+  if (capturedPath.value) {
+    capturedPath.value = null;
+    emit('update:path', undefined);
+    return;
+  }
+  if (localPreviewUrl.value) {
+    URL.revokeObjectURL(localPreviewUrl.value);
+    localPreviewUrl.value = null;
+    imageFile.value = undefined;
+    emit('update:file', undefined);
+    return;
+  }
+  if (modelValue.value) {
+    modelValue.value = null;
+    emit('update:file', undefined);
+  }
+};
+
+/** Öffnet das Originalfoto (volle Qualität) über das System zum Teilen/Ansehen. */
+const shareOriginal = async () => {
+  if (!modelValue.value) return;
+  await shareFile(modelValue.value);
+};
+</script>
+
+<style lang="scss" scoped>
+.photo-frame {
+  width: fit-content;
+  margin: 0 auto;
+}
+</style>

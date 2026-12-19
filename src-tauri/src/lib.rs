@@ -1,6 +1,3 @@
-// mod entities;
-
-use log::LevelFilter;
 use sea_orm::DatabaseConnection;
 use tauri::Manager;
 use tauri_plugin_log::{Target, TargetKind};
@@ -11,32 +8,83 @@ pub struct DbState {
 
 mod commands;
 mod database;
+mod dtos;
 mod entities;
+mod error;
+mod utils;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Install a process-default rustls crypto provider. reqwest (pulled by tauri
+    // on Android/iOS) is built without a bundled provider and panics otherwise.
+    // `ring` is used because sqlx/rustls already compile it; aws-lc-rs would add a
+    // second provider and a heavier Android toolchain. Deprecation = no post-quantum.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_native_camera::init())
+        .plugin(tauri_plugin_fs::init())
         .plugin(
             tauri_plugin_log::Builder::default()
                 .targets([
                     Target::new(TargetKind::Stdout),
                     Target::new(TargetKind::LogDir { file_name: None }),
-                    #[cfg(not(target_os = "android"))]
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     Target::new(TargetKind::Webview),
                 ])
                 .level(log::LevelFilter::Debug)
+                // .level_for("iron_thread", log::LevelFilter::Debug)
                 .build(),
         )
         .plugin(tauri_plugin_sql::Builder::new().build())
         .plugin(tauri_plugin_store::Builder::new().build())
+        .plugin(tauri_plugin_system_bars::init())
         .setup(|app| {
             let db = tauri::async_runtime::block_on(database::init(app))?;
-            app.manage(DbState { db });
+            app.manage(DbState { db: db.clone() });
+
+            // Convert stored absolute paths to relative first (base-independent),
+            // so the cleanup below can never mass-delete on a changed container path.
+            if let Err(e) = tauri::async_runtime::block_on(crate::utils::fotos::normalize_file_paths(
+                app.handle(),
+                &db,
+            )) {
+                log::error!("normalize_file_paths failed: {}", e);
+            }
+
+            // Recover disk space from files no longer referenced by DB (best effort).
+            if let Err(e) = tauri::async_runtime::block_on(crate::utils::fotos::cleanup_orphaned_files(
+                app.handle(),
+                &db,
+            )) {
+                log::error!("cleanup_orphaned_files failed: {}", e);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::fabric_commands::get_fabrics,
-            commands::fabric_commands::save_fabric
+            commands::fabric_commands::get_hidden_fabrics,
+            commands::fabric_commands::save_fabric,
+            commands::fabric_commands::delete_fabric,
+            commands::fabric_commands::restore_fabric,
+            commands::fabric_commands::purge_hidden_unused_fabrics,
+            commands::kind_of_fabric_commands::get_kind_of_fabrics,
+            commands::kind_of_fabric_commands::save_kind_of_fabric,
+            commands::kind_of_fabric_commands::delete_kind_of_fabric,
+            commands::project_commands::get_projects,
+            commands::project_commands::save_project,
+            commands::project_commands::delete_project,
+            commands::project_commands::delete_project_photo,
+            commands::fabric_x_project_commands::save_fabric_x_project,
+            commands::fabric_x_project_commands::get_fabric_x_projects,
+            commands::file_commands::cleanup_orphaned_files,
+            commands::file_commands::store_captured_photo,
+            commands::file_commands::shrink_photo,
+            commands::pattern_commands::get_patterns,
+            commands::pattern_commands::save_pattern,
+            commands::pattern_commands::delete_pattern,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -44,7 +92,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::entities::{fabric, fabric_x_project, project};
+    use super::entities::*;
     use ts_rs::{Config, TS};
 
     #[test]
@@ -53,5 +101,9 @@ mod tests {
         let _ = fabric::Model::export_all(&config);
         let _ = project::Model::export_all(&config);
         let _ = fabric_x_project::Model::export_all(&config);
+        let _ = pattern::Model::export_all(&config);
+        let _ = pattern_x_project::Model::export_all(&config);
+        let _ = kind_of_fabric::Model::export_all(&config);
+        let _ = file::Model::export_all(&config);
     }
 }

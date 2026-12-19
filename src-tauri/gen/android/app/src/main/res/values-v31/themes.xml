@@ -1,0 +1,11 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      Android 12+ (API 31): Der System-Splash wird von der Plattform gezeichnet.
+      Dort ist nur eine einfarbige Hintergrundfarbe möglich – abgestimmt auf den
+      Verlauf; das Logo dient als Splash-Icon.
+    -->
+    <style name="Theme.iron_thread" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/splash_bg_solid</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+    </style>
+</resources>

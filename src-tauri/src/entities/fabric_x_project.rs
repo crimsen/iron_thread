@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub struct Entity;
 
 impl EntityName for Entity {
-    fn table_name(&self) -> &str {
+    fn table_name(&self) -> &'static str {
         "fabric_x_project"
     }
 }
@@ -18,23 +18,24 @@ impl EntityName for Entity {
     PartialEq,
     DeriveModel,
     DeriveActiveModel,
-    Eq,
     Serialize,
     Deserialize,
     ts_rs :: TS,
 )]
 #[serde(rename_all = "camelCase")]
 #[ts(rename = "FabricXProject")]
-#[ts(export_to = "../src/types/fabricXProject.ts")]
+#[ts(export_to = "../../src/types/fabricXProject.ts")]
 pub struct Model {
     pub fabric_id: i32,
     pub project_id: i32,
+    pub fabric_length: Option<f32>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
 pub enum Column {
     FabricId,
     ProjectId,
+    FabricLength,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -62,6 +63,7 @@ impl ColumnTrait for Column {
         match self {
             Self::FabricId => ColumnType::Integer.def(),
             Self::ProjectId => ColumnType::Integer.def(),
+            Self::FabricLength => ColumnType::Float.def().null(),
         }
     }
 }

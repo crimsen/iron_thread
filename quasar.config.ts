@@ -1,7 +1,7 @@
 // Configuration for your app
 // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file
 
-import { defineConfig } from '#q-app/wrappers';
+import { defineConfig } from '#q-app';
 import { fileURLToPath } from 'node:url';
 
 export default defineConfig((ctx) => {
@@ -12,7 +12,7 @@ export default defineConfig((ctx) => {
     // app boot file (/src/boot)
     // --> boot files are part of "main.js"
     // https://v2.quasar.dev/quasar-cli-vite/boot-files
-    boot: ['defineDefaults', 'i18n'],
+    boot: ['defineDefaults', 'i18n', 'settings'],
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#css
     css: ['app.scss'],
@@ -36,6 +36,15 @@ export default defineConfig((ctx) => {
       target: {
         browser: ['es2022', 'firefox115', 'chrome115', 'safari14'],
         node: 'node20',
+      },
+
+      // Bare folder aliases used across the app (v3 only injects `@/` and `#q-app`).
+      // Adding them here keeps Vite and the generated .quasar/tsconfig.json in sync.
+      alias: {
+        src: ctx.appPaths.srcDir,
+        components: ctx.appPaths.resolve.app('src/components'),
+        layouts: ctx.appPaths.resolve.app('src/layouts'),
+        pages: ctx.appPaths.resolve.app('src/pages'),
       },
 
       typescript: {
@@ -85,9 +94,8 @@ export default defineConfig((ctx) => {
           'vite-plugin-checker',
           {
             vueTsc: true,
-            eslint: {
-              lintCommand: 'eslint -c ./eslint.config.js "./src/**/*.{ts,js,mjs,cjs,vue}"',
-              useFlatConfig: true,
+            oxlint: {
+              lintCommand: 'oxlint src',
             },
           },
           { server: false },
@@ -117,7 +125,7 @@ export default defineConfig((ctx) => {
       // Quasar plugins
       //   components: [
       // ],
-      plugins: [],
+      plugins: ['Notify'],
     },
 
     // animations: 'all', // --- includes all animations

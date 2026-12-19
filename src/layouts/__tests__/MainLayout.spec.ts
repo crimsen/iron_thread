@@ -1,0 +1,85 @@
+/**
+ * Tests für das MainLayout.
+ *
+ * Prüft, ob Kopfzeile, Navigation und Theme-/Sprachumschalter gerendert werden
+ * und die Navigationseinträge vorhanden sind.
+ *
+ * @vitest-environment happy-dom
+ */
+
+import { describe, it, expect, vi } from 'vitest';
+import { mount } from '@vue/test-utils';
+import MainLayout from 'src/layouts/MainLayout.vue';
+
+// useQuasar wird nicht über den echten Quasar-Plugin benötigt.
+vi.mock('quasar', () => ({
+  useQuasar: () => ({ dark: { isActive: false, toggle: vi.fn() } }),
+}));
+
+const globalStubs = {
+  stubs: {
+    'q-layout': { template: '<div class="stub-q-layout"><slot /></div>' },
+    'q-header': { template: '<header class="stub-q-header"><slot /></header>' },
+    'q-toolbar': { template: '<div class="stub-q-toolbar"><slot /></div>' },
+    'q-toolbar-title': { template: '<div class="stub-q-toolbar-title"><slot /></div>' },
+    'q-btn': {
+      template: '<button class="stub-q-btn"><slot /></button>',
+    },
+    'q-btn-dropdown': { template: '<div class="stub-q-btn-dropdown"><slot /></div>' },
+    'q-tooltip': { template: '<span class="stub-q-tooltip"><slot /></span>' },
+    'q-drawer': {
+      template: '<div class="stub-q-drawer"><slot /></div>',
+      props: ['modelValue'],
+    },
+    'q-list': { template: '<div class="stub-q-list"><slot /></div>' },
+    'q-item': {
+      template: '<div class="stub-q-item"><slot /></div>',
+      props: ['to'],
+    },
+    'q-item-section': {
+      template: '<div class="stub-q-item-section"><slot /></div>',
+      props: ['avatar'],
+    },
+    'q-item-label': {
+      template: '<div class="stub-q-item-label"><slot /></div>',
+      props: ['header'],
+    },
+    'q-icon': { template: '<span class="stub-q-icon">{{ name }}</span>', props: ['name'] },
+    'q-page-container': { template: '<main class="stub-page-container"><slot /></main>' },
+    'router-view': { template: '<div class="stub-router-view" />' },
+  },
+  directives: {
+    ripple: {
+      mounted: vi.fn(),
+    },
+  },
+};
+
+describe('MainLayout.vue', () => {
+  it('rendert die Komponente ohne Fehler', () => {
+    const wrapper = mount(MainLayout, { global: globalStubs });
+    expect(wrapper.exists()).toBe(true);
+  });
+
+  it('enthält einen Navigationsbereich', () => {
+    const wrapper = mount(MainLayout, { global: globalStubs });
+    expect(wrapper.find('.stub-q-list').exists()).toBe(true);
+  });
+
+  it('enthält alle Navigationslinks (deutsch)', () => {
+    const wrapper = mount(MainLayout, { global: globalStubs });
+    const text = wrapper.text();
+    expect(text).toContain('Übersicht');
+    expect(text).toContain('Stoffe');
+    expect(text).toContain('Schnittmuster');
+    expect(text).toContain('Projekte');
+    expect(text).toContain('Stoffarten');
+  });
+
+  it('enthält das Category-Icon für den Stoffarten-Link', () => {
+    const wrapper = mount(MainLayout, { global: globalStubs });
+    const iconElements = wrapper.findAll('.stub-q-icon');
+    const hasCategoryIcon = iconElements.some((el) => el.text() === 'category');
+    expect(hasCategoryIcon).toBe(true);
+  });
+});

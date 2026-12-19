@@ -1,11 +1,14 @@
 #!/bin/bash
 
 # 1. Entities generieren (wie gehabt)
+# Benötigt sea-orm-cli ^2 (cargo install sea-orm-cli@^2.0)
+# --big-integer-type=i32 erhält die i32-Primärschlüssel (SeaORM 2 mappt SQLite-integer sonst auf i64)
 sea-orm-cli generate entity \
-    --database-url sqlite://./dev.sqlite \
+    --database-url sqlite://./dev.db \
     --output-dir src/entities \
     --with-serde both \
     --expanded-format \
+    --big-integer-type=i32 \
     --model-extra-derives ts_rs::TS \
     --model-extra-attributes 'ts(export), serde(rename_all = "camelCase")'
 #, ts(rename_all = "camelCase")
@@ -30,6 +33,7 @@ for file in src/entities/*.rs; do
         # Füge das #[ts(rename = "PascalName")] Attribut ÜBER dem Struct ein
         # Wir suchen nach der Zeile mit 'pub struct Model' und fügen das Attribut davor ein
         sed -i "/pub struct Model/i #[ts(rename = \"$pascal_name\")]" "$file"
-        sed -i "/pub struct Model/i #[ts(export_to=\"../src/types/${js_file_name}.ts\")]" "$file"
+        sed -i "/pub struct Model/i #[ts(export_to=\"../../src/types/${js_file_name}.ts\")]" "$file"
+        rustfmt $file
     fi
 done

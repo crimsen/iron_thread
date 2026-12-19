@@ -1,0 +1,280 @@
+import { PHOTO_QUALITY_PRESETS, useSettingsStore } from 'src/stores/settingsStore';
+
+/**
+ * Convert file object to base64 data url string.
+ * @deprecated Kept for backwards compatibility; the app now streams files to
+ *   disk via {@link saveFileToDisk} to avoid base64 memory overhead on mobile.
+ */
+export const toBase64 = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
+    reader.onload = () => {
+      resolve(reader.result as string);
+    };
+    reader.onerror = reject;
+  });
+
+/** Log an error to the native log (best effort, no throw). */
+const logError = async (message: string): Promise<void> => {
+  try {
+    const { error } = await import('@tauri-apps/plugin-log');
+    await error(message);
+  } catch {
+    /* ignore */
+  }
+};
+
+/**
+ * Stream a file directly to the app data directory using the Tauri FS plugin.
+ *
+ * The original bytes are written **unchanged** (no downscale/re-encode), so the
+ * full-quality file is kept for download/sharing; the backend later generates a
+ * smaller preview for fast display. Streaming avoids loading the file into the
+ * JS heap, preventing OOM crashes on large phone photos/PDFs.
+ *
+ * @param file - The File to save
+ * @param subdir - Subdirectory under the app data dir (e.g. 'fabric', 'project', 'pattern')
+ * @param fallbackExt - Extension to use if the filename has none
+ * @returns Promise resolving to the absolute path of the saved file
+ */
+export const saveFileToDisk = async (
+  file: File,
+  subdir: string,
+  fallbackExt = 'bin',
+): Promise<string> => {
+  const { appDataDir, join } = await import('@tauri-apps/api/path');
+  const { mkdir, writeFile } = await import('@tauri-apps/plugin-fs');
+
+  const dir = await join(await appDataDir(), subdir);
+  await mkdir(dir, { recursive: true });
+
+  const ext = (file.name.split('.').pop() || fallbackExt).toLowerCase();
+  const filePath = await join(dir, `${crypto.randomUUID()}.${ext}`);
+  await writeFile(filePath, file.stream());
+  return filePath;
+};
+
+/**
+ * Save a PDF file directly to the app data directory.
+ * @deprecated Use {@link saveFileToDisk} directly.
+ */
+export const savePdfToDisk = (file: File): Promise<string> =>
+  saveFileToDisk(file, 'pattern', 'pdf');
+
+/**
+ * Downscale a stored photo in place according to the user's photo-quality setting.
+ * The heavy lifting runs in Rust (`shrink_photo`), so saving a big camera photo stays fast.
+ * @returns The path (unchanged when the setting is `original` or the file cannot be shrunk).
+ */
+const shrinkStoredPhoto = async (path: string): Promise<string> => {
+  const { photoQuality } = useSettingsStore();
+  if (photoQuality === 'original') return path;
+  const { maxDimension, quality } = PHOTO_QUALITY_PRESETS[photoQuality];
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('shrink_photo', { path, maxDimension, quality });
+  } catch (e) {
+    console.warn('shrinkStoredPhoto: keeping the original size', e);
+    await logError(`shrinkStoredPhoto failed: ${String(e)}`);
+  }
+  return path;
+};
+
+/**
+ * Save a photo to the app data dir, optionally downscaled (see {@link saveFileToDisk}
+ * and the `photoQuality` setting).
+ * @param subdir - Subdirectory under the app data dir (e.g. 'fabric', 'project')
+ */
+export const savePhotoToDisk = async (file: File, subdir: string): Promise<string> =>
+  shrinkStoredPhoto(await saveFileToDisk(file, subdir, 'jpg'));
+
+/**
+ * Renders the first page of a PDF to a small PNG sidecar used as a thumbnail.
+ *
+ * Android's system WebView cannot render PDFs in `<object>`/`<embed>`, so a
+ * raster thumbnail is generated once at upload time. The thumbnail path is
+ * derived deterministically from the PDF path (`<uuid>.pdf` -> `<uuid>.thumb.png`).
+ *
+ * @returns The thumbnail path, or `null` when rendering is not possible.
+ */
+export const generatePdfThumbnail = async (pdfPath: string): Promise<string | null> => {
+  try {
+    const pdfjs = await import('pdfjs-dist');
+    const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+    pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+    const { convertFileSrc } = await import('@tauri-apps/api/core');
+    const doc = await pdfjs.getDocument({ url: convertFileSrc(pdfPath) }).promise;
+    const page = await doc.getPage(1);
+
+    const baseViewport = page.getViewport({ scale: 1 });
+    const scale = 200 / baseViewport.width;
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+
+    await page.render({ canvas, canvasContext: context, viewport }).promise;
+
+    const blob: Blob | null = await new Promise((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/png'),
+    );
+    if (!blob) return null;
+
+    const thumbPath = pdfPath.replace(/\.pdf$/i, '.thumb.png');
+    const { writeFile } = await import('@tauri-apps/plugin-fs');
+    await writeFile(thumbPath, new Uint8Array(await blob.arrayBuffer()));
+    return thumbPath;
+  } catch (e) {
+    console.warn('generatePdfThumbnail: could not render thumbnail', e);
+    return null;
+  }
+};
+
+/**
+ * Derives the deterministic thumbnail path for a PDF file.
+ * @returns The thumbnail path, or `null` if the path is not a `.pdf`.
+ */
+export const pdfThumbnailPath = (pdfPath: string | null): string | null =>
+  pdfPath && /\.pdf$/i.test(pdfPath) ? pdfPath.replace(/\.pdf$/i, '.thumb.png') : null;
+
+/**
+ * Take a photo with the device's **native camera app** (Android ACTION_IMAGE_CAPTURE,
+ * iOS UIImagePickerController) through the local `native-camera` Tauri plugin.
+ * @returns The absolute path of the captured JPEG (app cache dir), or `null` on
+ *   cancellation / when no native camera is available (e.g. desktop).
+ */
+export const takeNativePhoto = async (): Promise<string | null> => {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const res = await invoke<{ path: string }>('plugin:native-camera|take_picture');
+    return res?.path ?? null;
+  } catch (e) {
+    console.warn('takeNativePhoto: native camera unavailable', e);
+    await logError(`takeNativePhoto failed: ${String(e)}`);
+    return null;
+  }
+};
+
+/**
+ * Move a captured/picked temp photo into the app data dir and return the new path.
+ * The copy runs in **Rust** (`store_captured_photo`) so it is not subject to the
+ * frontend FS-plugin scopes, which reject the app-cache path on iOS.
+ */
+export const storeCapturedPhoto = async (
+  sourcePath: string,
+  subdir: string,
+): Promise<string | null> => {
+  try {
+    const ext = (sourcePath.split('.').pop() || 'jpg').toLowerCase();
+    const filename = `${crypto.randomUUID()}.${ext}`;
+    const { invoke } = await import('@tauri-apps/api/core');
+    const stored = await invoke<string>('store_captured_photo', {
+      sourcePath,
+      subdir,
+      filename,
+    });
+    return shrinkStoredPhoto(stored);
+  } catch (e) {
+    console.error('storeCapturedPhoto: could not store the captured photo', e);
+    await logError(`storeCapturedPhoto failed: ${String(e)}`);
+    return null;
+  }
+};
+
+/**
+ * Take a photo with the native camera and store it permanently.
+ * @returns The final path in `$APPDATA/<subdir>`, or `null` if unavailable/cancelled.
+ */
+export const takePhotoToDisk = async (subdir: string): Promise<string | null> => {
+  const temp = await takeNativePhoto();
+  if (!temp) return null;
+  return storeCapturedPhoto(temp, subdir);
+};
+
+/**
+ * Pick an image from the device **photo library** via the native picker and store
+ * it permanently in `$APPDATA/<subdir>`.
+ * @returns The final path, or `null` if unavailable/cancelled (caller falls back
+ *   to the web file input).
+ */
+export const pickImageToDisk = async (subdir: string): Promise<string | null> => {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const res = await invoke<{ path: string }>('plugin:native-camera|pick_image');
+    const temp = res?.path ?? null;
+    if (!temp) return null;
+    return storeCapturedPhoto(temp, subdir);
+  } catch (e) {
+    console.warn('pickImageToDisk: native picker unavailable', e);
+    await logError(`pickImageToDisk failed: ${String(e)}`);
+    return null;
+  }
+};
+
+/**
+ * Share a file via the system share sheet (mobile) or open it with the default
+ * app as a fallback.
+ */
+export const shareFile = async (path: string): Promise<void> => {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('plugin:native-camera|share_file', { path });
+  } catch (e) {
+    console.warn('shareFile: native share unavailable, falling back to opener', e);
+    const { openPath } = await import('@tauri-apps/plugin-opener');
+    await openPath(path);
+  }
+};
+
+// ── Unit / currency formatting ──────────────────────────────────────────────
+/** Length dimension units supported by the settings page. */
+export type LengthUnit = 'm' | 'cm' | 'in';
+
+/** Factor to convert one unit into meters (canonical base unit). */
+const METERS_PER_UNIT: Record<LengthUnit, number> = { m: 1, cm: 0.01, in: 0.0254 };
+/** Decimals used when formatting a length in the given unit. */
+const UNIT_DECIMALS: Record<LengthUnit, number> = { m: 1, cm: 0, in: 1 };
+
+/** Convert a canonical meter value into the given display unit. */
+export const fromMeters = (meters: number, unit: LengthUnit): number =>
+  meters / METERS_PER_UNIT[unit];
+/** Convert a value in the given unit back into canonical meters. */
+export const toMeters = (value: number, unit: LengthUnit): number => value * METERS_PER_UNIT[unit];
+
+/** Convert a canonical price per meter into a price per the given unit (e.g. €/m → €/cm). */
+export const priceFromMeters = (pricePerMeter: number, unit: LengthUnit): number =>
+  pricePerMeter * METERS_PER_UNIT[unit];
+/** Convert a price per the given unit back into a canonical price per meter. */
+export const priceToMeters = (pricePerUnit: number, unit: LengthUnit): number =>
+  pricePerUnit / METERS_PER_UNIT[unit];
+
+/** Format a canonical meter value for display, e.g. `1.5 m` / `150 cm` / `59.1 in`. */
+export const formatLength = (meters: number | null | undefined, unit: LengthUnit): string => {
+  if (meters == null) return '—';
+  return `${fromMeters(meters, unit).toFixed(UNIT_DECIMALS[unit])} ${unit}`;
+};
+
+/** Format a canonical meter value as a plain number string (unit shown separately). */
+export const formatUnitValue = (meters: number | null | undefined, unit: LengthUnit): string => {
+  if (meters == null) return '';
+  return fromMeters(meters, unit).toFixed(UNIT_DECIMALS[unit]);
+};
+
+/** Format a monetary value using the given currency and locale. */
+export const formatCurrency = (
+  value: number | null | undefined,
+  currency: string,
+  locale = 'de',
+): string => {
+  if (value == null) return '—';
+  try {
+    return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(value);
+  } catch {
+    return `${value.toFixed(2)} ${currency}`;
+  }
+};

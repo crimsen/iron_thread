@@ -1,14 +1,32 @@
 <template>
   <q-layout view="lHh Lpr lFf">
-    <q-header elevated>
+    <q-header elevated class="glass border-radius-all q-ma-md">
       <q-toolbar>
-        <q-btn flat dense round icon="menu" aria-label="Menu" @click="toggleLeftDrawer" />
+        <q-btn flat dense round icon="menu" :aria-label="t('app.menu')" @click="toggleLeftDrawer" />
+        <q-toolbar-title class="text-weight-bold text-body1 q-ml-sm">
+          {{ t('app.name') }}
+        </q-toolbar-title>
       </q-toolbar>
     </q-header>
 
-    <q-drawer v-model="leftDrawerOpen" show-if-above bordered>
+    <q-drawer class="glass-drawer" v-model="leftDrawerOpen" :width="220">
       <q-list>
-        <!--        <q-item-label header>  </q-item-label>-->
+        <q-item-label header class="text-weight-bold text-uppercase text-grey-8 q-mt-md">
+          {{ t('app.name') }}
+        </q-item-label>
+        <q-item
+          v-for="link in navLinks"
+          :key="link.name"
+          clickable
+          v-ripple
+          :to="{ name: link.name }"
+          exact
+        >
+          <q-item-section avatar>
+            <q-icon :name="link.icon" />
+          </q-item-section>
+          <q-item-section>{{ t(link.label) }}</q-item-section>
+        </q-item>
       </q-list>
     </q-drawer>
 
@@ -19,11 +37,35 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * @file MainLayout.vue
+ *
+ * Haupt-Layout der Anwendung: Kopfzeile mit Titel, eine Navigations-Seitenleiste
+ * und der Inhaltsbereich (router-view). Theme- und Sprachwahl liegen auf der
+ * Einstellungsseite.
+ *
+ * Alle sichtbaren Texte laufen über vue-i18n (Standard: Deutsch).
+ */
 import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 
+/** Steuert die Sichtbarkeit der linken Seitenleiste (Drawer). */
 const leftDrawerOpen = ref(false);
+
+const { t } = useI18n();
 
 function toggleLeftDrawer() {
   leftDrawerOpen.value = !leftDrawerOpen.value;
 }
+
+/** Navigationseinträge (Route-Name + Icon + i18n-Key). */
+const navLinks = [
+  { name: 'dashboard', icon: 'dashboard', label: 'nav.dashboard' },
+  { name: 'fabrics', icon: 'inventory_2', label: 'nav.fabrics' },
+  { name: 'patterns', icon: 'content_paste', label: 'nav.patterns' },
+  { name: 'projects', icon: 'folder', label: 'nav.projects' },
+  { name: 'kindOfFabrics', icon: 'category', label: 'nav.kindOfFabrics' },
+  { name: 'settings', icon: 'settings', label: 'nav.settings' },
+  { name: 'about', icon: 'info', label: 'nav.about' },
+] as const;
 </script>

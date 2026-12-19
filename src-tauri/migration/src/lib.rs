@@ -1,12 +1,34 @@
 pub use sea_orm_migration::prelude::*;
 
 mod m20220101_000001_create_table;
+mod m20260227_115403_fill_kind_of_fabric;
+mod m20260401_072415_add_fabric_length_to_fabric_x_project;
+mod m20260408_074450_add_fotopath;
+mod m20260408_183817_add_pattern_path;
+mod m20260409_190015_update_project_for_fotos;
+mod m20260410_000001_unify_file_table;
+mod m20261206_000001_add_preview_path;
+mod m20261207_000001_add_preset_key;
+mod m20261207_000002_add_fabric_total_costs;
+mod m20261207_000003_add_fabric_hidden;
 
 pub struct Migrator;
 
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(m20220101_000001_create_table::Migration)]
+        vec![
+            Box::new(m20220101_000001_create_table::Migration),
+            Box::new(m20260227_115403_fill_kind_of_fabric::Migration),
+            Box::new(m20260401_072415_add_fabric_length_to_fabric_x_project::Migration),
+            Box::new(m20260408_074450_add_fotopath::Migration),
+            Box::new(m20260408_183817_add_pattern_path::Migration),
+            Box::new(m20260409_190015_update_project_for_fotos::Migration),
+            Box::new(m20260410_000001_unify_file_table::Migration),
+            Box::new(m20261206_000001_add_preview_path::Migration),
+            Box::new(m20261207_000001_add_preset_key::Migration),
+            Box::new(m20261207_000002_add_fabric_total_costs::Migration),
+            Box::new(m20261207_000003_add_fabric_hidden::Migration),
+        ]
     }
 }
