@@ -227,6 +227,14 @@ export default {
     widthUnit: 'Einheit Breite',
     currency: 'Währung',
     fabrics: 'Stoffe',
+    media: 'Fotos',
+    photoQuality: 'Foto-Qualität',
+    photoQualityHint:
+      'Kleinere Stufen speichern Fotos schneller und brauchen weniger Platz. Die volle Größe lohnt sich, wenn du Fotos stark vergrößern oder ausdrucken willst.',
+    photoQualityOriginal: 'Original (volle Größe)',
+    photoQualityHigh: 'Hoch (bis 2560 px)',
+    photoQualityMedium: 'Mittel (bis 1600 px)',
+    photoQualityLow: 'Niedrig (bis 1024 px)',
     autoDeleteUnusedFabrics: 'Nicht mehr verwendete ausgeblendete Stoffe automatisch löschen',
     autoDeleteUnusedFabricsHint:
       'Ausgeblendete Stoffe werden endgültig gelöscht, sobald sie in keinem Projekt mehr verwendet werden.',

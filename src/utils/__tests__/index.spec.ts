@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { DEFAULT_SETTINGS, applySettings } from 'src/stores/settingsStore';
 
 vi.mock('@tauri-apps/api/path', () => ({
   appDataDir: vi.fn().mockResolvedValue('/data/app'),
@@ -18,9 +19,14 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn().mockResolvedValue(true),
+}));
+
 import {
   toBase64,
   saveFileToDisk,
+  savePhotoToDisk,
   savePdfToDisk,
   pdfThumbnailPath,
   fromMeters,
@@ -53,6 +59,37 @@ describe('saveFileToDisk', () => {
     expect(writeFile).toHaveBeenCalledTimes(1);
     expect(path.startsWith('/data/app/fabric/')).toBe(true);
     expect(path.endsWith('.jpg')).toBe(true);
+  });
+});
+
+describe('savePhotoToDisk', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    applySettings({ ...DEFAULT_SETTINGS });
+  });
+
+  it('speichert unverändert, wenn die Qualität "original" ist', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const file = new File(['image-bytes'], 'photo.jpg', { type: 'image/jpeg' });
+
+    const path = await savePhotoToDisk(file, 'fabric');
+
+    expect(path.startsWith('/data/app/fabric/')).toBe(true);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('verkleinert mit den Preset-Werten der gewählten Qualität', async () => {
+    applySettings({ photoQuality: 'medium' });
+    const { invoke } = await import('@tauri-apps/api/core');
+    const file = new File(['image-bytes'], 'photo.jpg', { type: 'image/jpeg' });
+
+    const path = await savePhotoToDisk(file, 'fabric');
+
+    expect(invoke).toHaveBeenCalledWith('shrink_photo', {
+      path,
+      maxDimension: 1600,
+      quality: 80,
+    });
   });
 });
 

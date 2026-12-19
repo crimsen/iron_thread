@@ -64,6 +64,24 @@
       </q-card-section>
     </q-card>
 
+    <!-- Fotos -->
+    <q-card class="glass border-radius-all q-mt-md" flat>
+      <q-card-section class="text-subtitle1 text-weight-bold">
+        {{ t('settings.media') }}
+      </q-card-section>
+      <q-card-section class="q-pt-none column q-gutter-sm">
+        <q-select
+          v-model="settings.photoQuality"
+          :options="photoQualityOptions"
+          emit-value
+          map-options
+          :label="t('settings.photoQuality')"
+          @update:model-value="persist"
+        />
+        <div class="field-caption">{{ t('settings.photoQualityHint') }}</div>
+      </q-card-section>
+    </q-card>
+
     <!-- Stoffe -->
     <q-card class="glass border-radius-all q-mt-md" flat>
       <q-card-section class="text-subtitle1 text-weight-bold">
@@ -83,7 +101,7 @@
 
 <script setup lang="ts">
 /**
- * Settings page: theme, language, units (length/width) and currency.
+ * Settings page: theme, language, units (length/width), currency and photo quality.
  * Changes apply immediately and are persisted via `@tauri-apps/plugin-store`.
  */
 import { computed } from 'vue';
@@ -121,6 +139,13 @@ const currencyOptions = [
   { label: '£ GBP', value: 'GBP' },
   { label: 'CHF', value: 'CHF' },
 ];
+
+const photoQualityOptions = computed(() => [
+  { label: t('settings.photoQualityOriginal'), value: 'original' },
+  { label: t('settings.photoQualityHigh'), value: 'high' },
+  { label: t('settings.photoQualityMedium'), value: 'medium' },
+  { label: t('settings.photoQualityLow'), value: 'low' },
+]);
 
 const applyTheme = (mode: ThemeMode) => {
   $q.dark.set(mode === 'dark' ? true : mode === 'light' ? false : 'auto');

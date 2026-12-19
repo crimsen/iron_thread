@@ -190,7 +190,7 @@ import {
   fromMeters,
   priceFromMeters,
   priceToMeters,
-  saveFileToDisk,
+  savePhotoToDisk,
   toMeters,
 } from 'src/utils';
 
@@ -435,13 +435,13 @@ const saveModelValue = async () => {
   if (capturedSinglePath.value) {
     copy.newFotoPath = capturedSinglePath.value;
   } else if (file.value) {
-    copy.newFotoPath = await saveFileToDisk(file.value, 'fabric');
+    copy.newFotoPath = await savePhotoToDisk(file.value, 'fabric');
   }
   // Multiple photos (project): native captured paths + streamed gallery files.
   const newPaths = [...capturedMultiPaths.value];
   if (pendingFiles.value.length > 0) {
     newPaths.push(
-      ...(await Promise.all(pendingFiles.value.map((f) => saveFileToDisk(f, 'project')))),
+      ...(await Promise.all(pendingFiles.value.map((f) => savePhotoToDisk(f, 'project')))),
     );
   }
   if (newPaths.length > 0) {

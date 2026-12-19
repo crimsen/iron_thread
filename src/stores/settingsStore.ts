@@ -6,6 +6,21 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export type LengthUnit = 'm' | 'cm' | 'in';
 /** Currency code. */
 export type Currency = 'EUR' | 'USD' | 'GBP' | 'CHF';
+/**
+ * How large photos are stored on disk. Reduced levels are downscaled once on save,
+ * which makes saving much faster and uses less space.
+ */
+export type PhotoQuality = 'original' | 'high' | 'medium' | 'low';
+
+/** Downscale presets for {@link PhotoQuality} (max edge length in px, JPEG quality). */
+export const PHOTO_QUALITY_PRESETS: Record<
+  Exclude<PhotoQuality, 'original'>,
+  { maxDimension: number; quality: number }
+> = {
+  high: { maxDimension: 2560, quality: 90 },
+  medium: { maxDimension: 1600, quality: 80 },
+  low: { maxDimension: 1024, quality: 70 },
+};
 
 export interface AppSettings {
   theme: ThemeMode;
@@ -13,6 +28,8 @@ export interface AppSettings {
   lengthUnit: LengthUnit;
   widthUnit: LengthUnit;
   currency: Currency;
+  /** Stored photo size: `original` keeps the full resolution. */
+  photoQuality: PhotoQuality;
   /** Automatically delete hidden fabrics that are no longer used by any project. */
   autoDeleteUnusedFabrics: boolean;
 }
@@ -24,11 +41,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lengthUnit: 'm',
   widthUnit: 'm',
   currency: 'EUR',
+  photoQuality: 'original',
   autoDeleteUnusedFabrics: true,
 };
 
 /**
- * Global, reactive app settings (theme, language, units, currency).
+ * Global, reactive app settings (theme, language, units, currency, photo quality).
  *
  * Deliberately a plain reactive singleton (not a Pinia store) so it is available
  * everywhere — including boot files and tests — without an active Pinia instance.

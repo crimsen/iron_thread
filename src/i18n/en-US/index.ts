@@ -226,6 +226,14 @@ export default {
     widthUnit: 'Width unit',
     currency: 'Currency',
     fabrics: 'Fabrics',
+    media: 'Photos',
+    photoQuality: 'Photo quality',
+    photoQualityHint:
+      'Smaller sizes save photos faster and use less space. Full size is worth it when you want to zoom in a lot or print photos.',
+    photoQualityOriginal: 'Original (full size)',
+    photoQualityHigh: 'High (up to 2560 px)',
+    photoQualityMedium: 'Medium (up to 1600 px)',
+    photoQualityLow: 'Low (up to 1024 px)',
     autoDeleteUnusedFabrics: 'Automatically delete hidden fabrics that are no longer used',
     autoDeleteUnusedFabricsHint:
       'Hidden fabrics are permanently deleted once no project uses them anymore.',

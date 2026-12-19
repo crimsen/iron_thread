@@ -14,6 +14,24 @@ pub async fn cleanup_orphaned_files(
     cleanup_impl(&app, &state.db).await
 }
 
+/// Downscale a stored photo in place according to the user's "photo quality" setting.
+///
+/// Returns `true` when the file was rewritten; already small / non-JPEG files are kept
+/// as-is (best effort — the original path stays valid either way).
+#[tauri::command]
+pub async fn shrink_photo(
+    path: String,
+    max_dimension: u32,
+    quality: u8,
+) -> Result<bool, String> {
+    // Decoding + re-encoding a camera photo blocks; keep it off the async runtime threads.
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::utils::fotos::shrink_image(&path, max_dimension, quality)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// Copy a captured/picked photo from its temporary location (app cache) into the
 /// app data dir (`subdir`) and return the new absolute path.
 ///

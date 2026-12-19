@@ -1,3 +1,5 @@
+import { PHOTO_QUALITY_PRESETS, useSettingsStore } from 'src/stores/settingsStore';
+
 /**
  * Convert file object to base64 data url string.
  * @deprecated Kept for backwards compatibility; the app now streams files to
@@ -59,6 +61,33 @@ export const saveFileToDisk = async (
  */
 export const savePdfToDisk = (file: File): Promise<string> =>
   saveFileToDisk(file, 'pattern', 'pdf');
+
+/**
+ * Downscale a stored photo in place according to the user's photo-quality setting.
+ * The heavy lifting runs in Rust (`shrink_photo`), so saving a big camera photo stays fast.
+ * @returns The path (unchanged when the setting is `original` or the file cannot be shrunk).
+ */
+const shrinkStoredPhoto = async (path: string): Promise<string> => {
+  const { photoQuality } = useSettingsStore();
+  if (photoQuality === 'original') return path;
+  const { maxDimension, quality } = PHOTO_QUALITY_PRESETS[photoQuality];
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('shrink_photo', { path, maxDimension, quality });
+  } catch (e) {
+    console.warn('shrinkStoredPhoto: keeping the original size', e);
+    await logError(`shrinkStoredPhoto failed: ${String(e)}`);
+  }
+  return path;
+};
+
+/**
+ * Save a photo to the app data dir, optionally downscaled (see {@link saveFileToDisk}
+ * and the `photoQuality` setting).
+ * @param subdir - Subdirectory under the app data dir (e.g. 'fabric', 'project')
+ */
+export const savePhotoToDisk = async (file: File, subdir: string): Promise<string> =>
+  shrinkStoredPhoto(await saveFileToDisk(file, subdir, 'jpg'));
 
 /**
  * Renders the first page of a PDF to a small PNG sidecar used as a thumbnail.
@@ -144,7 +173,12 @@ export const storeCapturedPhoto = async (
     const ext = (sourcePath.split('.').pop() || 'jpg').toLowerCase();
     const filename = `${crypto.randomUUID()}.${ext}`;
     const { invoke } = await import('@tauri-apps/api/core');
-    return await invoke<string>('store_captured_photo', { sourcePath, subdir, filename });
+    const stored = await invoke<string>('store_captured_photo', {
+      sourcePath,
+      subdir,
+      filename,
+    });
+    return shrinkStoredPhoto(stored);
   } catch (e) {
     console.error('storeCapturedPhoto: could not store the captured photo', e);
     await logError(`storeCapturedPhoto failed: ${String(e)}`);

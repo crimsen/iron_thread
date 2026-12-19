@@ -13,8 +13,8 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::ImageDecoder;
 use sea_orm::{
-    ActiveModelBehavior, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbConn, EntityTrait,
-    QueryFilter,
+    ActiveModelBehavior, ActiveModelTrait, ActiveValue::Set, ColumnTrait,
+    DbConn, EntityTrait, QueryFilter,
 };
 use tauri::{AppHandle, Manager};
 
@@ -27,7 +27,8 @@ pub const PREVIEW_MAX_DIMENSION: u32 = 1600;
 pub const PREVIEW_JPEG_QUALITY: u8 = 85;
 
 /// Subdirectories under the app data dir that hold managed files.
-const MANAGED_SUBDIRS: [&str; 4] = ["fabric", "project", "pattern", "pattern-thumbs"];
+const MANAGED_SUBDIRS: [&str; 4] =
+    ["fabric", "project", "pattern", "pattern-thumbs"];
 
 /// Absolute path of the app data dir (best effort).
 fn base_dir(app: &AppHandle) -> Option<PathBuf> {
@@ -80,18 +81,21 @@ pub fn relativize_path(app: &AppHandle, path: &str) -> String {
 /// Runs at startup (where the app data dir is known) before {@link cleanup_orphaned_files},
 /// so the cleanup compares base-independent paths and never mass-deletes on a
 /// changed container path.
-pub async fn normalize_file_paths(app: &AppHandle, db: &DbConn) -> Result<usize, MyError> {
+pub async fn normalize_file_paths(
+    app: &AppHandle,
+    db: &DbConn,
+) -> Result<usize, MyError> {
     let files: Vec<file::Model> = File::find().all(db).await?;
     let mut changed = 0usize;
     for f in files {
         let rel = relativize_path(app, &f.path);
-        let mut rel_preview = f
-            .preview_path
-            .as_deref()
-            .map(|p| relativize_path(app, p));
+        let mut rel_preview =
+            f.preview_path.as_deref().map(|p| relativize_path(app, p));
         // Backfill a missing pattern PDF thumbnail (kept by the cleanup).
         if f.pattern_id.is_some() {
-            if let (None, Some(stem)) = (rel_preview.as_deref(), rel.strip_suffix(".pdf")) {
+            if let (None, Some(stem)) =
+                (rel_preview.as_deref(), rel.strip_suffix(".pdf"))
+            {
                 let thumb_rel = format!("{stem}.thumb.png");
                 if let Some(base) = base_dir(app) {
                     if base.join(&thumb_rel).exists() {
@@ -100,7 +104,8 @@ pub async fn normalize_file_paths(app: &AppHandle, db: &DbConn) -> Result<usize,
                 }
             }
         }
-        if rel != f.path || rel_preview.as_deref() != f.preview_path.as_deref() {
+        if rel != f.path || rel_preview.as_deref() != f.preview_path.as_deref()
+        {
             let mut active: file::ActiveModel = f.into();
             active.path = Set(rel);
             active.preview_path = Set(rel_preview);
@@ -109,9 +114,104 @@ pub async fn normalize_file_paths(app: &AppHandle, db: &DbConn) -> Result<usize,
         }
     }
     if changed > 0 {
-        log::info!("normalize_file_paths: converted {} path(s) to relative", changed);
+        log::info!(
+            "normalize_file_paths: converted {} path(s) to relative",
+            changed
+        );
     }
     Ok(changed)
+}
+
+/// Decode an image and bake the EXIF orientation into the pixels, so the result is
+/// upright even for rotated source images (camera photos on iOS/Android).
+/// Returns `None` when the file cannot be opened or decoded.
+fn decode_upright(path: &str) -> Option<image::DynamicImage> {
+    let reader = match image::ImageReader::open(path)
+        .and_then(|r| r.with_guessed_format())
+    {
+        Ok(reader) => reader,
+        Err(e) => {
+            log::warn!("fotos: cannot open {}: {}", path, e);
+            return None;
+        }
+    };
+    let mut decoder = match reader.into_decoder() {
+        Ok(decoder) => decoder,
+        Err(e) => {
+            log::warn!("fotos: cannot decode {}: {}", path, e);
+            return None;
+        }
+    };
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = match image::DynamicImage::from_decoder(decoder) {
+        Ok(img) => img,
+        Err(e) => {
+            log::warn!("fotos: cannot decode {}: {}", path, e);
+            return None;
+        }
+    };
+    img.apply_orientation(orientation);
+    Some(img)
+}
+
+/// Downscales a stored JPEG photo to `max_dimension` (longest edge) and re-encodes it at
+/// the given JPEG `quality` — driven by the user's photo-quality setting. The result is
+/// written to a temp file and swapped in, so a failed encode keeps the original intact.
+///
+/// Returns `true` when the file was rewritten. Already small images, undecodable files and
+/// non-JPEG formats are left untouched (the caller keeps the original either way).
+///
+/// shortcut: only JPEG sources are downscaled, extend if gallery PNG/HEIC photos become a problem.
+pub fn shrink_image(path: &str, max_dimension: u32, quality: u8) -> bool {
+    let p = Path::new(path);
+    let is_jpeg = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| {
+            e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg")
+        })
+        .unwrap_or(false);
+    if !is_jpeg {
+        return false;
+    }
+
+    let Some(img) = decode_upright(path) else {
+        return false;
+    };
+    if img.width().max(img.height()) <= max_dimension {
+        return false;
+    }
+    let rgb = img
+        .resize(max_dimension, max_dimension, FilterType::Lanczos3)
+        .to_rgb8();
+
+    // Encode into a temp file and swap it in at the end, so a failed encode never
+    // leaves the stored photo truncated.
+    let tmp = PathBuf::from(format!("{path}.tmp"));
+    let out = match fs::File::create(&tmp) {
+        Ok(f) => f,
+        Err(e) => {
+            log::error!("shrink_image: cannot create {}: {}", tmp.display(), e);
+            return false;
+        }
+    };
+    let mut encoder = JpegEncoder::new_with_quality(out, quality);
+    if let Err(e) = encoder.encode_image(&rgb) {
+        log::error!("shrink_image: cannot encode {}: {}", path, e);
+        fs::remove_file(&tmp).ok();
+        return false;
+    }
+    // Close the file before renaming; Windows refuses to replace an open file.
+    drop(encoder);
+    if let Err(e) = fs::rename(&tmp, p) {
+        log::error!("shrink_image: cannot replace {}: {}", path, e);
+        fs::remove_file(&tmp).ok();
+        return false;
+    }
+    log::debug!("shrink_image: {} downscaled to {}px", path, max_dimension);
+    true
 }
 
 /// Generates a downscaled JPEG preview next to the original image.
@@ -126,37 +226,7 @@ pub fn create_image_preview(original_path: &str) -> Option<String> {
     let stem = path.file_stem()?.to_string_lossy().into_owned();
     let preview_path = dir.join(format!("{stem}.preview.jpg"));
 
-    // Read the EXIF orientation and bake it into the pixels, so the preview is
-    // upright even for rotated source images (camera photos on iOS/Android).
-    let reader = match image::ImageReader::open(path).and_then(|r| r.with_guessed_format()) {
-        Ok(reader) => reader,
-        Err(e) => {
-            log::warn!("create_image_preview: cannot open {}: {}", original_path, e);
-            return None;
-        }
-    };
-    let mut decoder = match reader.into_decoder() {
-        Ok(decoder) => decoder,
-        Err(e) => {
-            log::warn!("create_image_preview: cannot decode {}: {}", original_path, e);
-            return None;
-        }
-    };
-    let orientation = decoder
-        .orientation()
-        .unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut img = match image::DynamicImage::from_decoder(decoder) {
-        Ok(img) => img,
-        Err(e) => {
-            log::warn!(
-                "create_image_preview: cannot decode {}: {}",
-                original_path,
-                e
-            );
-            return None;
-        }
-    };
-    img.apply_orientation(orientation);
+    let img = decode_upright(original_path)?;
 
     let resized = if img.width().max(img.height()) > PREVIEW_MAX_DIMENSION {
         img.resize(
@@ -257,12 +327,18 @@ pub async fn delete_files_for_pattern(
 ///
 /// Paths are compared **relative to the app data dir**, so a changed mobile
 /// app-container path can never make every file look orphaned (no mass deletion).
-pub async fn cleanup_orphaned_files(app_handle: &AppHandle, db: &DbConn) -> Result<usize, MyError> {
+pub async fn cleanup_orphaned_files(
+    app_handle: &AppHandle,
+    db: &DbConn,
+) -> Result<usize, MyError> {
     let app_dir = match app_handle.path().app_data_dir() {
         Ok(dir) => dir,
         Err(e) => {
             // Without a base path we cannot safely tell orphans apart — do nothing.
-            log::warn!("cleanup_orphaned_files: no app data dir, skipping ({})", e);
+            log::warn!(
+                "cleanup_orphaned_files: no app data dir, skipping ({})",
+                e
+            );
             return Ok(0);
         }
     };
@@ -298,6 +374,51 @@ pub async fn cleanup_orphaned_files(app_handle: &AppHandle, db: &DbConn) -> Resu
         }
     }
 
-    log::info!("cleanup_orphaned_files: removed {} orphaned file(s)", removed);
+    log::info!(
+        "cleanup_orphaned_files: removed {} orphaned file(s)",
+        removed
+    );
     Ok(removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Write a plain JPEG of the given size into the temp dir.
+    fn write_test_jpeg(width: u32, height: u32) -> PathBuf {
+        let path = std::env::temp_dir()
+            .join(format!("iron-thread-{}.jpg", uuid::Uuid::new_v4()));
+        let img = image::RgbImage::from_fn(width, height, |x, y| {
+            image::Rgb([(x % 255) as u8, (y % 255) as u8, 128])
+        });
+        img.save_with_format(&path, image::ImageFormat::Jpeg)
+            .expect("test jpeg should be writable");
+        path
+    }
+
+    #[test]
+    fn shrink_image_downscales_large_jpegs_in_place() {
+        let path = write_test_jpeg(3000, 2000);
+        assert!(shrink_image(&path.to_string_lossy(), 1000, 70));
+        let img = image::open(&path).expect("downscaled jpeg should decode");
+        assert_eq!(img.width(), 1000);
+        assert_eq!(img.height(), 667);
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn shrink_image_leaves_small_and_non_jpeg_files_untouched() {
+        let small = write_test_jpeg(400, 300);
+        assert!(!shrink_image(&small.to_string_lossy(), 1000, 70));
+        fs::remove_file(&small).ok();
+
+        let png = std::env::temp_dir()
+            .join(format!("iron-thread-{}.png", uuid::Uuid::new_v4()));
+        image::RgbImage::new(1500, 1000)
+            .save(&png)
+            .expect("test png should be writable");
+        assert!(!shrink_image(&png.to_string_lossy(), 1000, 70));
+        fs::remove_file(&png).ok();
+    }
 }
