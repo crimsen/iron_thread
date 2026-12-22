@@ -6,7 +6,7 @@ floating action button for adding new entries via a dialog.
 -->
 <template>
   <q-page class="column">
-    <KindOfFabricsList />
+    <KindOfFabricsList ref="listRef" />
 
     <!-- Floating action button for adding a new kind of fabric -->
     <q-page-sticky position="bottom-right" :offset="[18, 18]">
@@ -14,7 +14,8 @@ floating action button for adding new entries via a dialog.
         class="glass-bg-primary fab-glass"
         fab
         icon="add"
-        @click="showAddDialog = !showAddDialog"
+        :aria-label="t('kindOfFabrics.new')"
+        @click="listRef?.openAddDialog()"
       />
     </q-page-sticky>
   </q-page>
@@ -30,7 +31,10 @@ floating action button for adding new entries via a dialog.
 
 import KindOfFabricsList from 'src/components/kindOfFabric/KindOfFabricsList.vue';
 import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 
-/** Controls the visibility of the add-new-kind-of-fabric dialog. */
-const showAddDialog = ref(false);
+const { t } = useI18n();
+
+/** The list component; the create dialog lives there (opened by the FAB). */
+const listRef = ref<InstanceType<typeof KindOfFabricsList> | null>(null);
 </script>
