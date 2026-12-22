@@ -163,6 +163,17 @@ const openEditDialog = (kind: KindOfFabric) => {
   showDialog.value = true;
 };
 
+/**
+ * Open the dialog for a new entry. Exposed so the page's FAB can reach it,
+ * since the dialog lives in this component.
+ */
+const openAddDialog = () => {
+  isEditing.value = false;
+  showDialog.value = true;
+};
+
+defineExpose({ openAddDialog });
+
 const onBeforeShow = () => {
   if (!isEditing.value) {
     currentKindOfFabric.value = { ...emptyKindOfFabric };
