@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost https://tauri.localhost tauri://localhost http://localhost:9090; frame-src 'self' asset: http://asset.localhost https://tauri.localhost tauri://localhost http://localhost:9090; style-src 'self' 'unsafe-inline'; script-src 'self';",
+      "csp": "default-src 'self'; img-src 'self' data: asset: http://asset.localhost https://tauri.localhost tauri://localhost http://localhost:9090; frame-src 'self' asset: http://asset.localhost https://tauri.localhost tauri://localhost http://localhost:9090; style-src 'self' 'unsafe-inline'; script-src 'self';",
       "assetProtocol": {
         "enable": true,
         "scope": [
