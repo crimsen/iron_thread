@@ -16,15 +16,28 @@ The primary target platforms are **Android and iOS** (mobile-first). Desktop bui
 
 - Manage your fabric collection – name, length, width, price, producer and date of purchase
 - Categorize fabrics with a built-in, **multilingual** catalog of fabric kinds (e.g. cotton, linen, denim, silk, …) and add your own categories
-- Attach photos to fabrics **and** projects, captured with the device camera or picked from the gallery. Originals are kept in full quality; a downscaled preview is generated natively for fast display
+- Attach photos to fabrics **and** projects, captured with the device camera or picked from the gallery. Photo quality is configurable; supported JPEGs can be reduced when saving, and a separate preview is generated for fast display
 - Patterns: attach PDFs with an automatic first-page thumbnail
 - Prices: enter the **total amount paid** and derive the **price per length unit** (or the other way round); each project shows the cost per used fabric and its total costs
 - Plan sewing projects and assign fabrics to them, including the fabric length consumed per project
 - **Trash for fabrics**: fabrics that are still used by a project are only hidden and can be restored; unused hidden fabrics are removed automatically (optional)
 - Settings: theme (light/dark/system), language (German/English), length/width units (m/cm/in) and currency
 - About page plus an in-app list of every dependency with its license
-- Local SQLite database via SeaORM – all data stays on your device and works offline
+- Local SQLite database via SeaORM – core features work offline without an app account or an app backend. Android system backups and user-initiated sharing/opening can transfer data outside the app
 - TypeScript types generated automatically from the Rust entities (single source of truth)
+
+## Website, privacy and support
+
+The static website is maintained in [`docs/`](docs/) in this repository. After
+GitHub Pages is enabled, its public URLs are:
+
+- Website: <https://crimsen.github.io/iron_thread/>
+- Privacy notice (German/English): <https://crimsen.github.io/iron_thread/privacy.html>
+- Support: <https://github.com/crimsen/iron_thread/issues>
+
+GitHub Issues are public: do not post personal data, private photos or documents.
+A public support email is still required for the Play Console before submission.
+The website and the app's privacy link are not live until Pages has been deployed.
 
 ## Project structure
 
@@ -45,7 +58,7 @@ iron-thread/
 | ------------ | ----------------------------------------- |
 | rustc        | 1.94.1 (minimum: 1.77.2, see Cargo.toml) |
 | cargo        | 1.94.1                                    |
-| node         | 22.15.1                                   |
+| node         | 22.22.0 or a newer supported version (see `package.json`) |
 | yarn         | 1.22.19                                   |
 
 ```bash
@@ -55,7 +68,7 @@ cargo install tauri-cli --version "^2.1.0" --locked
 Optionally, install the SeaORM CLI to create migration files:
 
 ```bash
-cargo install sea-orm-cli --version "^1.1.19" --locked
+cargo install sea-orm-cli --version "^2" --locked
 ```
 
 ### Platform-specific prerequisites
@@ -68,7 +81,7 @@ cargo install sea-orm-cli --version "^1.1.19" --locked
 **iOS** (macOS only)
 
 - macOS with the latest [Xcode](https://developer.apple.com/xcode/), including the iOS SDK and Command Line Tools
-- [CocoaPods](https://cocoapods.org), e.g. via `sudo gem install cocoapods`
+- The local mobile plugins use Swift Package Manager; CocoaPods is not required
 
 > On the first run, `cargo tauri …` generates the platform projects under `src-tauri/gen/` (`android/` and `apple/`).
 
@@ -133,6 +146,95 @@ cargo tauri android build
 # and for iOS (requires macOS with Xcode):
 cargo tauri ios build
 ```
+
+### Publish on Google Play
+
+The source is being prepared for publication; this is not a Google approval.
+Store text and artwork live in [`store-listing/`](store-listing/). Real device
+screenshots and a public support email are still required.
+
+**Public information**
+
+- In GitHub **Settings → Pages → Deploy from a branch**, select the branch
+  containing `docs/` and the `/docs` folder. No custom domain is needed. Verify
+  the website and privacy URL without signing in, including on a phone.
+- Confirm the developer/contact details and keep the README, privacy notice,
+  store description and Data safety answers consistent with the final app.
+- Local-only processing is not automatically "collection" in Google's Data
+  safety terminology. Verify real transfers and third-party code before
+  declaring no collection. OS backups are distinct from an app backend.
+
+**Release signing**
+
+The Android project targets API 36. Install Android SDK Platform 36 and the
+NDK/Rust Android targets required by Tauri; use JDK 17 or newer. Preserve the
+checked-in Android project instead of rerunning `android init`.
+
+Create and securely back up a dedicated upload keystore. Never commit keystores
+or passwords. To create one interactively, run:
+
+```bash
+keytool -genkeypair -v -keystore src-tauri/gen/android/upload-keystore.jks \
+  -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Keep the keystore and its passwords backed up securely outside the checkout.
+Configure the ignored local file
+`src-tauri/gen/android/keystore.properties`:
+
+```properties
+storeFile=upload-keystore.jks
+storePassword=YOUR_LOCAL_STORE_PASSWORD
+keyAlias=upload
+keyPassword=YOUR_LOCAL_KEY_PASSWORD
+```
+
+`storeFile` is relative to `src-tauri/gen/android/` or an absolute local path.
+Replace the example passwords locally. Missing/incomplete signing must block
+release packaging; debug builds do not need this file.
+
+Increment `src-tauri/tauri.conf.json`'s version for each new upload, then run:
+
+```bash
+yarn test
+yarn lint
+yarn build
+(cd src-tauri && cargo test)
+cargo tauri android build --aab
+```
+
+The usual bundle path is
+`src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab`.
+Verify its signature, application ID `de.ironthread.app`, effective target SDK,
+version code and merged permissions. Enable Play App Signing and upload the
+signed AAB to the internal test track first.
+
+**Release acceptance**
+
+- Verify 16-KB compatibility of every shipped 64-bit native library and APKs
+  generated from the AAB, then run in a 16-KB Android environment. Compilation
+  alone is not proof; see [Android's page-size guidance](https://developer.android.com/guide/practices/page-sizes).
+- Test camera/gallery selection, PDFs, denied permissions, offline operation,
+  soft deletion and stock consumption on real devices using the release build.
+- Test an update between signed test releases without losing existing data.
+  Do not uninstall a populated installation to bypass a signing mismatch.
+- Standard Android OS backup stays enabled and depends on device/account
+  settings. Test backup/restore. Uninstalling does not necessarily remove OS
+  backups or copies shared with other apps.
+- Routine saved-record dumps are removed. Local technical error logs can still
+  contain file paths. Historical logs may remain until rotation or app-data
+  clearing; they are not retroactively removed by updating the app.
+- Complete Play Console declarations: privacy, Data safety, ads, app access,
+  target audience and content rating. Use only artwork and sample documents
+  you have permission to publish.
+- For personal accounts subject to Google's test requirement, run a closed
+  test with at least 12 testers continuously opted in for 14 days, collect
+  meaningful feedback, and apply for production access.
+- Resolve blocking pre-launch reports and policy notices before submission;
+  recheck Google's current requirements at that point.
+
+Account verification, upload-key custody, live Pages deployment, final contact
+details, device evidence and Google's approval remain release prerequisites.
 
 ## Working with the Android database
 

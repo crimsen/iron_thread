@@ -33,7 +33,7 @@ pub async fn save_pattern(
     pattern_data: PatternDTO,
     app: AppHandle,
 ) -> Result<PatternDTO, MyError> {
-    log::debug!("pattern_data is: {:?}", pattern_data);
+    log::debug!("save pattern");
     let db = &state.db;
     let mut dto = pattern_data.save(db, &app).await?;
     dto.resolve_paths(&app);

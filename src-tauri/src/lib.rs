@@ -34,7 +34,11 @@ pub fn run() {
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     Target::new(TargetKind::Webview),
                 ])
-                .level(log::LevelFilter::Debug)
+                .level(if cfg!(debug_assertions) {
+                    log::LevelFilter::Debug
+                } else {
+                    log::LevelFilter::Warn
+                })
                 // .level_for("iron_thread", log::LevelFilter::Debug)
                 .build(),
         )

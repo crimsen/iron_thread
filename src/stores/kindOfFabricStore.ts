@@ -77,7 +77,7 @@ export const useKindOfFabricStore = defineStore('kindOfFabricStore', {
      */
     async saveKindOfFabric(kindOfFabric: KindOfFabric) {
       this.isLoading = true;
-      await debug(`save KindOfFabric ${JSON.stringify(kindOfFabric)}`);
+      await debug('save KindOfFabric');
       try {
         await debug('wait to save KindOfFabric');
         const newKindOfFabric = await kindOfFabricApi.save(kindOfFabric);

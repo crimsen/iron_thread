@@ -1529,7 +1529,7 @@ export const dependencies: Dependency[] = [
   },
   {
     name: 'iron_thread',
-    version: '0.1.0',
+    version: '1.0.2',
     license: 'MIT',
     ecosystem: 'cargo',
   },
@@ -3133,6 +3133,12 @@ export const dependencies: Dependency[] = [
     name: 'tauri-plugin-store',
     version: '2.5.1',
     license: 'Apache-2.0 OR MIT',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'tauri-plugin-system-bars',
+    version: '0.1.0',
+    license: 'UNKNOWN',
     ecosystem: 'cargo',
   },
   {

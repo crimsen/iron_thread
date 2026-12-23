@@ -174,6 +174,11 @@ export default {
     description: 'Iron Thread hilft dir, Stoffe, Schnittmuster und Projekte zu verwalten.',
     showLicenses: 'Lizenzen & Dependencies',
     mitTitle: 'MIT-Lizenz',
+    privacy: 'Datenschutz',
+    support: 'Hilfe & Rückmeldung',
+    publicSupportWarning:
+      'GitHub-Issues sind öffentlich. Bitte keine privaten Fotos, Dokumente oder anderen vertraulichen Angaben teilen.',
+    openLinkFailed: 'Der Link konnte nicht geöffnet werden.',
   },
 
   licenses: {

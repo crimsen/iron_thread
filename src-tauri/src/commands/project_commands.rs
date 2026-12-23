@@ -28,7 +28,7 @@ pub async fn save_project(
     project_data: ProjectDTO,
     app: AppHandle,
 ) -> Result<ProjectDTO, MyError> {
-    log::debug!("prodec_data is: {:?}", project_data);
+    log::debug!("save project");
     let db = &state.db;
     let mut dto = project_data.save_project(db, &app).await?;
     dto.resolve_paths(&app);

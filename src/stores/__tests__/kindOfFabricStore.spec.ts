@@ -12,6 +12,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { useKindOfFabricStore } from 'src/stores/kindOfFabricStore';
 import type { KindOfFabric } from 'src/types/kindOfFabric';
+import { debug, error } from '@tauri-apps/plugin-log';
 
 // Mock der kindOfFabricApi
 vi.mock('src/api/kindOfFabric', () => ({
@@ -107,6 +108,17 @@ describe('kindOfFabricStore', () => {
   });
 
   describe('saveKindOfFabric', () => {
+    it('protokolliert keine Stoffartnamen beim Speichern', async () => {
+      const fabricKind: KindOfFabric = { id: -1, name: 'Private Stoffart', presetKey: null };
+      vi.mocked(kindOfFabricApi.save).mockResolvedValue({ ...fabricKind, id: 1 });
+
+      await useKindOfFabricStore().saveKindOfFabric(fabricKind);
+
+      const logs = JSON.stringify([vi.mocked(debug).mock.calls, vi.mocked(error).mock.calls]);
+      expect(debug).toHaveBeenCalled();
+      expect(logs).not.toContain(fabricKind.name);
+    });
+
     it('fügt eine neue Stoffart hinzu (create)', async () => {
       const saved: KindOfFabric = { id: 1, name: 'Baumwolle', presetKey: null };
       vi.mocked(kindOfFabricApi.save).mockResolvedValue(saved);

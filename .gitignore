@@ -38,3 +38,8 @@ yarn-error.log*
 
 # Local scratch images (not part of the app)
 /photo.png
+
+# Local Android release signing material
+/src-tauri/gen/android/keystore.properties
+*.jks
+*.keystore
