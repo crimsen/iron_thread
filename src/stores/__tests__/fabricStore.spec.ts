@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { useFabricStore } from 'src/stores/fabricStore';
 import type { Fabric } from 'src/types/extendedFabric';
+import { debug, error } from '@tauri-apps/plugin-log';
 
 // Mock der fabricApi
 vi.mock('src/api/fabric', () => ({
@@ -106,6 +107,17 @@ describe('fabricStore', () => {
   });
 
   describe('saveFabric', () => {
+    it('protokolliert keine Stoffnamen oder Hersteller beim Speichern', async () => {
+      vi.mocked(fabricApi.save).mockResolvedValue(sampleFabric);
+
+      await useFabricStore().saveFabric(sampleFabric);
+
+      const logs = JSON.stringify([vi.mocked(debug).mock.calls, vi.mocked(error).mock.calls]);
+      expect(debug).toHaveBeenCalled();
+      expect(logs).not.toContain(sampleFabric.name);
+      expect(logs).not.toContain(sampleFabric.producer);
+    });
+
     it('fügt eine neue Fabric hinzu (create) und setzt isSaving', async () => {
       const newFabric: Fabric = { ...sampleFabric, id: 1 };
       vi.mocked(fabricApi.save).mockResolvedValue(newFabric);

@@ -225,7 +225,7 @@ impl ProjectDTO {
     /// Save a project: insert/update, manage photos, fabrics, and patterns.
     pub async fn save_project(self, db: &DbConn, app: &AppHandle) -> Result<Self, MyError> {
         let active_model: project::ActiveModel = self.clone().into();
-        log::debug!("save project with active_model: {:?}", active_model);
+        log::debug!("save project");
 
         let saved_project = if active_model.id == NotSet {
             active_model.insert(db).await?

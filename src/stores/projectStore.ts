@@ -58,11 +58,11 @@ export const useProjectStore = defineStore('projectStore', {
      */
     async saveProject(project: Project) {
       this.isLoading = true;
-      await debug(`save Project ${JSON.stringify(project)}`);
+      await debug('save Project');
       try {
         await debug('wait to save Project');
         const _project = await projectApi.save(project);
-        await info(`project is ${JSON.stringify(_project)}`);
+        await info('saved Project');
         const idx = this.projects.findIndex((p) => p.id == _project.id);
         if (idx > -1) {
           this.projects[idx] = _project;

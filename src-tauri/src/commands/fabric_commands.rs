@@ -93,7 +93,7 @@ pub async fn save_fabric(
     fabric_data: FabricDTO,
     app: AppHandle,
 ) -> Result<FabricDTO, MyError> {
-    log::debug!("fabric_data is: {:?}", fabric_data);
+    log::debug!("save fabric");
     let db = &state.db;
     let mut dto = fabric_data.save(db, &app).await?;
     dto.resolve_paths(&app);
