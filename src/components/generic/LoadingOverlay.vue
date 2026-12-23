@@ -99,8 +99,8 @@ const showProgress = computed((): boolean => props.progress >= 0);
 .overlay-backdrop {
   z-index: -1;
   background: rgba(226, 232, 240, 0.55);
-  backdrop-filter: blur(12px) saturate(140%);
   -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
 }
 .overlay-backdrop.overlay--fixed {
   position: fixed;
@@ -118,8 +118,8 @@ const showProgress = computed((): boolean => props.progress >= 0);
   gap: 16px;
   padding: 32px 40px;
   background: rgba(255, 255, 255, 0.55);
-  backdrop-filter: blur(28px) saturate(180%);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.6);
   border-right-color: rgba(255, 255, 255, 0.2);
   border-bottom-color: rgba(255, 255, 255, 0.15);

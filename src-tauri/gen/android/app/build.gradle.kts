@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.util.Properties
 
 plugins {
@@ -12,6 +13,16 @@ val tauriProperties = Properties().apply {
         propFile.inputStream().use { load(it) }
     }
 }
+
+// The Tauri CLI does not always write tauri.properties, which would leave the
+// APK at the placeholder version. Derive it from tauri.conf.json as fallback.
+@Suppress("UNCHECKED_CAST")
+val tauriConfig = JsonSlurper().parse(file("../../../tauri.conf.json")) as Map<*, *>
+val appVersion = tauriConfig["version"] as String
+val (versionMajor, versionMinor, versionPatch) = appVersion.split(".").map { it.toInt() }
+val appVersionCode = tauriProperties.getProperty("tauri.android.versionCode")?.toInt()
+    ?: (versionMajor * 1_000_000 + versionMinor * 1_000 + versionPatch)
+val appVersionName = tauriProperties.getProperty("tauri.android.versionName") ?: appVersion
 
 val keystoreProperties = Properties().apply {
     val propFile = rootProject.file("keystore.properties")
@@ -44,8 +55,8 @@ android {
         applicationId = "de.ironthread.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
     signingConfigs {
         create("release") {

@@ -131,8 +131,8 @@ body {
     var(--it-surface-strong) 0%,
     var(--it-surface) 100%
   ) !important;
-  backdrop-filter: blur(var(--it-blur)) saturate(180%);
   -webkit-backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  backdrop-filter: blur(var(--it-blur)) saturate(180%);
 
   border: 1px solid var(--it-border);
   border-right-color: var(--it-border-soft);
@@ -156,8 +156,8 @@ body {
     var(--it-surface-strong) 0%,
     var(--it-surface) 100%
   ) !important;
-  backdrop-filter: blur(var(--it-blur-strong)) saturate(160%);
   -webkit-backdrop-filter: blur(var(--it-blur-strong)) saturate(160%);
+  backdrop-filter: blur(var(--it-blur-strong)) saturate(160%);
   box-shadow:
     var(--it-shadow-lg),
     inset 0 1px 0 var(--it-highlight);
@@ -177,8 +177,8 @@ body {
 // ------------------------------------------------------------
 .glass-drawer .q-drawer__content {
   background: var(--it-surface) !important;
-  backdrop-filter: blur(var(--it-blur)) saturate(180%);
   -webkit-backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  backdrop-filter: blur(var(--it-blur)) saturate(180%);
   border-right: 1px solid var(--it-border-soft);
 }
 
@@ -192,8 +192,8 @@ body {
     var(--it-surface-strong) 0%,
     var(--it-surface) 100%
   ) !important;
-  backdrop-filter: blur(var(--it-blur)) saturate(180%);
   -webkit-backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  backdrop-filter: blur(var(--it-blur)) saturate(180%);
 
   border: 1px solid var(--it-border);
   border-right-color: var(--it-border-soft);
@@ -267,8 +267,8 @@ body {
     var(--it-surface-hover) 0%,
     var(--it-surface-soft) 100%
   ) !important;
-  backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 
   border: 1px solid var(--it-border);
   color: var(--it-text);
@@ -286,8 +286,8 @@ body {
   box-shadow:
     0 6px 22px rgba($primary, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  backdrop-filter: blur(var(--it-blur-soft)) saturate(160%);
   -webkit-backdrop-filter: blur(var(--it-blur-soft)) saturate(160%);
+  backdrop-filter: blur(var(--it-blur-soft)) saturate(160%);
   transition: filter 0.2s var(--it-ease);
 
   &:hover {
@@ -315,8 +315,8 @@ $colors: (
 @each $name, $color in $colors {
   .glass-bg-#{$name} {
     background: rgba($color, 0.2) !important;
-    backdrop-filter: blur(var(--it-blur-soft)) saturate(160%);
     -webkit-backdrop-filter: blur(var(--it-blur-soft)) saturate(160%);
+    backdrop-filter: blur(var(--it-blur-soft)) saturate(160%);
 
     border: 1px solid rgba($color, 0.38);
     box-shadow:
@@ -477,8 +477,8 @@ $colors: (
 // ------------------------------------------------------------
 .q-menu {
   background: var(--it-surface-strong) !important;
-  backdrop-filter: blur(var(--it-blur)) saturate(180%);
   -webkit-backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  backdrop-filter: blur(var(--it-blur)) saturate(180%);
   border: 1px solid var(--it-border);
   box-shadow: var(--it-shadow);
   border-radius: var(--it-radius);
