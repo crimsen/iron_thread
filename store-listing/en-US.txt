@@ -1,0 +1,32 @@
+Title
+Iron Thread
+
+Short description
+Keep your fabrics, sewing patterns and projects organised.
+
+Full description
+Keep track of your fabric collection and plan your next sewing project.
+
+Your fabric collection
+Record fabrics with their name, type, length, width, producer, purchase date and price. Use the built-in fabric types or add your own. Attach photos to make fabrics easier to recognise.
+
+Your sewing patterns
+Organise sewing patterns and attach your own PDF files. A first-page preview helps you find the right pattern. Open PDFs in a suitable app on your device.
+
+Your sewing projects
+Assign fabrics and patterns to a project and record the fabric length used. See how much fabric remains and the fabric costs for each project. You can also add project photos.
+
+Your preferences
+Choose German or English, light or dark appearance, and different length units and currencies. Take or select photos and choose their storage quality.
+
+Local, with no app account
+The core organiser works offline. Iron Thread does not operate its own server for your fabric and project data. Android may back up app data depending on your system settings. When you share files or open them in other apps, those apps' data practices and settings also apply.
+
+Fabrics still used by projects can be hidden and restored. Hidden fabrics that are no longer used can optionally be deleted automatically.
+
+Support
+https://github.com/crimsen/iron_thread/issues
+GitHub Issues are public. Do not post personal data, private photos or documents.
+
+Privacy policy
+https://crimsen.github.io/iron_thread/privacy.html
