@@ -3,7 +3,7 @@
  *
  * Root-Build-Konfiguration für das Android-Projekt der Tauri-App.
  * Definiert die globalen Build-Tool-Abhängigkeiten:
- * - Android Gradle Plugin (AGP) 8.5.1
+ * - Android Gradle Plugin (AGP) 8.10.1
  * - Kotlin Gradle Plugin 1.9.25
  *
  * Wichtig: Die Kotlin-Version (1.9.25) MUSS identisch sein mit der Version
@@ -17,7 +17,7 @@ buildscript {
         mavenCentral()    // Zentrale Maven-Repository für Bibliotheken
     }
     dependencies {
-        classpath("com.android.tools.build:gradle:8.5.1")                    // Android Gradle Plugin
+        classpath("com.android.tools.build:gradle:8.10.1")                   // Android Gradle Plugin
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.25")       // Kotlin Gradle Plugin
     }
 }

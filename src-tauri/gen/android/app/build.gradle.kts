@@ -13,16 +13,49 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val keystoreProperties = Properties().apply {
+    val propFile = rootProject.file("keystore.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+val signingKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+val missingSigningKeys = signingKeys.filter { keystoreProperties.getProperty(it).isNullOrBlank() }
+
+// Fail before native compilation, including dry runs; debug/help need no signing secrets.
+gradle.taskGraph.whenReady {
+    if (allTasks.any {
+        it.project == project && it.name.contains("Release") &&
+            listOf("package", "bundle", "assemble").any { prefix -> it.name.startsWith(prefix) }
+    } && missingSigningKeys.isNotEmpty()) {
+        throw GradleException(
+            "Release signing requires ${rootProject.file("keystore.properties")}: " +
+                "set ${missingSigningKeys.joinToString(", ")}. " +
+                "storeFile is relative to the Android project directory."
+        )
+    }
+}
+
 android {
-    compileSdk = 34
+    compileSdk = 36
     namespace = "de.ironthread.app"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "de.ironthread.app"
         minSdk = 24
-        targetSdk = 34
+        targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        create("release") {
+            if (missingSigningKeys.isEmpty()) {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -37,6 +70,7 @@ android {
             }
         }
         getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
