@@ -15,7 +15,7 @@ import { acceptHMRUpdate, defineStore } from 'pinia';
 import { projectApi } from 'src/api/project';
 import type { Project } from 'src/types/extendenProject';
 import { debug, error, info } from '@tauri-apps/plugin-log';
-// import { useFabricXProject } from './fabricXProject';
+import { useFabricXProject } from './fabricXProject';
 
 export const useProjectStore = defineStore('projectStore', {
   state: () => ({
@@ -66,9 +66,10 @@ export const useProjectStore = defineStore('projectStore', {
         const idx = this.projects.findIndex((p) => p.id == _project.id);
         if (idx > -1) {
           this.projects[idx] = _project;
-          return;
+        } else {
+          this.projects.push(_project);
         }
-        this.projects.push(_project);
+        await useFabricXProject().loadingFabricXProject(true);
       } catch (err) {
         this.hasError = err as string;
         await error(this.hasError);
@@ -90,6 +91,7 @@ export const useProjectStore = defineStore('projectStore', {
         await projectApi.deleteProject(project);
         this.projects = this.projects.filter((p) => p.id !== project.id);
         await info(`deleted project ${project.id}`);
+        await useFabricXProject().loadingFabricXProject(true);
       } catch (err) {
         this.hasError = err as string;
         await error(this.hasError);
