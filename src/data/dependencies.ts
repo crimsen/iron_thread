@@ -1529,7 +1529,7 @@ export const dependencies: Dependency[] = [
   },
   {
     name: 'iron_thread',
-    version: '1.0.2',
+    version: '1.0.3',
     license: 'MIT',
     ecosystem: 'cargo',
   },
