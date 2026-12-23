@@ -9,7 +9,7 @@
  * in Gradle eingebettete Kotlin-Version und bietet die `gradlePlugin`-Extension.
  *
  * Wichtig: Der Build erfordert JDK 21 oder niedriger (Java 25 wird nicht unterstützt,
- * da Gradle 8.9 und AGP 8.5.1 inkompatibel mit Java 25 sind).
+ * da Gradle 8.11.1 und AGP 8.10.1 inkompatibel mit Java 25 sind).
  * Bei Verwendung von Java 25 erscheint der Fehler "25.0.4.1" (die Java-Version),
  * der fälschlicherweise als Kotlin-Version interpretiert wird.
  */
@@ -34,6 +34,6 @@ repositories {
 
 dependencies {
     compileOnly(gradleApi())                      // Gradle-API nur zur Compile-Zeit (wird zur Laufzeit von Gradle bereitgestellt)
-    implementation("com.android.tools.build:gradle:8.5.1") // AGP für Android-Toolchain-Zugriff im Plugin
+    implementation("com.android.tools.build:gradle:8.10.1") // AGP für Android-Toolchain-Zugriff im Plugin
 }
 

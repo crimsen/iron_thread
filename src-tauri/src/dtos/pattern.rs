@@ -161,9 +161,8 @@ impl PatternDTO {
         app: &AppHandle,
     ) -> Result<Self, MyError> {
         log::debug!(
-            "PatternDTO::save: saving pattern id={}, name={:?}, has_file_path={}",
+            "PatternDTO::save: saving pattern id={}, has_file_path={}",
             self.id,
-            self.name,
             self.file_path.is_some()
         );
 

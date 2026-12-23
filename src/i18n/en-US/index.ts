@@ -173,6 +173,11 @@ export default {
     description: 'Iron Thread helps you manage fabrics, patterns and projects.',
     showLicenses: 'Licenses & dependencies',
     mitTitle: 'MIT License',
+    privacy: 'Privacy policy',
+    support: 'Help & feedback',
+    publicSupportWarning:
+      'GitHub issues are public. Please do not share private photos, documents or other sensitive information.',
+    openLinkFailed: 'The link could not be opened.',
   },
 
   licenses: {

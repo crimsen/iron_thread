@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { usePatternStore } from 'src/stores/patternStore';
 import type { Pattern } from 'src/types/extendedPattern';
+import { debug, error } from '@tauri-apps/plugin-log';
 
 // Mock der patternApi
 vi.mock('src/api/pattern', () => ({
@@ -92,6 +93,17 @@ describe('patternStore', () => {
   });
 
   describe('savePattern - isSaving Flag', () => {
+    it('protokolliert keine Schnittmusternamen oder Designer beim Speichern', async () => {
+      vi.mocked(patternApi.save).mockResolvedValue(savedPattern);
+
+      await usePatternStore().savePattern(samplePattern);
+
+      const logs = JSON.stringify([vi.mocked(debug).mock.calls, vi.mocked(error).mock.calls]);
+      expect(debug).toHaveBeenCalled();
+      expect(logs).not.toContain(samplePattern.name);
+      expect(logs).not.toContain(samplePattern.designer);
+    });
+
     it('setzt isSaving während des Speicherns und setzt es zurück', async () => {
       vi.mocked(patternApi.save).mockImplementation(
         () => new Promise<Pattern>((resolve) => setTimeout(() => resolve(savedPattern), 50)),

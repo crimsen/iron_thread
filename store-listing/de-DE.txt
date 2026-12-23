@@ -1,0 +1,32 @@
+Titel
+Iron Thread
+
+Kurzbeschreibung
+Stoffe, Schnittmuster und Nähprojekte übersichtlich verwalten.
+
+Vollständige Beschreibung
+Behalte deine Stoffe im Blick und plane deine nächsten Nähprojekte.
+
+Dein Stoffbestand
+Erfasse Stoffe mit Name, Stoffart, Länge, Breite, Hersteller, Kaufdatum und Preis. Nutze vorhandene Stoffarten oder lege eigene an. Fotos helfen dir, deine Stoffe wiederzuerkennen.
+
+Deine Schnittmuster
+Verwalte deine Schnittmuster und füge eigene PDF-Dateien hinzu. Eine Vorschau der ersten Seite erleichtert dir die Auswahl. PDFs kannst du in einer passenden App auf deinem Gerät öffnen.
+
+Deine Nähprojekte
+Ordne einem Projekt Stoffe und Schnittmuster zu und halte die verwendete Stoffmenge fest. Sieh, welcher Stoff noch verfügbar ist und welche Stoffkosten zu einem Projekt gehören. Auch Projekte können Fotos erhalten.
+
+Passend für dich
+Wähle zwischen Deutsch und Englisch, hellem und dunklem Erscheinungsbild sowie verschiedenen Längeneinheiten und Währungen. Fotos kannst du aufnehmen oder auswählen; ihre Speicherqualität ist einstellbar.
+
+Lokal und ohne App-Konto
+Die Verwaltung funktioniert offline. Iron Thread betreibt keinen eigenen Server für deine Stoff- und Projektdaten. Android kann App-Daten abhängig von deinen Systemeinstellungen sichern. Wenn du Dateien teilst oder mit anderen Apps öffnest, gelten auch deren Datenverarbeitung und Einstellungen.
+
+Stoffe, die noch in Projekten verwendet werden, lassen sich ausblenden und wiederherstellen. Nicht mehr verwendete ausgeblendete Stoffe können auf Wunsch automatisch gelöscht werden.
+
+Support
+https://github.com/crimsen/iron_thread/issues
+GitHub Issues sind öffentlich. Bitte veröffentliche dort keine persönlichen Daten, privaten Fotos oder Dokumente.
+
+Datenschutzerklärung
+https://crimsen.github.io/iron_thread/privacy.html

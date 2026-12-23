@@ -10,13 +10,20 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { useProjectStore } from 'src/stores/projectStore';
+import { useFabricXProject } from 'src/stores/fabricXProject';
 import type { Project } from 'src/types/extendenProject';
+import type { FabricXProject } from 'src/types/fabricXProject';
 
 // API-Mocks
-const { mockGetAll, mockSave, mockDelete } = vi.hoisted(() => ({
+const { mockGetAll, mockSave, mockDelete, mockGetUsage } = vi.hoisted(() => ({
   mockGetAll: vi.fn().mockResolvedValue([] as Project[]),
   mockSave: vi.fn(),
   mockDelete: vi.fn(),
+  mockGetUsage: vi.fn(),
+}));
+
+vi.mock('src/api/fabricXProject', () => ({
+  fabricXProjectApi: { getAll: mockGetUsage },
 }));
 
 vi.mock('src/api/project', () => ({
@@ -49,6 +56,7 @@ describe('projectStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
+    mockGetUsage.mockResolvedValue([]);
   });
 
   describe('loadProjects', () => {
@@ -184,5 +192,95 @@ describe('projectStore', () => {
       expect(store.isLoading).toBe(false);
       expect(store.hasError).toBe('Delete Error');
     });
+  });
+
+  describe('Verbrauchs-Cache nach Projektänderungen', () => {
+    it.each([
+      { name: 'Menge erhöhen', initial: 1, next: 3, create: false, remove: false },
+      { name: 'Menge verringern', initial: 3, next: 1, create: false, remove: false },
+      { name: 'Zuordnung hinzufügen', initial: 0, next: 2, create: false, remove: false },
+      { name: 'Zuordnung entfernen', initial: 2, next: 0, create: false, remove: false },
+      { name: 'Projekt anlegen', initial: 0, next: 2, create: true, remove: false },
+      { name: 'Projekt löschen', initial: 2, next: 0, create: false, remove: true },
+    ])(
+      '$name aktualisiert Verbrauch und Rest trotz loaded=true',
+      async ({ initial, next, create, remove }) => {
+        const store = useProjectStore();
+        const usage = useFabricXProject();
+        const project = {
+          ...sampleProject,
+          id: 1,
+          fabrics: initial ? [{ fabricId: 1, length: initial }] : [],
+        };
+        store.projects = create ? [] : [project];
+        // Ein weiteres Projekt verbraucht denselben Stoff und muss erhalten bleiben.
+        const otherUsage = { fabricId: 1, projectId: 2, fabricLength: 1 };
+        let backendUsage: FabricXProject[] = [
+          otherUsage,
+          ...(initial ? [{ fabricId: 1, projectId: 1, fabricLength: initial }] : []),
+        ];
+        mockGetUsage.mockImplementation(async () => backendUsage);
+        await usage.loadingFabricXProject();
+        expect(usage.loaded).toBe(true);
+        expect(usage.getUsageByFabricId(1)).toBe(initial + 1);
+        expect(10 - usage.getUsageByFabricId(1)).toBe(9 - initial);
+
+        const savedProject = {
+          ...project,
+          fabrics: next ? [{ fabricId: 1, length: next }] : [],
+        };
+        const persistUsage = () => {
+          backendUsage = [
+            otherUsage,
+            ...(next ? [{ fabricId: 1, projectId: 1, fabricLength: next }] : []),
+          ];
+        };
+        mockSave.mockImplementation(async () => {
+          persistUsage();
+          return savedProject;
+        });
+        mockDelete.mockImplementation(async () => {
+          persistUsage();
+        });
+
+        if (remove) {
+          await store.deleteProject(project);
+        } else {
+          await store.saveProject({ ...savedProject, id: create ? -1 : 1 });
+        }
+
+        expect(usage.getUsageByFabricId(1)).toBe(next + 1);
+        expect(10 - usage.getUsageByFabricId(1)).toBe(9 - next);
+        expect(mockGetUsage).toHaveBeenCalledTimes(2);
+        expect(store.projects).toEqual(remove ? [] : [savedProject]);
+        expect(store.isLoading).toBe(false);
+      },
+    );
+
+    it.each(['save', 'delete'] as const)(
+      'lädt bei fehlgeschlagenem %s nicht neu',
+      async (action) => {
+        const store = useProjectStore();
+        const usage = useFabricXProject();
+        const project = { ...sampleProject, id: 1 };
+        store.projects = [project];
+        mockGetUsage.mockResolvedValue([{ fabricId: 1, projectId: 1, fabricLength: 2 }]);
+        await usage.loadingFabricXProject();
+        mockSave.mockRejectedValue('API Error');
+        mockDelete.mockRejectedValue('API Error');
+
+        if (action === 'save') {
+          await store.saveProject(project);
+        } else {
+          await store.deleteProject(project);
+        }
+
+        expect(mockGetUsage).toHaveBeenCalledTimes(1);
+        expect(usage.getUsageByFabricId(1)).toBe(2);
+        expect(store.projects).toEqual([project]);
+        expect(store.hasError).toBe('API Error');
+        expect(store.isLoading).toBe(false);
+      },
+    );
   });
 });

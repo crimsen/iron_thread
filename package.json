@@ -1,6 +1,6 @@
 {
   "name": "iron-thread",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "A system to manage your fabrics.",
   "author": "Tim Gröger <tim@groeger-clan.de>",

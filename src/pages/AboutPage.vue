@@ -6,7 +6,7 @@ Bietet einen Link zur Lizenzen-/Dependencies-Seite.
   <q-page class="column items-center q-pa-md">
     <q-card class="glass border-radius-all about-card q-pa-lg">
       <div class="column items-center q-gutter-sm">
-        <img src="icons/favicon-128x128.png" alt="Iron Thread" class="about-logo" />
+        <img src="/icons/favicon-128x128.png" alt="Iron Thread" class="about-logo" />
         <div class="text-h5 text-weight-bold">Iron Thread</div>
         <div class="text-caption text-muted">{{ t('about.version') }} {{ version }}</div>
         <div class="text-body2 text-center text-muted">{{ t('about.description') }}</div>
@@ -44,6 +44,24 @@ Bietet einen Link zur Lizenzen-/Dependencies-Seite.
         @click="router.push({ name: 'licenses' })"
       />
 
+      <div class="column q-gutter-sm q-mt-sm">
+        <q-btn
+          class="glass-btn glass border-radius-all full-width"
+          :label="t('about.privacy')"
+          icon="privacy_tip"
+          no-caps
+          @click="openExternal(privacyUrl)"
+        />
+        <q-btn
+          class="glass-btn glass border-radius-all full-width"
+          :label="t('about.support')"
+          icon="help_outline"
+          no-caps
+          @click="openExternal(supportUrl)"
+        />
+      </div>
+      <p class="text-caption text-muted q-mt-sm">{{ t('about.publicSupportWarning') }}</p>
+
       <q-expansion-item
         class="glass border-radius-all q-mt-md"
         :label="t('about.mitTitle')"
@@ -60,9 +78,20 @@ import { onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { getVersion } from '@tauri-apps/api/app';
+import { Notify } from 'quasar';
+import { openUrl } from '@tauri-apps/plugin-opener';
 
 const { t } = useI18n();
 const router = useRouter();
+const privacyUrl = 'https://crimsen.github.io/iron_thread/privacy.html';
+const supportUrl = 'https://github.com/crimsen/iron_thread/issues';
+const openExternal = async (url: string) => {
+  try {
+    await openUrl(url);
+  } catch {
+    Notify.create({ type: 'negative', message: t('about.openLinkFailed') });
+  }
+};
 
 /** App version, read from the Tauri bundle (falls back in non-Tauri contexts). */
 const version = ref('');

@@ -43,7 +43,7 @@ export const useFabricStore = defineStore('fabricStore', {
     },
     async saveFabric(fabric: Fabric) {
       this.isSaving = true;
-      await debug(`save Fabric ${JSON.stringify(fabric)}`);
+      await debug('save Fabric');
       try {
         await debug('wait to save Fabric');
         const newFabric = await fabricApi.save(fabric);

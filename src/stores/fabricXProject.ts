@@ -56,8 +56,8 @@ export const useFabricXProject = defineStore('fabricXProjectStore', {
     async saveFabricXProject(fabricXProject: FabricXProject) {
       this.isLoading = true;
       try {
-        const savedProject = await fabricXProjectApi.save(fabricXProject);
-        await info(`savedProjec: ${JSON.stringify(savedProject)}`);
+        await fabricXProjectApi.save(fabricXProject);
+        await info('saved FabricXProject');
         // const key = { fabricId: savedProject.fabricId, projectId: savedProject.projectId };
 
         // this.fabricXProjects.set(key, savedProject.fabricLength);

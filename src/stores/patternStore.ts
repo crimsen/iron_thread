@@ -52,7 +52,7 @@ export const usePatternStore = defineStore('patternStore', {
      */
     async savePattern(pattern: Pattern) {
       this.isSaving = true;
-      await debug(`save Pattern ${JSON.stringify(pattern)}`);
+      await debug('save Pattern');
       try {
         await debug('wait to save Pattern');
         const newPattern = await patternApi.save(pattern);
