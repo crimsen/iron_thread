@@ -7,7 +7,17 @@
   ],
   "permissions": [
     "core:default",
-    "opener:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://crimsen.github.io/iron_thread/privacy.html"
+        },
+        {
+          "url": "https://github.com/crimsen/iron_thread/issues"
+        }
+      ]
+    },
     "native-camera:allow-take-picture",
     "native-camera:allow-pick-image",
     "native-camera:allow-share-file",
