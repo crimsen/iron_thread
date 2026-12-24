@@ -17,7 +17,7 @@
       nicht horizontal über den Card-Rahmen hinausragt und keine horizontale
       Scrollleiste entsteht.
     -->
-      <q-card-section class="column q-gutter-sm dialog-fields">
+      <q-card-section class="column q-gutter-y-sm dialog-fields">
         <div v-for="field in schema" :key="field.key" class="dialog-field">
           <!-- Photo/image upload for fabrics and projects -->
           <div v-if="field.type == 'fotoPath'" class="column items-center">

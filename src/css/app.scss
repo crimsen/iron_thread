@@ -419,7 +419,7 @@ $colors: (
 
     box-shadow: var(--it-shadow-lg);
     border-radius: var(--it-radius-lg);
-    min-width: 340px;
+    min-width: min(340px, calc(100vw - 48px));
     max-width: 95vw;
 
     .q-toolbar {
