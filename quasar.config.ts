@@ -12,7 +12,7 @@ export default defineConfig((ctx) => {
     // app boot file (/src/boot)
     // --> boot files are part of "main.js"
     // https://v2.quasar.dev/quasar-cli-vite/boot-files
-    boot: ['defineDefaults', 'i18n', 'settings'],
+    boot: ['defineDefaults', 'i18n', 'settings', 'safeArea'],
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#css
     css: ['app.scss'],
@@ -69,7 +69,11 @@ export default defineConfig((ctx) => {
       // polyfillModulePreload: true,
       // distDir
 
-      // extendViteConf (viteConf) {},
+      extendViteConf(viteConf) {
+        viteConf.server ??= {};
+        viteConf.server.watch ??= {};
+        viteConf.server.watch.ignored = ['**/src-tauri/**'];
+      },
       // viteVuePluginOptions: {},
 
       vitePlugins: [

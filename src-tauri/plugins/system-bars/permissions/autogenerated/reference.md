@@ -10,6 +10,32 @@
 <tr>
 <td>
 
+`system-bars:allow-get-insets`
+
+</td>
+<td>
+
+Enables the get_insets command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`system-bars:deny-get-insets`
+
+</td>
+<td>
+
+Denies the get_insets command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `system-bars:allow-set-light-icons`
 
 </td>

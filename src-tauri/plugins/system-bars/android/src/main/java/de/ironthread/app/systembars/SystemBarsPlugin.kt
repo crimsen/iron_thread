@@ -3,11 +3,14 @@ package de.ironthread.app.systembars
 import android.app.Activity
 import android.graphics.Color
 import android.os.Build
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
 /**
@@ -35,5 +38,26 @@ class SystemBarsPlugin(private val activity: Activity) : Plugin(activity) {
             }
         }
         invoke.resolve()
+    }
+
+    /**
+     * Return the current safe-area insets (status bar / navigation bar / display cutout)
+     * in CSS pixels. Android's WebView returns 0 for `env(safe-area-inset-*)`, so the
+     * frontend reads the real values here and exposes them as CSS variables.
+     */
+    @Command
+    fun getInsets(invoke: Invoke) {
+        activity.runOnUiThread {
+            val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+            val type = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            val bars = insets?.getInsets(type)
+            val density = activity.resources.displayMetrics.density
+            invoke.resolve(JSObject().apply {
+                put("top", (bars?.top ?: 0) / density)
+                put("bottom", (bars?.bottom ?: 0) / density)
+                put("left", (bars?.left ?: 0) / density)
+                put("right", (bars?.right ?: 0) / density)
+            })
+        }
     }
 }
