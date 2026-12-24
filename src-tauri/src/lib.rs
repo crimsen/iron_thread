@@ -86,6 +86,7 @@ pub fn run() {
             commands::file_commands::cleanup_orphaned_files,
             commands::file_commands::store_captured_photo,
             commands::file_commands::process_photo,
+            commands::debug_commands::export_debug_logs,
             commands::pattern_commands::get_patterns,
             commands::pattern_commands::save_pattern,
             commands::pattern_commands::delete_pattern,

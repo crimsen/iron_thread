@@ -59,6 +59,13 @@ Bietet einen Link zur Lizenzen-/Dependencies-Seite.
           no-caps
           @click="openExternal(supportUrl)"
         />
+        <q-btn
+          class="glass-btn glass border-radius-all full-width"
+          :label="t('about.exportLogs')"
+          icon="bug_report"
+          no-caps
+          @click="exportLogs"
+        />
       </div>
       <p class="text-caption text-muted q-mt-sm">{{ t('about.publicSupportWarning') }}</p>
 
@@ -80,6 +87,7 @@ import { useRouter } from 'vue-router';
 import { getVersion } from '@tauri-apps/api/app';
 import { Notify } from 'quasar';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { shareDebugLogs } from 'src/utils';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -91,6 +99,12 @@ const openExternal = async (url: string) => {
   } catch {
     Notify.create({ type: 'negative', message: t('about.openLinkFailed') });
   }
+};
+
+/** Export the log files as a `.tar.xz` and open the share sheet (for bug reports). */
+const exportLogs = async () => {
+  const path = await shareDebugLogs();
+  if (!path) Notify.create({ type: 'negative', message: t('about.exportLogsFailed') });
 };
 
 /** App version, read from the Tauri bundle (falls back in non-Tauri contexts). */

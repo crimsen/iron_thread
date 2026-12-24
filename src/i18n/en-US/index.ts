@@ -175,6 +175,8 @@ export default {
     mitTitle: 'MIT License',
     privacy: 'Privacy policy',
     support: 'Help & feedback',
+    exportLogs: 'Export debug logs',
+    exportLogsFailed: 'The logs could not be exported.',
     publicSupportWarning:
       'GitHub issues are public. Please do not share private photos, documents or other sensitive information.',
     openLinkFailed: 'The link could not be opened.',

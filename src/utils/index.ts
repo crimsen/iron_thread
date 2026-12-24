@@ -244,6 +244,25 @@ export const shareFile = async (path: string): Promise<void> => {
   }
 };
 
+/**
+ * Export the app's log files (bundled as a `.tar.xz` by the backend) and open the system
+ * share sheet, so a bug report can be sent from the device.
+ * @returns The archive path, or `null` when the export is unavailable (desktop/web).
+ */
+export const shareDebugLogs = async (): Promise<string | null> => {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const path = await invoke<string>('export_debug_logs');
+    if (!path) return null;
+    await shareFile(path);
+    return path;
+  } catch (e) {
+    console.warn('shareDebugLogs: could not export the logs', e);
+    await logError(`shareDebugLogs failed: ${String(e)}`);
+    return null;
+  }
+};
+
 // ── Unit / currency formatting ──────────────────────────────────────────────
 /** Length dimension units supported by the settings page. */
 export type LengthUnit = 'm' | 'cm' | 'in';

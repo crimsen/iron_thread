@@ -29,6 +29,7 @@ import {
   savePhotoToDisk,
   savePdfToDisk,
   pdfThumbnailPath,
+  shareDebugLogs,
   fromMeters,
   toMeters,
   priceFromMeters,
@@ -117,6 +118,25 @@ describe('pdfThumbnailPath', () => {
   it('gibt null für Nicht-PDFs oder leere Werte zurück', () => {
     expect(pdfThumbnailPath('/data/pattern/a.txt')).toBeNull();
     expect(pdfThumbnailPath(null)).toBeNull();
+  });
+});
+
+describe('shareDebugLogs', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('exportiert die Logs und teilt das Archiv', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === 'export_debug_logs' ? '/cache/iron-thread-logs-1.tar.xz' : undefined),
+    );
+
+    const path = await shareDebugLogs();
+
+    expect(path).toBe('/cache/iron-thread-logs-1.tar.xz');
+    expect(invoke).toHaveBeenNthCalledWith(1, 'export_debug_logs');
+    expect(invoke).toHaveBeenNthCalledWith(2, 'plugin:native-camera|share_file', {
+      path: '/cache/iron-thread-logs-1.tar.xz',
+    });
   });
 });
 

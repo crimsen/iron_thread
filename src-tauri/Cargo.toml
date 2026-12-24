@@ -6,7 +6,7 @@ authors = ["Tim Gröger"]
 license = "MIT"
 repository = ""
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.89"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -39,6 +39,8 @@ image = "0.25"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 uuid = { version = "1.23.1", features = ["v4"] }
 itertools = "0.15.0"
+tar = "0.4.47"
+xz-native = "1.4.0"
 
 # On-device testing uses `cargo tauri android dev`, which builds the dev profile. Without
 # this, the `image` decode/resize runs at opt-level 0 and photo processing takes ~20x
