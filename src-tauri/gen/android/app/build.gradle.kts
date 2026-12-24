@@ -70,6 +70,13 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            // Locally sign debug with the same key as release (only when keystore.properties
+            // is complete), so debug <-> release can be swapped with `adb install -r`
+            // without an uninstall — a different key would force one, wiping the app data.
+            // Without the keystore, the default Android debug key is used as before.
+            if (missingSigningKeys.isEmpty()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
             isJniDebuggable = true
