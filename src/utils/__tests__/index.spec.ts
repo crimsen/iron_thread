@@ -85,7 +85,7 @@ describe('savePhotoToDisk', () => {
 
     const path = await savePhotoToDisk(file, 'fabric');
 
-    expect(invoke).toHaveBeenCalledWith('shrink_photo', {
+    expect(invoke).toHaveBeenCalledWith('process_photo', {
       path,
       maxDimension: 1600,
       quality: 80,

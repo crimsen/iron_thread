@@ -39,3 +39,10 @@ image = "0.25"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 uuid = { version = "1.23.1", features = ["v4"] }
 itertools = "0.15.0"
+
+# On-device testing uses `cargo tauri android dev`, which builds the dev profile. Without
+# this, the `image` decode/resize runs at opt-level 0 and photo processing takes ~20x
+# longer than in release. Optimizing dependencies keeps dev builds usable; the app crate
+# itself stays unoptimized for fast recompiles.
+[profile.dev.package."*"]
+opt-level = 3

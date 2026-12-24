@@ -27,6 +27,7 @@
               :readonly="readonly"
               @update:file="updateFile"
               @update:path="setSinglePath"
+              @update:processing="setFieldProcessing"
             />
           </div>
           <!-- PDF upload for patterns (GenericFile) -->
@@ -34,7 +35,8 @@
             <GenericFile
               v-model="modelCopy[field.key]"
               :readonly="readonly"
-              @update:file="updateFile"
+              @update:path="setPatternPath"
+              @update:processing="setFieldProcessing"
             />
           </div>
           <KindOfFabricSelect
@@ -66,6 +68,7 @@
               :previewPaths="modelCopy.fotoPreviewPaths"
               @update:files="updateMultiFiles"
               @update:paths="updateMultiPaths"
+              @update:processing="setFieldProcessing"
             />
           </div>
           <!-- Placeholder for project selection (TODO: implement ProjectSelect component) -->
@@ -157,7 +160,7 @@
           <q-btn
             class="glass-btn glass-bg-primary glass-text border-radius-all"
             :label="t('common.save')"
-            :disable="loading"
+            :disable="loading || fieldProcessing"
             @click="saveModelValue"
           ></q-btn>
         </template>
@@ -380,6 +383,17 @@ const capturedSinglePath = ref<string | undefined>();
 
 const setSinglePath = (path: string | undefined) => {
   capturedSinglePath.value = path;
+};
+
+/** True while a photo/PDF field is still processing; blocks saving. */
+const fieldProcessing = ref(false);
+const setFieldProcessing = (value: boolean) => {
+  fieldProcessing.value = value;
+};
+
+/** Path of a newly uploaded PDF (pattern), already written to disk by GenericFile. */
+const setPatternPath = (path: string | undefined) => {
+  (modelCopy.value as Record<string, unknown>).filePath = path ?? null;
 };
 
 /**
