@@ -1,0 +1,23 @@
+Versionshinweise 1.1.0 (Play Console, max. 500 Zeichen je Sprache)
+
+=== DE (437 Zeichen) ===
+Neu:
+• Debug-Logs in der App exportieren (Über-Seite) und für Support-Anfragen teilen.
+• Vorschläge für Hersteller und Schnittmuster-Designer beim Eingeben.
+
+Behoben:
+• Kamera öffnet auf Android wieder die Kamera statt der Galerie.
+• Bedienelemente liegen nicht mehr hinter Notch/Statusleiste.
+• Fotos erscheinen sofort, werden beim Speichern sicher übernommen; Speichern ist schneller.
+• Dialoge werden nicht mehr rechts abgeschnitten.
+
+=== EN (397 characters) ===
+New:
+• Export debug logs in the app (About page) and share them for support requests.
+• Suggestions for producer and pattern designer while typing.
+
+Fixed:
+• Camera opens the camera again on Android (not the gallery).
+• Controls no longer sit behind the notch/status bar.
+• Photos appear immediately and are safely kept when saving; saving is faster.
+• Dialogs are no longer cut off on the right.
