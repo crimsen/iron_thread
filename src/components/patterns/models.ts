@@ -13,7 +13,7 @@ import { usePatternStore } from 'src/stores/patternStore';
 export const schema: FieldConfigPattern[] = [
   { key: 'filePaths', label: 'fields.filePaths', type: 'filePath' },
   { key: 'name', label: 'fields.name', type: 'text' },
-  { key: 'designer', label: 'fields.designer', type: 'text' },
+  { key: 'designer', label: 'fields.designer', type: 'text', suggestions: 'designers' },
   { key: 'price', label: 'fields.price', type: 'number' },
   { key: 'projects', label: 'fields.projects', type: 'ModifyProjects' },
 ];

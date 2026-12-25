@@ -123,6 +123,13 @@
             :readonly="readonly || field.readonly"
             @update:model-value="(val) => onNumberInput(field, val)"
           />
+          <SuggestInput
+            v-else-if="field.type == 'text' && field.suggestions"
+            v-model="modelCopy[field.key]"
+            :label="t(field.label)"
+            :source="field.suggestions"
+            :readonly="readonly || field.readonly"
+          />
           <q-input
             v-else
             v-model="modelCopy[field.key]"
@@ -175,6 +182,7 @@ import KindOfFabricSelect from '../kindOfFabric/KindOfFabricSelect.vue';
 import GenericPhoto from './GenericPhoto.vue';
 import GenericFile from './GenericFile.vue';
 import GenericMultiPhoto from './GenericMultiPhoto.vue';
+import SuggestInput from './SuggestInput.vue';
 import LoadingOverlay from './LoadingOverlay.vue';
 import type {
   FieldConfigFabric,

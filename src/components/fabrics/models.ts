@@ -11,7 +11,7 @@ export const schema: FieldConfigFabric[] = [
   { key: 'kindOfFabricId', label: 'fields.kindOfFabric', type: 'KindOfFabricSelect' },
   { key: 'totalCosts', label: 'fields.totalPaid', type: 'number' },
   { key: 'costs', label: 'fields.costs', type: 'number' },
-  { key: 'producer', label: 'fields.producer', type: 'text' },
+  { key: 'producer', label: 'fields.producer', type: 'text', suggestions: 'producers' },
   { key: 'dateOfPurchase', label: 'fields.dateOfPurchase', type: 'date' },
 ];
 

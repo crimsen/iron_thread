@@ -1,9 +1,18 @@
+/**
+ * Where a text field gets its autocomplete suggestions from. The values are resolved
+ * centrally (see `suggestions.ts`) from already-saved records, so the schema stays
+ * declarative data.
+ */
+export type SuggestionSource = 'producers' | 'designers';
+
 /** Field configuration for Fabric input forms. */
 export type FieldConfigFabric = {
   key: string;
   label: string;
   type: 'text' | 'number' | 'date' | 'fotoPath' | 'KindOfFabricSelect';
   readonly?: boolean;
+  /** Autocomplete source for text fields (optional). */
+  suggestions?: SuggestionSource;
 };
 
 /** Field configuration for Project input forms. */
@@ -19,6 +28,8 @@ export type FieldConfigProject = {
     | 'ModifyPatterns'
     | 'FabricCosts';
   readonly?: boolean;
+  /** Autocomplete source for text fields (optional). */
+  suggestions?: SuggestionSource;
 };
 
 /** Field configuration for Pattern input forms. */
@@ -27,6 +38,8 @@ export type FieldConfigPattern = {
   label: string;
   type: 'text' | 'number' | 'filePath' | 'ModifyProjects';
   readonly?: boolean;
+  /** Autocomplete source for text fields (optional). */
+  suggestions?: SuggestionSource;
 };
 
 /** Field configuration for KindOfFabric input forms. */
@@ -35,4 +48,6 @@ export type FieldConfigKindOfFabric = {
   label: string;
   type: 'text';
   readonly?: boolean;
+  /** Autocomplete source for text fields (optional). */
+  suggestions?: SuggestionSource;
 };
