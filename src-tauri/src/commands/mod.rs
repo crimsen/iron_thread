@@ -1,3 +1,4 @@
+pub mod debug_commands;
 pub mod fabric_commands;
 pub mod fabric_x_project_commands;
 pub mod file_commands;

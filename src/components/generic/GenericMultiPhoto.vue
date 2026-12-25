@@ -37,6 +37,14 @@
           @click.stop="removePhoto(index)"
         />
       </div>
+      <!-- Spinner tile while a photo is being stored/downscaled -->
+      <div
+        v-if="processing"
+        class="relative-position column items-center justify-center"
+        style="width: 80px; height: 80px"
+      >
+        <q-spinner-dots size="32px" color="primary" />
+      </div>
     </div>
 
     <!-- Placeholder when no photos -->
@@ -111,6 +119,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:files': [files: File[]];
   'update:paths': [paths: string[]];
+  'update:processing': [processing: boolean];
   select: [index: number];
 }>();
 
@@ -122,6 +131,13 @@ const pickedFile = ref<File | null>(null);
 const capturedPaths = ref<string[]>([]);
 /** Newly picked gallery files not yet saved, with their local preview URLs. */
 const newFiles = ref<{ file: File; url: string }[]>([]);
+
+/** True while a captured/picked photo is being stored and downscaled. */
+const processing = ref(false);
+const setProcessing = (value: boolean) => {
+  processing.value = value;
+  emit('update:processing', value);
+};
 
 /** Combined list of existing photos, captured photos and new-file previews. */
 const displayPhotos = computed<
@@ -148,22 +164,46 @@ const shareOriginal = async (path?: string) => {
 };
 
 const triggerGallery = async () => {
-  const path = await pickImageToDisk(props.subdir);
+  let tempIndex = -1;
+  const path = await pickImageToDisk(props.subdir, (temp) => {
+    capturedPaths.value.push(temp);
+    tempIndex = capturedPaths.value.length - 1;
+    emit('update:paths', [...capturedPaths.value]);
+    setProcessing(true);
+  });
+  setProcessing(false);
   if (path) {
-    capturedPaths.value.push(path);
+    if (tempIndex >= 0) capturedPaths.value[tempIndex] = path;
+    else capturedPaths.value.push(path);
     emit('update:paths', [...capturedPaths.value]);
     return;
+  }
+  if (tempIndex >= 0) {
+    capturedPaths.value.splice(tempIndex, 1);
+    emit('update:paths', [...capturedPaths.value]);
   }
   galleryInputRef.value?.pickFiles();
 };
 
 /** Take a photo with the native camera (falls back to the file input). */
 const triggerTakePhoto = async () => {
-  const path = await takePhotoToDisk(props.subdir);
+  let tempIndex = -1;
+  const path = await takePhotoToDisk(props.subdir, (temp) => {
+    capturedPaths.value.push(temp);
+    tempIndex = capturedPaths.value.length - 1;
+    emit('update:paths', [...capturedPaths.value]);
+    setProcessing(true);
+  });
+  setProcessing(false);
   if (path) {
-    capturedPaths.value.push(path);
+    if (tempIndex >= 0) capturedPaths.value[tempIndex] = path;
+    else capturedPaths.value.push(path);
     emit('update:paths', [...capturedPaths.value]);
     return;
+  }
+  if (tempIndex >= 0) {
+    capturedPaths.value.splice(tempIndex, 1);
+    emit('update:paths', [...capturedPaths.value]);
   }
   cameraInputRef.value?.pickFiles();
 };

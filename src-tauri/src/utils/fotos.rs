@@ -156,86 +156,104 @@ fn decode_upright(path: &str) -> Option<image::DynamicImage> {
     Some(img)
 }
 
-/// Downscales a stored JPEG photo to `max_dimension` (longest edge) and re-encodes it at
-/// the given JPEG `quality` — driven by the user's photo-quality setting. The result is
-/// written to a temp file and swapped in, so a failed encode keeps the original intact.
+/// Downscale the stored photo in place (if needed) **and** write its preview from a
+/// single decode. The preview is derived from the already-downscaled image, so the
+/// full-resolution image is resized only once.
 ///
-/// Returns `true` when the file was rewritten. Already small images, undecodable files and
-/// non-JPEG formats are left untouched (the caller keeps the original either way).
+/// Only JPEG originals are downscaled in place; other formats are kept as-is. The
+/// preview is written for any decodable image. Returns `true` when the stored file
+/// was rewritten.
 ///
 /// shortcut: only JPEG sources are downscaled, extend if gallery PNG/HEIC photos become a problem.
-pub fn shrink_image(path: &str, max_dimension: u32, quality: u8) -> bool {
-    let p = Path::new(path);
-    let is_jpeg = p
+pub fn process_photo(path: &str, max_dimension: u32, quality: u8) -> bool {
+    let Some(img) = decode_upright(path) else {
+        return false;
+    };
+    // Downscale once for the stored photo, keeping the result so the preview can be
+    // derived from it instead of resizing the full-resolution image a second time.
+    let stored = if is_jpeg(path)
+        && img.width().max(img.height()) > max_dimension
+    {
+        Some(img.resize(max_dimension, max_dimension, FilterType::CatmullRom))
+    } else {
+        None
+    };
+    let rewritten = match &stored {
+        Some(small) => write_jpeg_in_place(path, small, quality),
+        None => false,
+    };
+    write_preview(path, stored.as_ref().unwrap_or(&img));
+    rewritten
+}
+
+/// Whether the path has a JPEG extension (only those are downscaled in place).
+fn is_jpeg(path: &str) -> bool {
+    Path::new(path)
         .extension()
         .and_then(|e| e.to_str())
         .map(|e| {
             e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg")
         })
-        .unwrap_or(false);
-    if !is_jpeg {
-        return false;
-    }
+        .unwrap_or(false)
+}
 
-    let Some(img) = decode_upright(path) else {
-        return false;
-    };
-    if img.width().max(img.height()) <= max_dimension {
-        return false;
-    }
-    let rgb = img
-        .resize(max_dimension, max_dimension, FilterType::Lanczos3)
-        .to_rgb8();
+/// Encode `img` as JPEG in place. Writes to a temp file and swaps it in, so a failed
+/// encode never leaves the stored photo truncated. Returns `true` on success.
+fn write_jpeg_in_place(
+    path: &str,
+    img: &image::DynamicImage,
+    quality: u8,
+) -> bool {
+    let rgb = img.to_rgb8();
 
-    // Encode into a temp file and swap it in at the end, so a failed encode never
-    // leaves the stored photo truncated.
     let tmp = PathBuf::from(format!("{path}.tmp"));
     let out = match fs::File::create(&tmp) {
         Ok(f) => f,
         Err(e) => {
-            log::error!("shrink_image: cannot create {}: {}", tmp.display(), e);
+            log::error!(
+                "write_jpeg_in_place: cannot create {}: {}",
+                tmp.display(),
+                e
+            );
             return false;
         }
     };
     let mut encoder = JpegEncoder::new_with_quality(out, quality);
     if let Err(e) = encoder.encode_image(&rgb) {
-        log::error!("shrink_image: cannot encode {}: {}", path, e);
+        log::error!("write_jpeg_in_place: cannot encode {}: {}", path, e);
         fs::remove_file(&tmp).ok();
         return false;
     }
     // Close the file before renaming; Windows refuses to replace an open file.
     drop(encoder);
-    if let Err(e) = fs::rename(&tmp, p) {
-        log::error!("shrink_image: cannot replace {}: {}", path, e);
+    if let Err(e) = fs::rename(&tmp, Path::new(path)) {
+        log::error!("write_jpeg_in_place: cannot replace {}: {}", path, e);
         fs::remove_file(&tmp).ok();
         return false;
     }
-    log::debug!("shrink_image: {} downscaled to {}px", path, max_dimension);
+    log::debug!("write_jpeg_in_place: {} downscaled in place", path);
     true
 }
 
-/// Generates a downscaled JPEG preview next to the original image.
-///
-/// The **original** file is left untouched (kept for download/sharing); this only
-/// creates a smaller derivative used for fast display. Returns `None` when the
-/// image cannot be decoded (e.g. an unsupported format) — callers then fall back
-/// to displaying the original.
-pub fn create_image_preview(original_path: &str) -> Option<String> {
+/// Write the downscaled JPEG preview next to `original_path` from an already decoded
+/// image. Returns the preview path, or `None` when the file cannot be written.
+fn write_preview(
+    original_path: &str,
+    img: &image::DynamicImage,
+) -> Option<String> {
     let path = Path::new(original_path);
     let dir = path.parent()?;
     let stem = path.file_stem()?.to_string_lossy().into_owned();
     let preview_path = dir.join(format!("{stem}.preview.jpg"));
 
-    let img = decode_upright(original_path)?;
-
     let resized = if img.width().max(img.height()) > PREVIEW_MAX_DIMENSION {
         img.resize(
             PREVIEW_MAX_DIMENSION,
             PREVIEW_MAX_DIMENSION,
-            FilterType::Lanczos3,
+            FilterType::CatmullRom,
         )
     } else {
-        img
+        img.clone()
     };
 
     let rgb = resized.to_rgb8();
@@ -243,7 +261,7 @@ pub fn create_image_preview(original_path: &str) -> Option<String> {
         Ok(f) => f,
         Err(e) => {
             log::error!(
-                "create_image_preview: cannot create {}: {}",
+                "write_preview: cannot create {}: {}",
                 preview_path.display(),
                 e
             );
@@ -253,19 +271,40 @@ pub fn create_image_preview(original_path: &str) -> Option<String> {
     let mut encoder = JpegEncoder::new_with_quality(out, PREVIEW_JPEG_QUALITY);
     if let Err(e) = encoder.encode_image(&rgb) {
         log::error!(
-            "create_image_preview: cannot encode {}: {}",
+            "write_preview: cannot encode {}: {}",
             preview_path.display(),
             e
         );
         return None;
     }
-
-    log::debug!(
-        "create_image_preview: {} -> {}",
-        original_path,
-        preview_path.display()
-    );
     Some(preview_path.to_string_lossy().into_owned())
+}
+
+/// Generates a downscaled JPEG preview next to the original image.
+///
+/// The **original** file is left untouched (kept for download/sharing); this only
+/// creates a smaller derivative used for fast display. Returns `None` when the
+/// image cannot be decoded (e.g. an unsupported format) — callers then fall back
+/// to displaying the original.
+/// Returns the downscaled JPEG preview next to the original image, creating it when
+/// missing. The **original** file is left untouched (kept for download/sharing).
+///
+/// A preview already written during capture/selection (`process_photo`) is reused
+/// as-is, so the image is decoded only once (see issue #7). Returns `None` when the
+/// image cannot be decoded — callers then fall back to displaying the original.
+pub fn create_image_preview(original_path: &str) -> Option<String> {
+    let path = Path::new(original_path);
+    let dir = path.parent()?;
+    let stem = path.file_stem()?.to_string_lossy().into_owned();
+    let preview_path = dir.join(format!("{stem}.preview.jpg"));
+
+    if preview_path.exists() {
+        log::debug!("create_image_preview: reusing {}", preview_path.display());
+        return Some(preview_path.to_string_lossy().into_owned());
+    }
+
+    let img = decode_upright(original_path)?;
+    write_preview(original_path, &img)
 }
 
 /// Removes a file from disk, ignoring "not found"; other errors are logged.
@@ -397,28 +436,63 @@ mod tests {
         path
     }
 
-    #[test]
-    fn shrink_image_downscales_large_jpegs_in_place() {
-        let path = write_test_jpeg(3000, 2000);
-        assert!(shrink_image(&path.to_string_lossy(), 1000, 70));
-        let img = image::open(&path).expect("downscaled jpeg should decode");
-        assert_eq!(img.width(), 1000);
-        assert_eq!(img.height(), 667);
-        fs::remove_file(&path).ok();
+    /// Deterministic preview sidecar path for a stored photo.
+    fn preview_path(p: &Path) -> PathBuf {
+        p.with_file_name(format!(
+            "{}.preview.jpg",
+            p.file_stem().unwrap().to_string_lossy()
+        ))
     }
 
     #[test]
-    fn shrink_image_leaves_small_and_non_jpeg_files_untouched() {
+    fn process_photo_downscales_large_jpegs_in_place_and_writes_preview() {
+        let path = write_test_jpeg(3000, 2000);
+        assert!(process_photo(&path.to_string_lossy(), 1000, 70));
+        let img = image::open(&path).expect("downscaled jpeg should decode");
+        assert_eq!(img.width(), 1000);
+        assert_eq!(img.height(), 667);
+        assert!(preview_path(&path).exists(), "preview should be written");
+        fs::remove_file(&path).ok();
+        fs::remove_file(preview_path(&path)).ok();
+    }
+
+    #[test]
+    fn process_photo_leaves_small_and_non_jpeg_files_untouched() {
         let small = write_test_jpeg(400, 300);
-        assert!(!shrink_image(&small.to_string_lossy(), 1000, 70));
+        assert!(!process_photo(&small.to_string_lossy(), 1000, 70));
         fs::remove_file(&small).ok();
+        fs::remove_file(preview_path(&small)).ok();
 
         let png = std::env::temp_dir()
             .join(format!("iron-thread-{}.png", uuid::Uuid::new_v4()));
         image::RgbImage::new(1500, 1000)
             .save(&png)
             .expect("test png should be writable");
-        assert!(!shrink_image(&png.to_string_lossy(), 1000, 70));
+        assert!(!process_photo(&png.to_string_lossy(), 1000, 70));
         fs::remove_file(&png).ok();
+        fs::remove_file(preview_path(&png)).ok();
+    }
+
+    #[test]
+    fn create_image_preview_reuses_existing_preview() {
+        let path = write_test_jpeg(3000, 2000);
+        let preview = preview_path(&path);
+        // A preview already written during capture must be reused, not re-encoded.
+        fs::write(&preview, b"sentinel")
+            .expect("sentinel preview should be writable");
+
+        let returned = create_image_preview(&path.to_string_lossy());
+
+        assert_eq!(
+            returned.as_deref(),
+            Some(preview.to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            fs::read(&preview).unwrap(),
+            b"sentinel",
+            "existing preview must not be re-encoded"
+        );
+        fs::remove_file(&path).ok();
+        fs::remove_file(&preview).ok();
     }
 }

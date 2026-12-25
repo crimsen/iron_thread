@@ -17,7 +17,7 @@
       nicht horizontal über den Card-Rahmen hinausragt und keine horizontale
       Scrollleiste entsteht.
     -->
-      <q-card-section class="column q-gutter-sm dialog-fields">
+      <q-card-section class="column q-gutter-y-sm dialog-fields">
         <div v-for="field in schema" :key="field.key" class="dialog-field">
           <!-- Photo/image upload for fabrics and projects -->
           <div v-if="field.type == 'fotoPath'" class="column items-center">
@@ -27,6 +27,7 @@
               :readonly="readonly"
               @update:file="updateFile"
               @update:path="setSinglePath"
+              @update:processing="setFieldProcessing"
             />
           </div>
           <!-- PDF upload for patterns (GenericFile) -->
@@ -34,7 +35,8 @@
             <GenericFile
               v-model="modelCopy[field.key]"
               :readonly="readonly"
-              @update:file="updateFile"
+              @update:path="setPatternPath"
+              @update:processing="setFieldProcessing"
             />
           </div>
           <KindOfFabricSelect
@@ -66,6 +68,7 @@
               :previewPaths="modelCopy.fotoPreviewPaths"
               @update:files="updateMultiFiles"
               @update:paths="updateMultiPaths"
+              @update:processing="setFieldProcessing"
             />
           </div>
           <!-- Placeholder for project selection (TODO: implement ProjectSelect component) -->
@@ -120,6 +123,13 @@
             :readonly="readonly || field.readonly"
             @update:model-value="(val) => onNumberInput(field, val)"
           />
+          <SuggestInput
+            v-else-if="field.type == 'text' && field.suggestions"
+            v-model="modelCopy[field.key]"
+            :label="t(field.label)"
+            :source="field.suggestions"
+            :readonly="readonly || field.readonly"
+          />
           <q-input
             v-else
             v-model="modelCopy[field.key]"
@@ -157,7 +167,7 @@
           <q-btn
             class="glass-btn glass-bg-primary glass-text border-radius-all"
             :label="t('common.save')"
-            :disable="loading"
+            :disable="loading || fieldProcessing"
             @click="saveModelValue"
           ></q-btn>
         </template>
@@ -172,6 +182,7 @@ import KindOfFabricSelect from '../kindOfFabric/KindOfFabricSelect.vue';
 import GenericPhoto from './GenericPhoto.vue';
 import GenericFile from './GenericFile.vue';
 import GenericMultiPhoto from './GenericMultiPhoto.vue';
+import SuggestInput from './SuggestInput.vue';
 import LoadingOverlay from './LoadingOverlay.vue';
 import type {
   FieldConfigFabric,
@@ -380,6 +391,17 @@ const capturedSinglePath = ref<string | undefined>();
 
 const setSinglePath = (path: string | undefined) => {
   capturedSinglePath.value = path;
+};
+
+/** True while a photo/PDF field is still processing; blocks saving. */
+const fieldProcessing = ref(false);
+const setFieldProcessing = (value: boolean) => {
+  fieldProcessing.value = value;
+};
+
+/** Path of a newly uploaded PDF (pattern), already written to disk by GenericFile. */
+const setPatternPath = (path: string | undefined) => {
+  (modelCopy.value as Record<string, unknown>).filePath = path ?? null;
 };
 
 /**

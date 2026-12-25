@@ -200,7 +200,8 @@ body {
   border-bottom-color: var(--it-border-soft);
   border-radius: 0 var(--it-radius-lg) var(--it-radius-lg) 0;
 
-  margin: calc(0.5rem + env(safe-area-inset-top)) 0 calc(0.5rem + env(safe-area-inset-bottom)) 0;
+  margin: calc(0.5rem + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) 0
+    calc(0.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))) 0;
   box-shadow:
     var(--it-shadow),
     inset 0 1px 0 var(--it-highlight);
@@ -418,7 +419,7 @@ $colors: (
 
     box-shadow: var(--it-shadow-lg);
     border-radius: var(--it-radius-lg);
-    min-width: 340px;
+    min-width: min(340px, calc(100vw - 48px));
     max-width: 95vw;
 
     .q-toolbar {
@@ -454,12 +455,20 @@ $colors: (
 // ------------------------------------------------------------
 // Keep page content clear of the bottom navigation/gesture bar.
 .q-page-container {
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+
+// Quasar anchors `q-page-sticky` at the very screen edge (position: fixed), so it ignores
+// the page padding. Lift bottom-anchored FABs above the navigation bar / gesture area; the
+// per-page `offset` (inline margin) is preserved.
+.q-page-sticky.fixed-bottom,
+.q-page-sticky.fixed-bottom-left,
+.q-page-sticky.fixed-bottom-right {
+  bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) !important;
 }
 
 .q-header.glass {
-  // `padding-top` (not margin) so Quasar reserves the extra height for the page.
-  padding-top: env(safe-area-inset-top);
+  // The top inset is applied by Quasar to the header toolbar (see the `safeArea` boot).
   margin: 0.5rem 0.75rem 0 !important;
   border-radius: var(--it-radius) !important;
   box-shadow:

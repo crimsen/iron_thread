@@ -1030,6 +1030,12 @@ export const dependencies: Dependency[] = [
     ecosystem: 'cargo',
   },
   {
+    name: 'filetime',
+    version: '0.2.30',
+    license: 'MIT/Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
     name: 'find-msvc-tools',
     version: '0.1.17',
     license: 'MIT OR Apache-2.0',
@@ -1529,7 +1535,7 @@ export const dependencies: Dependency[] = [
   },
   {
     name: 'iron_thread',
-    version: '1.0.3',
+    version: '1.1.0',
     license: 'MIT',
     ecosystem: 'cargo',
   },
@@ -3058,6 +3064,12 @@ export const dependencies: Dependency[] = [
     ecosystem: 'cargo',
   },
   {
+    name: 'tar',
+    version: '0.4.47',
+    license: 'MIT OR Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
     name: 'target-features',
     version: '0.1.6',
     license: 'MIT OR Apache-2.0',
@@ -3913,6 +3925,18 @@ export const dependencies: Dependency[] = [
     name: 'x11-dl',
     version: '2.21.0',
     license: 'MIT',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'xattr',
+    version: '1.7.0',
+    license: 'MIT OR Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'xz-native',
+    version: '1.4.0+xz.5.8.5',
+    license: '0BSD',
     ecosystem: 'cargo',
   },
   {

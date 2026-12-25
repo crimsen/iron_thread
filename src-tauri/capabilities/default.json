@@ -22,6 +22,7 @@
     "native-camera:allow-pick-image",
     "native-camera:allow-share-file",
     "system-bars:allow-set-light-icons",
+    "system-bars:allow-get-insets",
     {
       "identifier": "opener:allow-open-path",
       "allow": [

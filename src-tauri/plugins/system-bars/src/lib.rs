@@ -58,10 +58,40 @@ async fn set_light_icons<R: Runtime>(
     }
 }
 
+/// Safe-area insets (status bar / navigation bar / display cutout) in CSS pixels.
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+pub struct Insets {
+    pub top: f64,
+    pub bottom: f64,
+    pub left: f64,
+    pub right: f64,
+}
+
+/// Return the current safe-area insets.
+///
+/// Only Android needs this: its WebView returns 0 for `env(safe-area-inset-*)`, so the
+/// frontend reads the real values here and exposes them as CSS variables. iOS and the web
+/// return zeros — there `env(safe-area-inset-*)` works natively.
+#[tauri::command]
+async fn get_insets<R: Runtime>(app: tauri::AppHandle<R>) -> Result<Insets, String> {
+    #[cfg(target_os = "android")]
+    {
+        app.system_bars()
+            .handle
+            .run_mobile_plugin::<Insets>("getInsets", serde_json::json!({}))
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(Insets::default())
+    }
+}
+
 /// Initialise the plugin.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("system-bars")
-        .invoke_handler(tauri::generate_handler![set_light_icons])
+        .invoke_handler(tauri::generate_handler![set_light_icons, get_insets])
         .setup(|app, api| {
             let _ = &api;
             #[cfg(target_os = "android")]

@@ -49,13 +49,13 @@ describe('GenericFile.vue', () => {
     expect(wrapper.find('.glass-bg-negative').exists()).toBe(false);
   });
 
-  it('emittiert beim Löschen update:file mit undefined', async () => {
+  it('emittiert beim Löschen update:path mit undefined', async () => {
     const wrapper = mount(GenericFile, {
       props: { modelValue: '/a.pdf' },
       global: { stubs },
     });
     await wrapper.find('.glass-bg-negative').trigger('click');
-    expect(wrapper.emitted('update:file')).toBeTruthy();
-    expect(wrapper.emitted('update:file')![0]).toEqual([undefined]);
+    expect(wrapper.emitted('update:path')).toBeTruthy();
+    expect(wrapper.emitted('update:path')![0]).toEqual([undefined]);
   });
 });

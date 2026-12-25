@@ -70,6 +70,13 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            // Locally sign debug with the same key as release (only when keystore.properties
+            // is complete), so debug <-> release can be swapped with `adb install -r`
+            // without an uninstall — a different key would force one, wiping the app data.
+            // Without the keystore, the default Android debug key is used as before.
+            if (missingSigningKeys.isEmpty()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
             isJniDebuggable = true
@@ -83,6 +90,11 @@ android {
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
+            // Native debug symbols go into the AAB so Play can symbolicate native crashes.
+            // Play strips them from the delivered APKs, so users download no extra bytes.
+            ndk {
+                debugSymbolLevel = "FULL"
+            }
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))

@@ -538,14 +538,10 @@ const saveFabric = async (fabric: Fabric) => {
   }
 };
 
-const savePattern = async (pattern: Pattern, file: File | undefined = undefined) => {
+const savePattern = async (pattern: Pattern) => {
   saving.value = true;
   try {
-    const { savePdfToDisk: savePatternPdf, generatePdfThumbnail } = await import('src/utils');
-    if (file) {
-      pattern.filePath = await savePatternPdf(file);
-      await generatePdfThumbnail(pattern.filePath);
-    }
+    // The PDF (and its thumbnail) is written by GenericFile at selection time.
     await patternSave(pattern, showAddPatternDialog);
   } finally {
     saving.value = false;

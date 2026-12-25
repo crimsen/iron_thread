@@ -1,3 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Android 11+ (API 30) package visibility: without this, resolveActivity()
+         returns null for ACTION_IMAGE_CAPTURE and the camera is reported as
+         unavailable, so the UI falls back to the file picker (gallery). -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
 </manifest>

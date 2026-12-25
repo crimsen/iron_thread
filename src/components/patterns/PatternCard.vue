@@ -107,7 +107,6 @@ import LoadingOverlay from '../generic/LoadingOverlay.vue';
 import PdfThumbnail from './PdfThumbnail.vue';
 import PdfPreview from './PdfPreview.vue';
 import { emitSave, schema, emitCancel, emitDelete } from './models';
-import { savePdfToDisk, generatePdfThumbnail } from 'src/utils';
 import { usePatternStore } from 'src/stores/patternStore';
 
 const { t } = useI18n();
@@ -144,17 +143,10 @@ const openPattern = () => {
 };
 
 /**
- * Save the pattern after optional file upload.
- *
- * Instead of reading the PDF as base64 (which causes OOM on large files),
- * we save it directly to disk via the Tauri FS plugin, then pass only
- * the file path string to the backend.
+ * Save the pattern. The PDF (and its thumbnail) is written by {@link GenericFile}
+ * at selection time, so saving only persists the DB record.
  */
-const save = async (pattern: Pattern, file: File | undefined = undefined) => {
-  if (file) {
-    pattern.filePath = await savePdfToDisk(file);
-    await generatePdfThumbnail(pattern.filePath);
-  }
+const save = async (pattern: Pattern) => {
   await emitSave(pattern, showDialog);
 };
 

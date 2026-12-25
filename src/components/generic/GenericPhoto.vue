@@ -7,6 +7,10 @@
         :src="computedImage"
         @click="triggerCamera"
       />
+      <!-- Spinner over the photo while it is being stored/downscaled. -->
+      <q-inner-loading :showing="processing" class="border-radius-all">
+        <q-spinner-dots size="32px" color="primary" />
+      </q-inner-loading>
       <!-- Löschen: nur wenn ein Bild vorhanden ist und nicht schreibgeschützt. -->
       <q-btn
         v-if="computedImage !== placeholderImage && !readonly"
@@ -102,6 +106,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:file': [data: File | undefined];
   'update:path': [path: string | undefined];
+  'update:processing': [processing: boolean];
 }>();
 
 /** Referenzen auf die versteckten q-file-Inputs (Kamera / Galerie). */
@@ -113,6 +118,13 @@ const imageFile = ref<File>();
 
 /** Pfad eines per nativer Kamera aufgenommenen Fotos (bereits auf der Platte). */
 const capturedPath = ref<string | null>(null);
+
+/** True while a captured/picked photo is being stored and downscaled. */
+const processing = ref(false);
+const setProcessing = (value: boolean) => {
+  processing.value = value;
+  emit('update:processing', value);
+};
 
 /** Temporäre Object-URL für die lokale Vorschau. */
 const localPreviewUrl = ref<string | null>(null);
@@ -157,16 +169,27 @@ const triggerCamera = () => {
 };
 
 /**
- * Nimmt ein Foto mit der nativen System-Kamera auf. Ist die native Kamera nicht
- * verfügbar (z. B. Desktop), wird der Kamera-Input als Fallback genutzt.
+ * Nimmt ein Foto mit der nativen System-Kamera auf. Das Bild wird **sofort**
+ * angezeigt; die Verkleinerung/Preview läuft danach im Hintergrund. Ist die native
+ * Kamera nicht verfügbar (z. B. Desktop), wird der Kamera-Input als Fallback genutzt.
  */
 const triggerTakePhoto = async () => {
   if (props.readonly) return;
-  const path = await takePhotoToDisk(props.subdir ?? 'fabric');
+  const path = await takePhotoToDisk(props.subdir ?? 'fabric', (temp) => {
+    capturedPath.value = temp;
+    emit('update:path', temp);
+    setProcessing(true);
+  });
+  setProcessing(false);
   if (path) {
     capturedPath.value = path;
     emit('update:path', path);
     return;
+  }
+  if (capturedPath.value) {
+    // Ablage fehlgeschlagen: die optimistische Vorschau zurücknehmen.
+    capturedPath.value = null;
+    emit('update:path', undefined);
   }
   cameraInputRef.value?.pickFiles();
 };
@@ -174,11 +197,20 @@ const triggerTakePhoto = async () => {
 /** Öffnet die Galerie/Dateiauswahl (zuerst der native Picker, sonst Web-Input). */
 const triggerGallery = async () => {
   if (props.readonly) return;
-  const path = await pickImageToDisk(props.subdir ?? 'fabric');
+  const path = await pickImageToDisk(props.subdir ?? 'fabric', (temp) => {
+    capturedPath.value = temp;
+    emit('update:path', temp);
+    setProcessing(true);
+  });
+  setProcessing(false);
   if (path) {
     capturedPath.value = path;
     emit('update:path', path);
     return;
+  }
+  if (capturedPath.value) {
+    capturedPath.value = null;
+    emit('update:path', undefined);
   }
   galleryInputRef.value?.pickFiles();
 };

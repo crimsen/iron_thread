@@ -9,7 +9,7 @@
     - Opening the PDF in the system's default application
   -->
   <q-dialog v-model="internalVisible" maximized persistent>
-    <q-card class="bg-grey-9">
+    <q-card class="bg-grey-9 column">
       <!-- Toolbar -->
       <q-toolbar class="bg-primary text-white q-px-md">
         <q-btn flat dense icon="close" @click="close" />
@@ -22,11 +22,8 @@
         <q-btn flat dense icon="fullscreen_exit" @click="close" />
       </q-toolbar>
 
-      <!-- PDF viewer -->
-      <q-card-section
-        class="column items-center justify-center"
-        style="height: calc(100vh - 50px); padding: 0"
-      >
+      <!-- PDF viewer: fills the remaining height (the dialog itself is inset by the safe area). -->
+      <q-card-section class="col column items-center justify-center" style="padding: 0">
         <!-- Loading state -->
         <div v-if="loading" class="column items-center text-white">
           <q-spinner size="48px" color="primary" />

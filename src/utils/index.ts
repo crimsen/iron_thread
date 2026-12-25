@@ -63,20 +63,21 @@ export const savePdfToDisk = (file: File): Promise<string> =>
   saveFileToDisk(file, 'pattern', 'pdf');
 
 /**
- * Downscale a stored photo in place according to the user's photo-quality setting.
- * The heavy lifting runs in Rust (`shrink_photo`), so saving a big camera photo stays fast.
- * @returns The path (unchanged when the setting is `original` or the file cannot be shrunk).
+ * Downscale a stored photo in place and write its preview in **one pass** according to
+ * the user's photo-quality setting. The heavy lifting runs in Rust (`process_photo`),
+ * so the image is decoded only once and saving stays fast.
+ * @returns The path (unchanged when the setting is `original` or the file cannot be processed).
  */
-const shrinkStoredPhoto = async (path: string): Promise<string> => {
+const processStoredPhoto = async (path: string): Promise<string> => {
   const { photoQuality } = useSettingsStore();
   if (photoQuality === 'original') return path;
   const { maxDimension, quality } = PHOTO_QUALITY_PRESETS[photoQuality];
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('shrink_photo', { path, maxDimension, quality });
+    await invoke('process_photo', { path, maxDimension, quality });
   } catch (e) {
-    console.warn('shrinkStoredPhoto: keeping the original size', e);
-    await logError(`shrinkStoredPhoto failed: ${String(e)}`);
+    console.warn('processStoredPhoto: keeping the original size', e);
+    await logError(`processStoredPhoto failed: ${String(e)}`);
   }
   return path;
 };
@@ -87,7 +88,7 @@ const shrinkStoredPhoto = async (path: string): Promise<string> => {
  * @param subdir - Subdirectory under the app data dir (e.g. 'fabric', 'project')
  */
 export const savePhotoToDisk = async (file: File, subdir: string): Promise<string> =>
-  shrinkStoredPhoto(await saveFileToDisk(file, subdir, 'jpg'));
+  processStoredPhoto(await saveFileToDisk(file, subdir, 'jpg'));
 
 /**
  * Renders the first page of a PDF to a small PNG sidecar used as a thumbnail.
@@ -178,7 +179,7 @@ export const storeCapturedPhoto = async (
       subdir,
       filename,
     });
-    return shrinkStoredPhoto(stored);
+    return processStoredPhoto(stored);
   } catch (e) {
     console.error('storeCapturedPhoto: could not store the captured photo', e);
     await logError(`storeCapturedPhoto failed: ${String(e)}`);
@@ -188,26 +189,38 @@ export const storeCapturedPhoto = async (
 
 /**
  * Take a photo with the native camera and store it permanently.
+ * @param onTemp - Called with the temporary capture path **before** the heavy
+ *   downscale/preview runs, so the UI can show the photo immediately.
  * @returns The final path in `$APPDATA/<subdir>`, or `null` if unavailable/cancelled.
  */
-export const takePhotoToDisk = async (subdir: string): Promise<string | null> => {
+export const takePhotoToDisk = async (
+  subdir: string,
+  onTemp?: (tempPath: string) => void,
+): Promise<string | null> => {
   const temp = await takeNativePhoto();
   if (!temp) return null;
+  onTemp?.(temp);
   return storeCapturedPhoto(temp, subdir);
 };
 
 /**
  * Pick an image from the device **photo library** via the native picker and store
  * it permanently in `$APPDATA/<subdir>`.
+ * @param onTemp - Called with the temporary picked path **before** the heavy
+ *   downscale/preview runs, so the UI can show the photo immediately.
  * @returns The final path, or `null` if unavailable/cancelled (caller falls back
  *   to the web file input).
  */
-export const pickImageToDisk = async (subdir: string): Promise<string | null> => {
+export const pickImageToDisk = async (
+  subdir: string,
+  onTemp?: (tempPath: string) => void,
+): Promise<string | null> => {
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     const res = await invoke<{ path: string }>('plugin:native-camera|pick_image');
     const temp = res?.path ?? null;
     if (!temp) return null;
+    onTemp?.(temp);
     return storeCapturedPhoto(temp, subdir);
   } catch (e) {
     console.warn('pickImageToDisk: native picker unavailable', e);
@@ -228,6 +241,25 @@ export const shareFile = async (path: string): Promise<void> => {
     console.warn('shareFile: native share unavailable, falling back to opener', e);
     const { openPath } = await import('@tauri-apps/plugin-opener');
     await openPath(path);
+  }
+};
+
+/**
+ * Export the app's log files (bundled as a `.tar.xz` by the backend) and open the system
+ * share sheet, so a bug report can be sent from the device.
+ * @returns The archive path, or `null` when the export is unavailable (desktop/web).
+ */
+export const shareDebugLogs = async (): Promise<string | null> => {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const path = await invoke<string>('export_debug_logs');
+    if (!path) return null;
+    await shareFile(path);
+    return path;
+  } catch (e) {
+    console.warn('shareDebugLogs: could not export the logs', e);
+    await logError(`shareDebugLogs failed: ${String(e)}`);
+    return null;
   }
 };
 

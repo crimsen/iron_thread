@@ -1,5 +1,5 @@
 /// Tauri mobile plugin build script: registers the Android/iOS platform sources.
-const COMMANDS: &[&str] = &["set_light_icons"];
+const COMMANDS: &[&str] = &["set_light_icons", "get_insets"];
 
 fn main() {
     tauri_plugin::Builder::new(COMMANDS)

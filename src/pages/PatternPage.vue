@@ -41,7 +41,6 @@ import { emitCancel, emitSave, emptyPattern, schema } from 'src/components/patte
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Pattern } from 'src/types/extendedPattern';
-import { savePdfToDisk, generatePdfThumbnail } from 'src/utils';
 
 const { t } = useI18n();
 
@@ -63,21 +62,14 @@ const openAddPatternDialog = () => {
 };
 
 /**
- * Save a new pattern with optional PDF file upload.
- *
- * Uses direct-to-disk file writing to avoid OOM on large PDFs.
- * See {@link savePdfToDisk} for details.
+ * Save a new pattern. The PDF (and its thumbnail) is written by {@link GenericFile}
+ * at selection time, so saving only persists the DB record.
  *
  * @param pattern - The new pattern data
- * @param file - Optional File object for PDF upload
  */
-const save = async (pattern: Pattern, file: File | undefined = undefined) => {
+const save = async (pattern: Pattern) => {
   saving.value = true;
   try {
-    if (file) {
-      pattern.filePath = await savePdfToDisk(file);
-      await generatePdfThumbnail(pattern.filePath);
-    }
     await emitSave(pattern, showAddPatternDialog);
   } finally {
     saving.value = false;
