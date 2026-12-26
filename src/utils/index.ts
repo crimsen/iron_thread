@@ -268,6 +268,63 @@ export const exportBackup = async (
   return invoke<string>('export_backup', { dateLabel });
 };
 
+/** Metadata preview of a staged backup archive, shown before restoring. */
+export interface RestorePreview {
+  /** Backup creation time (Unix seconds). */
+  createdAt: number;
+  appVersion: string;
+  formatVersion: number;
+  fileCount: number;
+  counts: { patterns: number; fabrics: number; projects: number; files: number };
+}
+
+/**
+ * Stream a picked backup archive into the cache inbox and return its job id.
+ *
+ * The file is copied unchanged (no base64) into `<appCacheDir>/restore-inbox/<uuid>.tar.xz`
+ * so the backend can read it; the same `uuid` is the `jobId` for {@link commitRestore}.
+ * @returns The job id (uuid) identifying the staged archive.
+ */
+export const stageBackupFile = async (file: File): Promise<string> => {
+  const { appCacheDir, join } = await import('@tauri-apps/api/path');
+  const { mkdir, writeFile } = await import('@tauri-apps/plugin-fs');
+
+  const dir = await join(await appCacheDir(), 'restore-inbox');
+  await mkdir(dir, { recursive: true });
+
+  const jobId = crypto.randomUUID();
+  const path = await join(dir, `${jobId}.tar.xz`);
+  await writeFile(path, file.stream());
+  return jobId;
+};
+
+/** Absolute path of a staged inbox archive (used to clean it up on failure). */
+const inboxPath = async (jobId: string): Promise<string> => {
+  const { appCacheDir, join } = await import('@tauri-apps/api/path');
+  return join(await appCacheDir(), 'restore-inbox', `${jobId}.tar.xz`);
+};
+
+/**
+ * Validate a staged archive without touching the live data and return its preview.
+ *
+ * On failure the staged inbox file is deleted (best effort) so a retry starts clean.
+ * @param jobId Job id returned by {@link stageBackupFile}.
+ */
+export const commitRestore = async (jobId: string): Promise<RestorePreview> => {
+  const { invoke } = await import('@tauri-apps/api/core');
+  try {
+    return await invoke<RestorePreview>('import_backup', { jobId });
+  } catch (e) {
+    try {
+      const { remove } = await import('@tauri-apps/plugin-fs');
+      await remove(await inboxPath(jobId));
+    } catch {
+      /* ignore cleanup errors */
+    }
+    throw e;
+  }
+};
+
 /**
  * Export the app's log files (bundled as a `.tar.xz` by the backend) and open the system
  * share sheet, so a bug report can be sent from the device.
