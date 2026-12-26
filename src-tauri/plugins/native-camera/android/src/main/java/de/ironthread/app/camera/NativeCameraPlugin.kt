@@ -2,6 +2,7 @@ package de.ironthread.app.camera
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
@@ -145,6 +146,9 @@ class NativeCameraPlugin(private val activity: Activity) : Plugin(activity) {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)
+                // ClipData so the share sheet (and its preview) receives the
+                // read grant; a bare EXTRA_STREAM leaves the chooser without it.
+                clipData = ClipData.newUri(activity.contentResolver, null, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             activity.startActivity(Intent.createChooser(send, null))
