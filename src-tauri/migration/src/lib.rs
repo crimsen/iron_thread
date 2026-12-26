@@ -11,6 +11,8 @@ mod m20261206_000001_add_preview_path;
 mod m20261207_000001_add_preset_key;
 mod m20261207_000002_add_fabric_total_costs;
 mod m20261207_000003_add_fabric_hidden;
+mod m20261226_000001_add_pattern_sizes_notes;
+mod m20261226_000002_add_pattern_x_project_size;
 
 pub struct Migrator;
 
@@ -29,6 +31,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261207_000001_add_preset_key::Migration),
             Box::new(m20261207_000002_add_fabric_total_costs::Migration),
             Box::new(m20261207_000003_add_fabric_hidden::Migration),
+            Box::new(m20261226_000001_add_pattern_sizes_notes::Migration),
+            Box::new(m20261226_000002_add_pattern_x_project_size::Migration),
         ]
     }
 }

@@ -6,11 +6,11 @@
 //! - Project assignments via `pattern_x_project` junction
 
 use migration::OnConflict;
+use sea_orm::{ActiveModelTrait, ColumnTrait, IntoActiveModel};
 use sea_orm::{
     ActiveValue::{NotSet, Set},
     DbConn, EntityTrait, FromQueryResult, LoaderTrait, QueryFilter, QueryOrder,
 };
-use sea_orm::{ActiveModelTrait, ColumnTrait, IntoActiveModel};
 use serde::{Deserialize, Serialize};
 use serde_with::{serde_as, DefaultOnError, NoneAsEmptyString, PickFirst};
 use tauri::AppHandle;
@@ -23,7 +23,8 @@ use crate::{
     entities::pattern::{ActiveModel, Model},
     error::MyError,
     utils::fotos::{
-        create_file_record, relativize_path, remove_file_from_disk, resolve_path,
+        create_file_record, relativize_path, remove_file_from_disk,
+        resolve_path,
     },
 };
 
@@ -32,6 +33,42 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 pub struct ProjectForPattern {
     pub project_id: i32,
+}
+
+/// A size specification for a pattern: either a numeric range or a named label.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum SizeSpec {
+    Range {
+        from: String,
+        to: String,
+        step: Option<u32>,
+        #[serde(default)]
+        group: Option<String>,
+    },
+    Label {
+        value: String,
+        #[serde(default)]
+        group: Option<String>,
+    },
+}
+
+/// Parse the stored `pattern.sizes` JSON into size specs. Invalid/mismatching
+/// JSON → empty. Any `group` outside `kids|women|men` is dropped to `None`.
+fn parse_sizes(raw: Option<&str>) -> Vec<SizeSpec> {
+    let Some(raw) = raw else { return vec![] };
+    let Ok(mut specs) = serde_json::from_str::<Vec<SizeSpec>>(raw) else {
+        return vec![];
+    };
+    for spec in &mut specs {
+        let group = match spec {
+            SizeSpec::Range { group, .. } | SizeSpec::Label { group, .. } => group,
+        };
+        if !matches!(group.as_deref(), Some("kids" | "women" | "men")) {
+            *group = None;
+        }
+    }
+    specs
 }
 
 #[serde_as]
@@ -63,6 +100,13 @@ pub struct PatternDTO {
     #[sea_orm(skip)]
     #[serde(default)]
     pub main_file_path: Option<String>,
+    #[sea_orm(skip)]
+    #[serde(default)]
+    pub sizes: Vec<SizeSpec>,
+    #[sea_orm(skip)]
+    #[serde_as(as = "NoneAsEmptyString")]
+    #[serde(default)]
+    pub notes: Option<String>,
 }
 
 impl From<PatternDTO> for ActiveModel {
@@ -72,6 +116,12 @@ impl From<PatternDTO> for ActiveModel {
             name: Set(value.name),
             designer: Set(value.designer),
             price: Set(value.price),
+            sizes: Set(if value.sizes.is_empty() {
+                None
+            } else {
+                Some(serde_json::to_string(&value.sizes).unwrap_or_default())
+            }),
+            notes: Set(value.notes.filter(|s| !s.trim().is_empty())),
         }
     }
 }
@@ -83,6 +133,8 @@ impl From<Model> for PatternDTO {
             name: value.name,
             designer: value.designer,
             price: value.price,
+            sizes: parse_sizes(value.sizes.as_deref()),
+            notes: value.notes,
             ..Default::default()
         }
     }
@@ -92,11 +144,11 @@ impl PatternDTO {
     /// Find a pattern by ID, including its file paths and project assignments.
     pub async fn find_by_id(db: &DbConn, id: i32) -> Result<Self, MyError> {
         log::debug!("PatternDTO::find_by_id: looking up pattern {}", id);
-        let mut pattern_base = Pattern::find_by_id(id)
-            .into_model::<PatternDTO>()
+        let model = Pattern::find_by_id(id)
             .one(db)
             .await?
             .ok_or_else(|| MyError::Validation("pattern not found".into()))?;
+        let mut pattern_base = PatternDTO::from(model);
 
         // Load associated PDF files, main PDF first
         let files: Vec<file::Model> = File::find()
@@ -127,7 +179,11 @@ impl PatternDTO {
 
     /// Resolve the stored (relative) file paths to absolute paths for the frontend.
     pub fn resolve_paths(&mut self, app: &AppHandle) {
-        self.file_paths = self.file_paths.iter().map(|p| resolve_path(app, p)).collect();
+        self.file_paths = self
+            .file_paths
+            .iter()
+            .map(|p| resolve_path(app, p))
+            .collect();
     }
 
     /// Find all patterns with their file paths and project assignments.
@@ -183,7 +239,10 @@ impl PatternDTO {
             log::debug!("PatternDTO::save: inserting new pattern");
             active_model.insert(db).await?
         } else {
-            log::debug!("PatternDTO::save: updating pattern id={:?}", active_model.id);
+            log::debug!(
+                "PatternDTO::save: updating pattern id={:?}",
+                active_model.id
+            );
             active_model.update(db).await?
         };
         let final_id = saved_model.id;
@@ -328,6 +387,7 @@ impl PatternDTO {
             let model = pattern_x_project::ActiveModel {
                 pattern_id: Set(final_id),
                 project_id: Set(p.project_id),
+                size: NotSet,
             };
             PatternXProject::insert(model)
                 .on_conflict(
@@ -338,7 +398,7 @@ impl PatternDTO {
                     .do_nothing()
                     .to_owned(),
                 )
-                .exec(db)
+                .exec_without_returning(db)
                 .await?;
         }
 
@@ -363,6 +423,8 @@ mod tests {
             file_paths: vec![String::from("/path/to/test.pdf")],
             new_file_paths: vec![],
             main_file_path: None,
+            sizes: vec![],
+            notes: None,
         };
 
         // Serialize to JSON
@@ -394,6 +456,8 @@ mod tests {
             file_paths: vec![],
             new_file_paths: vec![],
             main_file_path: None,
+            sizes: vec![],
+            notes: None,
         };
 
         let json = serde_json::to_string(&dto).expect("serialize");
@@ -435,5 +499,169 @@ mod tests {
         assert!(dto_min.file_paths.is_empty());
         assert!(dto_min.new_file_paths.is_empty());
         assert!(dto_min.main_file_path.is_none());
+    }
+
+    #[test]
+    fn test_pattern_dto_sizes_notes_payload() {
+        // A client payload carrying size specs (ranges + labels) and HTML notes.
+        let json = r#"{
+            "id": 3,
+            "sizes": [
+                {"kind":"range","from":"56","to":"104","step":6},
+                {"kind":"range","from":"32","to":"50","step":2,"group":"women"},
+                {"kind":"label","value":"M"},
+                {"kind":"label","value":"Herren","group":"men"}
+            ],
+            "notes": "<p>x</p>"
+        }"#;
+        let dto: PatternDTO = serde_json::from_str(json).expect("deserialize");
+
+        assert_eq!(
+            dto.sizes,
+            vec![
+                SizeSpec::Range {
+                    from: "56".into(),
+                    to: "104".into(),
+                    step: Some(6),
+                    group: None
+                },
+                SizeSpec::Range {
+                    from: "32".into(),
+                    to: "50".into(),
+                    step: Some(2),
+                    group: Some("women".into())
+                },
+                SizeSpec::Label {
+                    value: "M".into(),
+                    group: None
+                },
+                SizeSpec::Label {
+                    value: "Herren".into(),
+                    group: Some("men".into())
+                },
+            ]
+        );
+        assert_eq!(dto.notes.as_deref(), Some("<p>x</p>"));
+
+        // `sizes` defaults to an empty vec when absent.
+        let json_min = r#"{ "id": 3 }"#;
+        let dto_min: PatternDTO =
+            serde_json::from_str(json_min).expect("deserialize min");
+        assert!(dto_min.sizes.is_empty());
+        assert!(dto_min.notes.is_none());
+    }
+
+    #[test]
+    fn test_pattern_dto_notes_null_and_absent_are_none() {
+        // `notes` must accept null, missing and "" uniformly as None.
+        let with_null: PatternDTO =
+            serde_json::from_str(r#"{ "id": 1, "notes": null }"#).expect("null notes");
+        assert!(with_null.notes.is_none());
+
+        let absent: PatternDTO =
+            serde_json::from_str(r#"{ "id": 1 }"#).expect("absent notes");
+        assert!(absent.notes.is_none());
+
+        let empty: PatternDTO =
+            serde_json::from_str(r#"{ "id": 1, "notes": "" }"#).expect("empty notes");
+        assert!(empty.notes.is_none());
+    }
+
+    #[test]
+    fn test_pattern_blank_notes_persist_as_null() {
+        // A pattern saved with a blank note must persist `notes = NULL`.
+        for blank in [Some(""), Some("   "), None] {
+            let dto = PatternDTO {
+                id: 1,
+                notes: blank.map(String::from),
+                ..Default::default()
+            };
+            let active: ActiveModel = dto.into();
+            assert_eq!(
+                active.notes,
+                Set(None),
+                "blank notes {:?} should persist as NULL",
+                blank
+            );
+        }
+    }
+
+    #[test]
+    fn test_pattern_from_model_invalid_sizes_is_empty() {
+        let model = Model {
+            id: 5,
+            name: None,
+            designer: None,
+            price: None,
+            sizes: Some("not json".to_string()),
+            notes: None,
+        };
+        assert!(PatternDTO::from(model).sizes.is_empty());
+    }
+
+    #[test]
+    fn test_pattern_unknown_group_is_dropped() {
+        // Only kids|women|men are valid; anything else becomes None.
+        let model = Model {
+            id: 7,
+            name: None,
+            designer: None,
+            price: None,
+            sizes: Some(
+                r#"[{"kind":"range","from":"32","to":"50","step":2,"group":"adults"},{"kind":"label","value":"M","group":"women"}]"#
+                    .to_string(),
+            ),
+            notes: None,
+        };
+        let dto = PatternDTO::from(model);
+        assert_eq!(
+            dto.sizes,
+            vec![
+                SizeSpec::Range {
+                    from: "32".into(),
+                    to: "50".into(),
+                    step: Some(2),
+                    group: None
+                },
+                SizeSpec::Label {
+                    value: "M".into(),
+                    group: Some("women".into())
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn test_pattern_dto_sizes_roundtrip_json() {
+        // ActiveModel stores size specs as JSON and the DTO reads them back.
+        let dto = PatternDTO {
+            id: -1,
+            sizes: vec![
+                SizeSpec::Range {
+                    from: "56".into(),
+                    to: "104".into(),
+                    step: None,
+                    group: Some("kids".into()),
+                },
+                SizeSpec::Label {
+                    value: "S".into(),
+                    group: None,
+                },
+            ],
+            ..Default::default()
+        };
+        let active: ActiveModel = dto.clone().into();
+        let Set(stored) = active.sizes else {
+            panic!("sizes not set")
+        };
+        let model = Model {
+            id: 6,
+            name: None,
+            designer: None,
+            price: None,
+            sizes: stored,
+            notes: None,
+        };
+        assert_eq!(PatternDTO::from(model).sizes, dto.sizes);
     }
 }

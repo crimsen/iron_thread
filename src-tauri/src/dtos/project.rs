@@ -7,13 +7,15 @@
 //! - Pattern assignments via `pattern_x_project` junction
 //! - Cost calculation per fabric and total
 
-use crate::entities::prelude::{FabricXProject, File, PatternXProject, Project};
-use crate::entities::{fabric, fabric_x_project, file, pattern_x_project, project};
-use crate::entities::project::{ActiveModel, Model};
-use migration::OnConflict;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter,
+use crate::entities::prelude::{
+    FabricXProject, File, PatternXProject, Project,
 };
+use crate::entities::project::{ActiveModel, Model};
+use crate::entities::{
+    fabric, fabric_x_project, file, pattern_x_project, project,
+};
+use migration::OnConflict;
+use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
 use sea_orm::{
     ActiveValue::{NotSet, Set},
     DbConn, FromQueryResult,
@@ -24,7 +26,10 @@ use tauri::AppHandle;
 
 use crate::{
     error::MyError,
-    utils::fotos::{create_file_record, create_image_preview, remove_file_from_disk, relativize_path, resolve_path},
+    utils::fotos::{
+        create_file_record, create_image_preview, relativize_path,
+        remove_file_from_disk, resolve_path,
+    },
 };
 
 /// A fabric linked to a project with optional used length.
@@ -55,6 +60,14 @@ pub struct FabricCostDTO {
     pub cost: Option<f32>,
 }
 
+/// A pattern linked to a project, with the size chosen for that pattern.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PatternForProject {
+    pub pattern_id: i32,
+    pub size: Option<String>,
+}
+
 #[serde_as]
 #[derive(Debug, Clone, Deserialize, Serialize, Default, FromQueryResult)]
 #[serde(rename_all = "camelCase")]
@@ -70,7 +83,7 @@ pub struct ProjectDTO {
     pub fabrics: Vec<FabricsArrayWithLength>,
     #[sea_orm(skip)]
     #[serde(default)]
-    pub patterns: Vec<i32>,
+    pub patterns: Vec<PatternForProject>,
     /// Multiple photo paths (main is first)
     #[sea_orm(skip)]
     #[serde(default)]
@@ -154,21 +167,24 @@ impl ProjectDTO {
         }
 
         // Load fabrics + calculate costs
-        let fxp_relations: Vec<fabric_x_project::Model> = FabricXProject::find()
-            .filter(fabric_x_project::Column::ProjectId.eq(project_base.id))
-            .all(db)
-            .await?;
+        let fxp_relations: Vec<fabric_x_project::Model> =
+            FabricXProject::find()
+                .filter(fabric_x_project::Column::ProjectId.eq(project_base.id))
+                .all(db)
+                .await?;
         let mut total: f32 = 0.0;
         for rel in &fxp_relations {
-            let fab_opt = crate::entities::prelude::Fabric::find_by_id(rel.fabric_id)
-                .one(db)
-                .await?;
+            let fab_opt =
+                crate::entities::prelude::Fabric::find_by_id(rel.fabric_id)
+                    .one(db)
+                    .await?;
             project_base.fabrics.push(FabricsArrayWithLength {
                 fabric_id: rel.fabric_id,
                 length: rel.fabric_length,
             });
             if let Some(fab_model) = fab_opt {
-                let mut cost_dto = Self::calculate_fabric_cost(&fab_model, rel.fabric_length);
+                let mut cost_dto =
+                    Self::calculate_fabric_cost(&fab_model, rel.fabric_length);
                 // Attach the fabric's preview image for the cost list.
                 let fab_file = File::find()
                     .filter(file::Column::FabricId.eq(Some(fab_model.id)))
@@ -191,7 +207,10 @@ impl ProjectDTO {
             .await?;
         project_base.patterns = pxp_relations
             .into_iter()
-            .map(|r| r.pattern_id)
+            .map(|r| PatternForProject {
+                pattern_id: r.pattern_id,
+                size: r.size,
+            })
             .collect();
 
         Ok(project_base)
@@ -199,7 +218,11 @@ impl ProjectDTO {
 
     /// Resolve the stored (relative) photo paths to absolute paths for the frontend.
     pub fn resolve_paths(&mut self, app: &AppHandle) {
-        self.foto_paths = self.foto_paths.iter().map(|p| resolve_path(app, p)).collect();
+        self.foto_paths = self
+            .foto_paths
+            .iter()
+            .map(|p| resolve_path(app, p))
+            .collect();
         self.foto_preview_paths = self
             .foto_preview_paths
             .iter()
@@ -223,7 +246,11 @@ impl ProjectDTO {
     }
 
     /// Save a project: insert/update, manage photos, fabrics, and patterns.
-    pub async fn save_project(self, db: &DbConn, app: &AppHandle) -> Result<Self, MyError> {
+    pub async fn save_project(
+        self,
+        db: &DbConn,
+        app: &AppHandle,
+    ) -> Result<Self, MyError> {
         let active_model: project::ActiveModel = self.clone().into();
         log::debug!("save project");
 
@@ -238,7 +265,8 @@ impl ProjectDTO {
         let mut new_photo_paths: Vec<String> = vec![];
         for path in self.new_foto_paths.clone() {
             let preview = create_image_preview(&path);
-            let file_model = create_file_record(&path, preview.as_deref(), db, app).await?;
+            let file_model =
+                create_file_record(&path, preview.as_deref(), db, app).await?;
             // Link file to project: set project_id on the file record
             let mut file_active: file::ActiveModel = file_model.into();
             file_active.project_id = Set(Some(final_id));
@@ -274,7 +302,10 @@ impl ProjectDTO {
                     // Delete DB record using Entity::delete (ActiveModelTrait Method in scope)
                     let file_active: file::ActiveModel = db_file.clone().into();
                     file::Entity::delete(file_active).exec(db).await?;
-                    log::debug!("save_project: deleted orphaned file {}", db_file.path);
+                    log::debug!(
+                        "save_project: deleted orphaned file {}",
+                        db_file.path
+                    );
                 }
             }
         }
@@ -288,7 +319,11 @@ impl ProjectDTO {
             let to_delete: Vec<i32> = current_relations
                 .iter()
                 .filter_map(|f| {
-                    if !self.fabrics.iter().any(|nf| nf.fabric_id == f.fabric_id) {
+                    if !self
+                        .fabrics
+                        .iter()
+                        .any(|nf| nf.fabric_id == f.fabric_id)
+                    {
                         Some(f.fabric_id)
                     } else {
                         None
@@ -331,7 +366,11 @@ impl ProjectDTO {
             let to_delete_patterns: Vec<i32> = current_patterns
                 .iter()
                 .filter_map(|p| {
-                    if !self.patterns.contains(&p.pattern_id) {
+                    if !self
+                        .patterns
+                        .iter()
+                        .any(|np| np.pattern_id == p.pattern_id)
+                    {
                         Some(p.pattern_id)
                     } else {
                         None
@@ -341,15 +380,19 @@ impl ProjectDTO {
             if !to_delete_patterns.is_empty() {
                 PatternXProject::delete_many()
                     .filter(pattern_x_project::Column::ProjectId.eq(self.id))
-                    .filter(pattern_x_project::Column::PatternId.is_in(to_delete_patterns))
+                    .filter(
+                        pattern_x_project::Column::PatternId
+                            .is_in(to_delete_patterns),
+                    )
                     .exec(db)
                     .await?;
             }
         }
-        for &pattern_id in &self.patterns {
+        for p in &self.patterns {
             let model = pattern_x_project::ActiveModel {
-                pattern_id: Set(pattern_id),
+                pattern_id: Set(p.pattern_id),
                 project_id: Set(final_id),
+                size: Set(p.size.clone()),
             };
             PatternXProject::insert(model)
                 .on_conflict(
@@ -357,7 +400,7 @@ impl ProjectDTO {
                         pattern_x_project::Column::ProjectId,
                         pattern_x_project::Column::PatternId,
                     ])
-                    .do_nothing()
+                    .update_column(pattern_x_project::Column::Size)
                     .to_owned(),
                 )
                 .exec(db)
@@ -388,8 +431,8 @@ mod tests {
             "fabricCosts": []
         }"#;
 
-        let project: ProjectDTO =
-            serde_json::from_str(json).expect("ProjectDTO should deserialize from valid JSON");
+        let project: ProjectDTO = serde_json::from_str(json)
+            .expect("ProjectDTO should deserialize from valid JSON");
 
         assert_eq!(project.id, 1);
         assert_eq!(project.name, "Test Project");
@@ -412,8 +455,8 @@ mod tests {
             "fabricCosts": []
         }"#;
 
-        let project: ProjectDTO =
-            serde_json::from_str(json).expect("ProjectDTO should deserialize with multiple paths");
+        let project: ProjectDTO = serde_json::from_str(json)
+            .expect("ProjectDTO should deserialize with multiple paths");
 
         assert_eq!(project.id, -1);
         assert_eq!(project.new_foto_paths, vec!["/a.jpg", "/b.jpg"]);
@@ -434,8 +477,8 @@ mod tests {
             "fabricCosts": []
         }"#;
 
-        let project: ProjectDTO =
-            serde_json::from_str(json).expect("ProjectDTO should deserialize with empty array");
+        let project: ProjectDTO = serde_json::from_str(json)
+            .expect("ProjectDTO should deserialize with empty array");
 
         assert!(project.new_foto_paths.is_empty());
     }
@@ -454,12 +497,46 @@ mod tests {
             "fabricCosts": []
         }"#;
 
-        let project: ProjectDTO =
-            serde_json::from_str(json).expect("ProjectDTO should deserialize without newFotoPaths");
+        let project: ProjectDTO = serde_json::from_str(json)
+            .expect("ProjectDTO should deserialize without newFotoPaths");
 
         assert!(
             project.new_foto_paths.is_empty(),
             "new_foto_paths should default to empty Vec"
+        );
+    }
+
+    /// `PatternForProject` deserializes with a chosen size and defaults a missing
+    /// size to `None`.
+    #[test]
+    fn test_project_dto_patterns_with_size() {
+        let json = r#"{
+            "id": 1,
+            "name": "Sizes",
+            "patterns": [{"patternId": 7, "size": "M"}, {"patternId": 9}]
+        }"#;
+        let project: ProjectDTO =
+            serde_json::from_str(json).expect("deserialize");
+
+        assert_eq!(
+            project.patterns,
+            vec![
+                PatternForProject {
+                    pattern_id: 7,
+                    size: Some("M".into())
+                },
+                PatternForProject {
+                    pattern_id: 9,
+                    size: None
+                },
+            ]
+        );
+
+        let serialized =
+            serde_json::to_string(&project.patterns).expect("serialize");
+        assert!(
+            serialized.contains(r#""patternId":7,"size":"M""#),
+            "got: {serialized}"
         );
     }
 
@@ -479,14 +556,102 @@ mod tests {
             fabric_costs: vec![],
         };
 
-        let json = serde_json::to_string(&project).expect("ProjectDTO should serialize");
-        assert!(json.contains("\"fotoPreviewPaths\":[\"/orig.preview.jpg\"]"), "got: {json}");
-        assert!(json.contains("\"newFotoPaths\":[\"/new.jpg\"]"), "got: {json}");
+        let json = serde_json::to_string(&project)
+            .expect("ProjectDTO should serialize");
+        assert!(
+            json.contains("\"fotoPreviewPaths\":[\"/orig.preview.jpg\"]"),
+            "got: {json}"
+        );
+        assert!(
+            json.contains("\"newFotoPaths\":[\"/new.jpg\"]"),
+            "got: {json}"
+        );
 
-        let deserialized: ProjectDTO =
-            serde_json::from_str(&json).expect("ProjectDTO should deserialize roundtrip");
+        let deserialized: ProjectDTO = serde_json::from_str(&json)
+            .expect("ProjectDTO should deserialize roundtrip");
         assert_eq!(deserialized.foto_paths, vec!["/orig.jpg"]);
         assert_eq!(deserialized.foto_preview_paths, vec!["/orig.preview.jpg"]);
         assert_eq!(deserialized.new_foto_paths, vec!["/new.jpg"]);
+    }
+
+    /// The chosen project size (`pattern_x_project.size`) must survive a later
+    /// pattern-form save. `ProjectDTO::save_project` sets it; `PatternDTO::save`
+    /// re-links retained patterns with `size: NotSet` + `do_nothing`, which must
+    /// leave the stored value untouched. Both need a `tauri::AppHandle`, so this
+    /// test drives the identical entity-level upsert sequence against real
+    /// in-memory SQLite.
+    #[tokio::test]
+    async fn chosen_project_size_survives_pattern_resave() {
+        use crate::entities::pattern_x_project::{
+            ActiveModel as PxpActive, Column as PxpColumn, Entity as Pxp,
+        };
+        use sea_orm::{
+            ActiveValue::NotSet, ConnectionTrait, ConnectOptions, Database,
+            DatabaseBackend, EntityTrait, Statement,
+        };
+
+        let mut opt =
+            ConnectOptions::new("sqlite::memory:".to_owned());
+        opt.max_connections(1);
+        let db = Database::connect(opt).await.expect("connect");
+
+        // Minimal schema: the junction alone is enough for this invariant.
+        db.execute_unprepared(
+            "CREATE TABLE pattern_x_project (
+                pattern_id INTEGER NOT NULL,
+                project_id INTEGER NOT NULL,
+                size TEXT,
+                PRIMARY KEY (pattern_id, project_id)
+            )",
+        )
+        .await
+        .expect("create table");
+
+        // 1. Project save: upsert the link with the chosen size.
+        Pxp::insert(PxpActive {
+            pattern_id: Set(7),
+            project_id: Set(1),
+            size: Set(Some("women:50".to_string())),
+        })
+        .on_conflict(
+            OnConflict::columns([PxpColumn::PatternId, PxpColumn::ProjectId])
+                .update_column(PxpColumn::Size)
+                .to_owned(),
+        )
+        .exec(&db)
+        .await
+        .expect("project-side upsert");
+
+        // 2. Pattern save: re-link with `size: NotSet` + `do_nothing` — a no-op
+        //    conflict must preserve the existing row and its chosen size.
+        Pxp::insert(PxpActive {
+            pattern_id: Set(7),
+            project_id: Set(1),
+            size: NotSet,
+        })
+        .on_conflict(
+            OnConflict::columns([PxpColumn::PatternId, PxpColumn::ProjectId])
+                .do_nothing()
+                .to_owned(),
+        )
+        .exec_without_returning(&db)
+        .await
+        .expect("pattern-side re-link");
+
+        let stored: Option<String> = db
+            .query_all_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT size FROM pattern_x_project WHERE pattern_id = 7 AND project_id = 1",
+            ))
+            .await
+            .expect("select")
+            .first()
+            .and_then(|r| r.try_get::<Option<String>>("", "size").ok().flatten());
+
+        assert_eq!(
+            stored.as_deref(),
+            Some("women:50"),
+            "pattern re-save must not overwrite the chosen project size"
+        );
     }
 }

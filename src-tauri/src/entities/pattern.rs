@@ -4,6 +4,8 @@
 //! - Optional name
 //! - Optional designer name
 //! - Optional price
+//! - Optional JSON array of sizes (`sizes`, serialized as text)
+//! - Optional HTML notes (`notes`)
 //! - Multiple PDF files (stored in `file` table with `pattern_id` FK)
 //! - Multiple project assignments (via `pattern_x_project` junction)
 
@@ -37,6 +39,8 @@ pub struct Model {
     pub name: Option<String>,
     pub designer: Option<String>,
     pub price: Option<f32>,
+    pub sizes: Option<String>,
+    pub notes: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -45,6 +49,8 @@ pub enum Column {
     Name,
     Designer,
     Price,
+    Sizes,
+    Notes,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -73,6 +79,8 @@ impl ColumnTrait for Column {
             Self::Name => ColumnType::String(StringLen::None).def().null(),
             Self::Designer => ColumnType::String(StringLen::None).def().null(),
             Self::Price => ColumnType::Float.def().null(),
+            Self::Sizes => ColumnType::Text.def().null(),
+            Self::Notes => ColumnType::Text.def().null(),
         }
     }
 }

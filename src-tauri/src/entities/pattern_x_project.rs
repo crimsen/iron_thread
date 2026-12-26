@@ -29,12 +29,14 @@ impl EntityName for Entity {
 pub struct Model {
     pub pattern_id: i32,
     pub project_id: i32,
+    pub size: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
 pub enum Column {
     PatternId,
     ProjectId,
+    Size,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -62,6 +64,7 @@ impl ColumnTrait for Column {
         match self {
             Self::PatternId => ColumnType::Integer.def(),
             Self::ProjectId => ColumnType::Integer.def(),
+            Self::Size => ColumnType::Text.def().null(),
         }
     }
 }
