@@ -4469,25 +4469,19 @@ export const dependencies: Dependency[] = [
   },
   {
     name: '@tauri-apps/api',
-    version: '2.10.1',
-    license: 'Apache-2.0 OR MIT',
-    ecosystem: 'npm',
-  },
-  {
-    name: '@tauri-apps/api',
     version: '2.13.0',
     license: 'Apache-2.0 OR MIT',
     ecosystem: 'npm',
   },
   {
     name: '@tauri-apps/plugin-fs',
-    version: '2.4.5',
+    version: '2.8.0',
     license: 'MIT OR Apache-2.0',
     ecosystem: 'npm',
   },
   {
     name: '@tauri-apps/plugin-log',
-    version: '2.8.0',
+    version: '2.10.2',
     license: 'MIT OR Apache-2.0',
     ecosystem: 'npm',
   },
@@ -4499,13 +4493,13 @@ export const dependencies: Dependency[] = [
   },
   {
     name: '@tauri-apps/plugin-sql',
-    version: '2.3.2',
+    version: '2.7.0',
     license: 'MIT OR Apache-2.0',
     ecosystem: 'npm',
   },
   {
     name: '@tauri-apps/plugin-store',
-    version: '2.4.2',
+    version: '2.5.1',
     license: 'MIT OR Apache-2.0',
     ecosystem: 'npm',
   },
@@ -4560,6 +4554,12 @@ export const dependencies: Dependency[] = [
   {
     name: '@types/node',
     version: '26.6.3',
+    license: 'MIT',
+    ecosystem: 'npm',
+  },
+  {
+    name: '@types/trusted-types',
+    version: '2.0.7',
     license: 'MIT',
     ecosystem: 'npm',
   },
@@ -5023,6 +5023,12 @@ export const dependencies: Dependency[] = [
     name: 'detect-libc',
     version: '2.1.2',
     license: 'Apache-2.0',
+    ecosystem: 'npm',
+  },
+  {
+    name: 'dompurify',
+    version: '3.5.2',
+    license: '(MPL-2.0 OR Apache-2.0)',
     ecosystem: 'npm',
   },
   {
