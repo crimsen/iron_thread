@@ -45,6 +45,7 @@ pub fn run() {
         .plugin(tauri_plugin_sql::Builder::new().build())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_system_bars::init())
+        .plugin(tauri_plugin_orientation::init())
         .setup(|app| {
             // Recover an interrupted/finished restore BEFORE migrations run: a confirmed
             // journal must swap the live data in (or roll back) before `mode=rwc` opens
