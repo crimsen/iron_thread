@@ -57,6 +57,12 @@ async fn migrations_up_down_up_are_valid() {
         "pattern_x_project.size missing: {pxp_cols:?}"
     );
 
+    let project_cols = columns(&db, "project").await;
+    assert!(
+        project_cols.iter().any(|c| c == "notes"),
+        "project.notes missing: {project_cols:?}"
+    );
+
     // Exercises every `down()` too — the same ALTER restrictions apply there.
     Migrator::down(&db, None)
         .await

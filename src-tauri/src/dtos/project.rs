@@ -77,6 +77,9 @@ pub struct ProjectDTO {
     #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
     #[serde(default)]
     pub size: Option<i32>,
+    #[serde_as(as = "NoneAsEmptyString")]
+    #[serde(default)]
+    pub notes: Option<String>,
     #[sea_orm(skip)]
     #[serde_as(as = "DefaultOnError")]
     #[serde(default)]
@@ -111,6 +114,7 @@ impl From<ProjectDTO> for ActiveModel {
             id: if value.id < 0 { NotSet } else { Set(value.id) },
             name: Set(value.name),
             size: Set(value.size),
+            notes: Set(value.notes.filter(|s| !s.trim().is_empty())),
         }
     }
 }
@@ -121,6 +125,7 @@ impl From<Model> for ProjectDTO {
             id: value.id,
             name: value.name,
             size: value.size,
+            notes: value.notes,
             ..Default::default()
         }
     }
@@ -540,6 +545,36 @@ mod tests {
         );
     }
 
+    /// `notes` must accept null, missing and "" uniformly as None, and a blank
+    /// note must persist NULL.
+    #[test]
+    fn test_project_dto_notes_null_absent_empty_are_none() {
+        for json in [
+            r#"{ "id": 1, "name": "P", "notes": null }"#,
+            r#"{ "id": 1, "name": "P" }"#,
+            r#"{ "id": 1, "name": "P", "notes": "" }"#,
+        ] {
+            let dto: ProjectDTO = serde_json::from_str(json).expect("deserialize");
+            assert!(dto.notes.is_none(), "expected None for {json}");
+        }
+
+        // A blank note persists NULL.
+        for blank in [Some(""), Some("   "), None] {
+            let dto = ProjectDTO {
+                id: 1,
+                name: "P".to_string(),
+                notes: blank.map(String::from),
+                ..Default::default()
+            };
+            let active: ActiveModel = dto.into();
+            assert_eq!(
+                active.notes,
+                Set(None),
+                "blank notes {blank:?} should persist as NULL"
+            );
+        }
+    }
+
     /// Roundtrip: original and preview photo paths survive serialization.
     #[test]
     fn test_project_dto_roundtrip_photo_paths() {
@@ -547,6 +582,7 @@ mod tests {
             id: 10,
             name: "Roundtrip".to_string(),
             size: Some(100),
+            notes: None,
             fabrics: vec![],
             patterns: vec![],
             foto_paths: vec!["/orig.jpg".to_string()],
