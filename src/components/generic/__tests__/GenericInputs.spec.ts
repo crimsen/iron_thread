@@ -141,6 +141,11 @@ const globalStubs = {
     },
     'q-popup-proxy': { template: '<div class="stub-popup"><slot /></div>' },
     'q-icon': { template: '<span class="stub-icon"><slot /></span>' },
+    'q-list': { template: '<div class="stub-list"><slot /></div>' },
+    'q-item': { template: '<div class="stub-item"><slot /></div>' },
+    'q-item-section': { template: '<div class="stub-item-section"><slot /></div>' },
+    'q-avatar': { template: '<div class="stub-avatar"><slot /></div>' },
+    'q-img': { template: '<div class="stub-img"></div>' },
   },
   directives: {
     ripple: { mounted: vi.fn() },
@@ -519,6 +524,44 @@ describe('GenericInputs.vue', () => {
 
       const saveBtn = wrapper.findAll('button.stub-btn').find((b) => b.text() === 'Speichern');
       expect(saveBtn!.attributes('disabled')).toBeDefined();
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════
+  // „Kosten pro Stoff" (FabricCosts)
+  // ═════════════════════════════════════════════════════════
+
+  describe('FabricCosts-Feld', () => {
+    const costsSchema: FieldConfigProject[] = [
+      { key: 'fabricCosts', label: 'fields.fabricCosts', type: 'FabricCosts' },
+    ];
+
+    it('rendert im Bearbeiten-Modus kein Textfeld und kein [object Object]', () => {
+      const wrapper = mount(GenericInputs, {
+        props: {
+          modelValue: { fabricCosts: [{ fabricId: 1, cost: 5 }] },
+          schema: costsSchema,
+        },
+        global: globalStubs,
+      });
+      expect(wrapper.find('.stub-input').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('[object Object]');
+    });
+
+    it('zeigt die Kostenliste in der Übersicht (readonly), kein Textfeld', () => {
+      const wrapper = mount(GenericInputs, {
+        props: {
+          modelValue: {
+            fabricCosts: [{ fabricId: 1, fabricName: 'Leinen', lengthUsed: 2, cost: 5 }],
+          },
+          schema: costsSchema,
+          readonly: true,
+        },
+        global: globalStubs,
+      });
+      expect(wrapper.find('.stub-input').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('[object Object]');
+      expect(wrapper.text()).toContain('Leinen');
     });
   });
 });

@@ -156,8 +156,11 @@
             :source="field.suggestions"
             :readonly="readonly || field.readonly"
           />
+          <!-- Only `text` uses the plain input; a non-scalar field (e.g. `fabricCosts`)
+               must never fall through here, or it would render `[object Object]` and a
+               stray edit would corrupt the saved payload. -->
           <q-input
-            v-else
+            v-else-if="field.type == 'text'"
             v-model="modelCopy[field.key]"
             :label="t(field.label)"
             :readonly="readonly || field.readonly"
