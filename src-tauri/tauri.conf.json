@@ -43,11 +43,12 @@
     ],
     "fileAssociations": [
       {
-        "ext": ["pdf"],
+        "ext": [
+          "pdf"
+        ],
         "mimeType": "application/pdf",
         "name": "Schnittmuster-PDF",
-        "role": "Viewer",
-        "rank": "Alternate"
+        "role": "Viewer"
       }
     ]
   }
