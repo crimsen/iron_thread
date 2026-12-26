@@ -58,6 +58,11 @@ const stubs = {
     emits: ['update:modelValue'],
   },
   'q-tooltip': { template: '<span class="stub-tooltip"><slot /></span>' },
+  PdfPreview: {
+    name: 'PdfPreview',
+    template: '<div class="stub-pdf-preview" :data-file="filePath" :data-visible="modelValue" />',
+    props: ['modelValue', 'filePath'],
+  },
   'q-spinner-dots': { template: '<span class="stub-spinner" />' },
   qFile: {
     name: 'QFile',
@@ -167,6 +172,22 @@ describe('GenericFile.vue', () => {
     expect(wrapper.find('.stub-btn[data-icon="star_border"]').exists()).toBe(false);
     expect(wrapper.find('.stub-btn[data-icon="star"]').exists()).toBe(false);
     expect(wrapper.find('.stub-btn[data-icon="download"]').exists()).toBe(false);
+  });
+
+  // Regression #24: jede PDF-Zeile lässt sich in der Vorschau öffnen (nicht nur
+  // das Haupt-PDF).
+  it('öffnet die Vorschau beim Tippen auf eine PDF-Zeile', async () => {
+    const wrapper = mount(GenericFile, {
+      props: { modelValue: ['/data/pattern/a.pdf', '/data/pattern/b.pdf'] },
+      global: { stubs },
+    });
+    const labelSections = wrapper.findAll('.stub-item-section');
+    // Pro Zeile: Avatar, Label, Side → das Label der zweiten Zeile ist Index 4.
+    await labelSections[4]!.trigger('click');
+
+    const preview = wrapper.find('.stub-pdf-preview');
+    expect(preview.attributes('data-file')).toBe('/data/pattern/b.pdf');
+    expect(preview.attributes('data-visible')).toBe('true');
   });
 
   // ═════════════════════════════════════════════════════════

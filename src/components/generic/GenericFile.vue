@@ -4,7 +4,7 @@
     <q-list v-if="items.length > 0" dense class="glass border-radius-all" style="width: 100%">
       <q-item v-for="item in items" :key="item.path">
         <q-item-section avatar>
-          <q-avatar rounded size="40px" @click="openPdf(item.path)">
+          <q-avatar rounded size="40px" @click="openPreview(item.path)">
             <q-img v-if="thumbUrl(item.path)" :src="thumbUrl(item.path)!" fit="cover">
               <template v-slot:error>
                 <q-icon name="picture_as_pdf" size="22px" color="red" />
@@ -14,11 +14,12 @@
           </q-avatar>
         </q-item-section>
 
-        <q-item-section>
+        <!-- Tapping the row opens the in-app preview (see openPreview) -->
+        <q-item-section @click="openPreview(item.path)">
           <q-item-label lines="1">{{ baseName(item.path) }}</q-item-label>
         </q-item-section>
 
-        <!-- Open the PDF in the system viewer -->
+        <!-- Hand the PDF to the system (viewer/share sheet) -->
         <q-item-section side>
           <div class="row items-center q-gutter-xs">
             <q-btn flat dense round size="sm" icon="open_in_new" @click.stop="openPdf(item.path)">
@@ -102,6 +103,9 @@
       v-show="false"
       @update:modelValue="updateFiles"
     />
+
+    <!-- In-app preview of a single PDF (works for every file in the list) -->
+    <PdfPreview v-model="showPreview" :filePath="previewPath" />
   </div>
 </template>
 
@@ -120,6 +124,9 @@
  * (a spinner is shown), so saving only writes the DB record and stays fast.
  * No base64 over IPC: files are streamed to disk by `savePdfToDisk`.
  *
+ * Tapping a row opens the in-app preview ({@link PdfPreview}); the `open_in_new`
+ * action hands the file to the system viewer/share sheet instead.
+ *
  * @emits update:paths - The newly written PDF paths (already on disk)
  * @emits update:main - The chosen main PDF path, or null
  * @emits update:processing - Whether PDFs are currently being written/rendered
@@ -128,6 +135,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar, type QFile } from 'quasar';
 import { convertFileSrc } from '@tauri-apps/api/core';
+import PdfPreview from 'src/components/patterns/PdfPreview.vue';
 import {
   generatePdfThumbnail,
   importPdfFromUrl,
@@ -163,6 +171,10 @@ const newPaths = ref<string[]>([]);
 const mainPath = ref<string | null>(null);
 /** True while picked PDFs are written to disk and their thumbnails rendered. */
 const processing = ref(false);
+/** Whether the in-app PDF preview dialog is open. */
+const showPreview = ref(false);
+/** PDF currently shown in the preview. */
+const previewPath = ref<string | null>(null);
 /** URL bound to the "import from link" field. */
 const importUrl = ref('');
 
@@ -181,9 +193,18 @@ const thumbUrl = (path: string): string | null => {
   return thumb ? convertFileSrc(thumb) : null;
 };
 
-/** Open the PDF in the system's default application. */
+/** Open the PDF in the system's default application (viewer / share sheet). */
 const openPdf = async (path: string) => {
   await shareFile(path);
+};
+
+/**
+ * Show a PDF inside the app. Every file in the list can be previewed this way;
+ * the separate `openPdf` action still hands it to the system.
+ */
+const openPreview = (path: string) => {
+  previewPath.value = path;
+  showPreview.value = true;
 };
 
 const triggerUpload = () => {
