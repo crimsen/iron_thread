@@ -12,7 +12,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import GenericInputs from 'src/components/generic/GenericInputs.vue';
-import type { FieldConfigProject, FieldConfigPattern } from 'src/components/generic/genericType';
+import type {
+  FieldConfigFabric,
+  FieldConfigProject,
+  FieldConfigPattern,
+} from 'src/components/generic/genericType';
 
 vi.mock('@tauri-apps/plugin-log', () => ({
   debug: vi.fn(() => ({ catch: vi.fn() })),
@@ -115,8 +119,10 @@ const globalStubs = {
     'q-card-section': { template: '<div class="stub-section"><slot /></div>' },
     'q-card-actions': { template: '<div class="stub-actions"><slot /></div>' },
     'q-input': {
-      template: '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span></div>',
-      props: ['modelValue', 'label', 'type', 'readonly'],
+      name: 'QInput',
+      template:
+        '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><slot name="append" /></div>',
+      props: ['modelValue', 'label', 'type', 'readonly', 'rules'],
     },
     'q-btn': {
       template: '<button class="stub-btn" :disabled="disable">{{ label }}<slot /></button>',
@@ -126,6 +132,15 @@ const globalStubs = {
       template: '<span class="stub-chip"><slot /></span>',
       props: ['color', 'text-color'],
     },
+    'q-date': {
+      name: 'QDate',
+      template:
+        '<div class="stub-date"><span class="stub-date-model">{{ modelValue }}</span></div>',
+      props: ['modelValue', 'mask'],
+      emits: ['update:modelValue'],
+    },
+    'q-popup-proxy': { template: '<div class="stub-popup"><slot /></div>' },
+    'q-icon': { template: '<span class="stub-icon"><slot /></span>' },
   },
   directives: {
     ripple: { mounted: vi.fn() },
@@ -448,6 +463,62 @@ describe('GenericInputs.vue', () => {
       const closeBtn = wrapper.findAll('button.stub-btn').find((b) => b.text() === 'Schließen');
       await closeBtn!.trigger('click');
       expect(wrapper.emitted('cancel')).toBeTruthy();
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════
+  // Datumsfeld
+  // ═════════════════════════════════════════════════════════
+
+  describe('Datumsfeld', () => {
+    const dateSchema: FieldConfigFabric[] = [
+      { key: 'dateOfPurchase', label: 'fields.dateOfPurchase', type: 'date' },
+    ];
+
+    it('zeigt ein ISO-Datum im lokalen Format an', () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { dateOfPurchase: '2024-01-15' }, schema: dateSchema },
+        global: globalStubs,
+      });
+      expect(wrapper.find('.stub-input').text()).toContain('15.1.2024');
+    });
+
+    it('speichert das gewählte Datum als ISO (YYYY-MM-DD)', async () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { dateOfPurchase: null }, schema: dateSchema },
+        global: globalStubs,
+      });
+      await wrapper.findComponent({ name: 'QDate' }).vm.$emit('update:modelValue', '2024-02-20');
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find('.stub-date-model').text()).toBe('2024-02-20');
+      expect(wrapper.find('.stub-input').text()).toContain('20.2.2024');
+    });
+
+    it('übernimmt ein manuell getipptes Datum (16.12.2026) als ISO beim Speichern', async () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { dateOfPurchase: null }, schema: dateSchema },
+        global: globalStubs,
+      });
+      await wrapper.findComponent({ name: 'QInput' }).vm.$emit('update:modelValue', '16.12.2026');
+      await wrapper.vm.$nextTick();
+
+      const saveBtn = wrapper.findAll('button.stub-btn').find((b) => b.text() === 'Speichern');
+      await saveBtn!.trigger('click');
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ dateOfPurchase: '2026-12-16' });
+    });
+
+    it('blockiert das Speichern bei ungültigem Datum', async () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { dateOfPurchase: null }, schema: dateSchema },
+        global: globalStubs,
+      });
+      await wrapper.findComponent({ name: 'QInput' }).vm.$emit('update:modelValue', '32.13.2026');
+      await wrapper.vm.$nextTick();
+
+      const saveBtn = wrapper.findAll('button.stub-btn').find((b) => b.text() === 'Speichern');
+      expect(saveBtn!.attributes('disabled')).toBeDefined();
     });
   });
 });

@@ -206,6 +206,7 @@ export default {
     deleteFailed: 'Löschen fehlgeschlagen.',
     required: 'Bitte ausfüllen',
     invalidNumber: 'Bitte eine Zahl eingeben',
+    invalidDate: 'Bitte ein gültiges Datum eingeben (z. B. 16.12.2026)',
     notFoundTitle: 'Seite nicht gefunden',
     notFoundText: 'Hoppla, hier gibt es nichts zu sehen.',
     goHome: 'Zur Startseite',

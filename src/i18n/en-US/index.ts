@@ -205,6 +205,7 @@ export default {
     deleteFailed: 'Deleting failed.',
     required: 'Required',
     invalidNumber: 'Please enter a number',
+    invalidDate: 'Please enter a valid date (e.g. 12/16/2026)',
     notFoundTitle: 'Page not found',
     notFoundText: 'Oops. Nothing here…',
     goHome: 'Go Home',

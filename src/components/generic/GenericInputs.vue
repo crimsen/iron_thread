@@ -123,6 +123,32 @@
             :readonly="readonly || field.readonly"
             @update:model-value="(val) => onNumberInput(field, val)"
           />
+          <!-- Date field: type in the local format (e.g. 16.12.2026) or pick from the
+               calendar; both are stored canonically as ISO `YYYY-MM-DD`. -->
+          <q-input
+            v-else-if="field.type == 'date'"
+            :model-value="dateText(field)"
+            :label="t(field.label)"
+            :readonly="readonly || field.readonly === true"
+            :rules="[dateRule]"
+            @update:model-value="(val) => onDateText(field, val)"
+          >
+            <template #append>
+              <q-icon name="event" class="cursor-pointer">
+                <q-popup-proxy cover transition-show="scale" transition-hide="scale">
+                  <q-date
+                    :model-value="dateIso(field)"
+                    mask="YYYY-MM-DD"
+                    @update:model-value="(val) => onDateInput(field, val)"
+                  >
+                    <div class="row items-center justify-end">
+                      <q-btn v-close-popup flat color="primary" :label="t('common.confirm')" />
+                    </div>
+                  </q-date>
+                </q-popup-proxy>
+              </q-icon>
+            </template>
+          </q-input>
           <SuggestInput
             v-else-if="field.type == 'text' && field.suggestions"
             v-model="modelCopy[field.key]"
@@ -167,7 +193,7 @@
           <q-btn
             class="glass-btn glass-bg-primary glass-text border-radius-all"
             :label="t('common.save')"
-            :disable="loading || fieldProcessing"
+            :disable="loading || fieldProcessing || hasInvalidDate"
             @click="saveModelValue"
           ></q-btn>
         </template>
@@ -302,6 +328,72 @@ const onNumberInput = (field: { key: string }, val: number | string | null) => {
   }
   copy[field.key] = val;
 };
+
+// ── Date field ──────────────────────────────────────────────
+/** Whether a value is a canonical ISO date (`YYYY-MM-DD`). */
+const isIsoDate = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+/** ISO -> text in the user's locale (e.g. `16.12.2026`). */
+const isoToLocal = (iso: string): string => {
+  const [y, m, d] = iso.split('-');
+  return new Date(Number(y), Number(m) - 1, Number(d)).toLocaleDateString(settings.locale);
+};
+
+/**
+ * Parse a date field's text into canonical ISO. Accepts ISO or the user's local order
+ * (day-first for `de`, month-first for `en-US`), separated by `.`, `/` or `-`.
+ * @returns ISO string, `null` for empty input, `undefined` when it is not a real date.
+ */
+const parseDateText = (text: string): string | null | undefined => {
+  const value = text.trim();
+  if (!value) return null;
+  let y: number;
+  let m: number;
+  let d: number;
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(value);
+  const local = iso ? null : /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(value);
+  if (iso) {
+    [y, m, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+  } else if (local) {
+    const first = Number(local[1]);
+    const second = Number(local[2]);
+    y = Number(local[3]);
+    // Day-first for `de`, month-first for `en-US`.
+    m = settings.locale === 'en-US' ? first : second;
+    d = settings.locale === 'en-US' ? second : first;
+  } else {
+    return undefined;
+  }
+  const date = new Date(y, m - 1, d);
+  if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) {
+    return undefined;
+  }
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+};
+
+/** Shown text: localized for a stored ISO value, otherwise the raw (typed) input. */
+const dateText = (field: { key: string }): string => {
+  const value = (modelCopy.value as Record<string, unknown>)[field.key];
+  return isIsoDate(value) ? isoToLocal(value) : ((value as string) ?? '');
+};
+
+/** ISO value for the QDate picker, derived from the current text. */
+const dateIso = (field: { key: string }): string => parseDateText(dateText(field)) ?? '';
+
+/** Manual input is kept as typed; `saveModelValue` normalizes it to ISO. */
+const onDateText = (field: { key: string }, val: string | number | null) => {
+  (modelCopy.value as Record<string, unknown>)[field.key] = val == null ? null : String(val);
+};
+
+/** QDate (mask `YYYY-MM-DD`) emits ISO directly; an empty pick is stored as null. */
+const onDateInput = (field: { key: string }, val: string | null) => {
+  (modelCopy.value as Record<string, unknown>)[field.key] = val ? val : null;
+};
+
+/** q-input rule: reject text that is neither empty nor a valid date. */
+const dateRule = (val: unknown): boolean | string =>
+  parseDateText(String(val ?? '')) === undefined ? t('errors.invalidDate') : true;
 
 // ── v-model Binding ─────────────────────────────────────────
 /**
@@ -444,6 +536,16 @@ const props = defineProps<{
  */
 const computedLoadingLabel = computed((): string => props.loadingLabel || t('common.loading'));
 
+/** A typed date that is neither empty nor a real date blocks saving. */
+const hasInvalidDate = computed(() =>
+  (props.schema as { type: string; key: string }[]).some(
+    (field) =>
+      field.type === 'date' &&
+      parseDateText(String((modelCopy.value as Record<string, unknown>)[field.key] ?? '')) ===
+        undefined,
+  ),
+);
+
 const emits = defineEmits<{
   save: [data: T, photo: File | undefined];
   delete: [data: T];
@@ -453,6 +555,11 @@ const emits = defineEmits<{
 }>();
 const saveModelValue = async () => {
   const copy = modelCopy.value as Record<string, unknown>;
+  // Date fields may hold manually typed local text; normalize it to canonical ISO.
+  for (const field of props.schema as { type: string; key: string }[]) {
+    if (field.type === 'date')
+      copy[field.key] = parseDateText(String(copy[field.key] ?? '')) ?? null;
+  }
   // Single photo (fabric): native captured path takes precedence, else the picked file.
   if (capturedSinglePath.value) {
     copy.newFotoPath = capturedSinglePath.value;
