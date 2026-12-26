@@ -41,6 +41,12 @@ targets:
       properties:
         LSRequiresIPhoneOS: true
         CFBundleDisplayName: Iron Thread
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Schnittmuster-PDF
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.adobe.pdf
         UILaunchStoryboardName: LaunchScreen
         UIDesignRequiresCompatibility: true
         UIApplicationSceneManifest:
