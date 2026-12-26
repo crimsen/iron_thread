@@ -153,6 +153,17 @@ export default {
     setAsMain: 'Als Haupt-PDF festlegen',
     deletePdf: 'PDF entfernen',
     pdfsEmpty: 'Noch kein PDF hinzugefügt',
+    importUrlLabel: 'PDF aus Link importieren',
+    importUrlPlaceholder: 'Öffentlichen Link einfügen (https:// …)',
+    importUrlButton: 'Importieren',
+    importError: 'Das PDF konnte nicht importiert werden.',
+    importErrorInvalidUrl:
+      'Der Link ist ungültig. Bitte einen vollständigen Link mit https:// einfügen.',
+    importErrorDownloadFailed:
+      'Der Download ist fehlgeschlagen. Öffne den Link im Browser und wähle die Datei hier aus.',
+    importErrorNotPdf: 'Der Link führt zu keiner PDF-Datei.',
+    importErrorTooLarge: 'Die Datei ist zu groß zum Importieren.',
+    importErrorSaveFailed: 'Die Datei konnte nicht gespeichert werden.',
     unnamed: 'Schnittmuster #{id}',
   },
 

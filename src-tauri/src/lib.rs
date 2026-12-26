@@ -104,6 +104,7 @@ pub fn run() {
             commands::pattern_commands::get_patterns,
             commands::pattern_commands::save_pattern,
             commands::pattern_commands::delete_pattern,
+            commands::pattern_commands::import_pattern_pdf,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

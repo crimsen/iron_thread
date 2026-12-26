@@ -38,6 +38,10 @@ tauri-plugin-system-bars = { path = "./plugins/system-bars" }
 tauri-plugin-orientation = { path = "./plugins/orientation" }
 image = "0.25"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# Download a pattern PDF from a user-provided public URL. Pinned to the version already
+# in Cargo.lock (in the tree via tauri). `rustls-no-provider` keeps a single TLS provider:
+# it uses the `ring` provider installed process-wide in `run()` (aws-lc-rs would add a second).
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 uuid = { version = "1.23.1", features = ["v4"] }
 itertools = "0.15.0"
 tar = "0.4.47"

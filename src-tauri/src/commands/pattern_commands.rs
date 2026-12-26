@@ -40,6 +40,20 @@ pub async fn save_pattern(
     Ok(dto)
 }
 
+/// Import a pattern PDF from a public URL and return its absolute path.
+///
+/// The file is written to `$APPDATA/pattern`, but not linked to a pattern yet: the
+/// frontend adds it to the open dialog and the regular save persists it.
+#[tauri::command]
+pub async fn import_pattern_pdf(
+    app: AppHandle,
+    url: String,
+) -> Result<String, String> {
+    // Never log the URL (it can carry query parameters).
+    log::debug!("import_pattern_pdf");
+    crate::dtos::pdf_import::import_from_url(&app, &url).await
+}
+
 /// Delete a pattern and its associated PDF files.
 ///
 /// 1. Deletes the physical PDF files from disk

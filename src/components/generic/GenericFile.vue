@@ -72,6 +72,26 @@
       @click="triggerUpload"
     />
 
+    <!-- Import a PDF from a public link -->
+    <div v-if="!readonly" class="row items-center q-gutter-sm q-mt-sm" style="width: 100%">
+      <q-input
+        v-model="importUrl"
+        class="glass border-radius-all col"
+        dense
+        outlined
+        :disable="processing"
+        :label="t('patterns.importUrlLabel')"
+        :placeholder="t('patterns.importUrlPlaceholder')"
+      />
+      <q-btn
+        class="glass-btn glass-text border-radius-all"
+        icon="download"
+        :label="t('patterns.importUrlButton')"
+        :disable="processing || !importUrl.trim()"
+        @click="importFromUrl"
+      />
+    </div>
+
     <!-- Hidden file input accepting multiple PDFs -->
     <q-file
       v-if="!readonly"
@@ -106,11 +126,18 @@
  */
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { QFile } from 'quasar';
+import { useQuasar, type QFile } from 'quasar';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { generatePdfThumbnail, pdfThumbnailPath, savePdfToDisk, shareFile } from 'src/utils';
+import {
+  generatePdfThumbnail,
+  importPdfFromUrl,
+  pdfThumbnailPath,
+  savePdfToDisk,
+  shareFile,
+} from 'src/utils';
 
 const { t } = useI18n();
+const $q = useQuasar();
 
 /** Existing absolute PDF paths (the keep-list). */
 const modelValue = defineModel<string[]>({ required: true });
@@ -134,6 +161,8 @@ const newPaths = ref<string[]>([]);
 const mainPath = ref<string | null>(null);
 /** True while picked PDFs are written to disk and their thumbnails rendered. */
 const processing = ref(false);
+/** URL bound to the "import from link" field. */
+const importUrl = ref('');
 
 /** Combined list of existing paths, then newly added paths. */
 const items = computed(() => [
@@ -166,6 +195,17 @@ const setProcessing = (value: boolean) => {
 };
 
 /**
+ * Render a freshly written PDF's thumbnail, add it to the new paths and emit the
+ * updated list. Shared by the file picker and the URL import.
+ */
+const addPath = async (path: string) => {
+  await generatePdfThumbnail(path);
+  newPaths.value.push(path);
+  emit('update:paths', [...newPaths.value]);
+  syncMain();
+};
+
+/**
  * Write each picked PDF to disk and render its thumbnail right away, then emit the
  * resulting paths. Saving only links the files, so the heavy work happens once here.
  */
@@ -175,14 +215,38 @@ const updateFiles = async (files: File | File[] | null | undefined) => {
   setProcessing(true);
   try {
     for (const file of list) {
-      const path = await savePdfToDisk(file);
-      await generatePdfThumbnail(path);
-      newPaths.value.push(path);
+      await addPath(await savePdfToDisk(file));
     }
-    emit('update:paths', [...newPaths.value]);
-    syncMain();
   } finally {
     pdfFile.value = null;
+    setProcessing(false);
+  }
+};
+
+/** Backend error code → i18n key. */
+const IMPORT_ERROR_KEYS: Record<string, string> = {
+  invalid_url: 'patterns.importErrorInvalidUrl',
+  download_failed: 'patterns.importErrorDownloadFailed',
+  not_pdf: 'patterns.importErrorNotPdf',
+  too_large: 'patterns.importErrorTooLarge',
+  save_failed: 'patterns.importErrorSaveFailed',
+};
+
+/**
+ * Import a PDF from the entered URL. On success it is stored and thumbnailed like a
+ * picked file; failures show a friendly message, never the raw code, URL or error.
+ */
+const importFromUrl = async () => {
+  const url = importUrl.value.trim();
+  if (!url || processing.value) return;
+  setProcessing(true);
+  try {
+    await addPath(await importPdfFromUrl(url));
+    importUrl.value = '';
+  } catch (e) {
+    const key = typeof e === 'string' ? IMPORT_ERROR_KEYS[e] : undefined;
+    $q.notify({ type: 'negative', message: t(key ?? 'patterns.importError') });
+  } finally {
     setProcessing(false);
   }
 };

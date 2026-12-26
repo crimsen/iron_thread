@@ -152,6 +152,16 @@ export default {
     setAsMain: 'Set as main PDF',
     deletePdf: 'Remove PDF',
     pdfsEmpty: 'No PDF added yet',
+    importUrlLabel: 'Import PDF from link',
+    importUrlPlaceholder: 'Paste a public link (https:// …)',
+    importUrlButton: 'Import',
+    importError: 'The PDF could not be imported.',
+    importErrorInvalidUrl: 'The link is invalid. Please paste a full link starting with https://.',
+    importErrorDownloadFailed:
+      'The download failed. Open the link in your browser and pick the file here instead.',
+    importErrorNotPdf: 'The link does not point to a PDF file.',
+    importErrorTooLarge: 'The file is too large to import.',
+    importErrorSaveFailed: 'The file could not be saved.',
     unnamed: 'Pattern #{id}',
   },
 

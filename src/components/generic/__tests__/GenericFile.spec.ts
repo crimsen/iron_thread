@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import GenericFile from 'src/components/generic/GenericFile.vue';
 
-// Utils: Datei/Thumbnail-Handling und Öffnen mocken.
+// Utils: Datei/Thumbnail-Handling, Link-Import und Öffnen mocken.
 vi.mock('src/utils', () => ({
   savePdfToDisk: vi.fn((file: File) => Promise.resolve(`/data/pattern/${file.name}`)),
   generatePdfThumbnail: vi.fn(() => Promise.resolve('/data/pattern/x.thumb.png')),
@@ -20,7 +20,12 @@ vi.mock('src/utils', () => ({
     p && /\.pdf$/i.test(p) ? p.replace(/\.pdf$/i, '.thumb.png') : null,
   ),
   shareFile: vi.fn(() => Promise.resolve()),
+  importPdfFromUrl: vi.fn(() => Promise.resolve('/data/pattern/imported.pdf')),
 }));
+
+// `$q.notify` aus Quasar ersetzen (kein Quasar-Plugin in Vitest installiert).
+const notify = vi.hoisted(() => vi.fn());
+vi.mock('quasar', () => ({ useQuasar: () => ({ notify }) }));
 
 vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: vi.fn((p: string) => `asset://${p}`),
@@ -42,8 +47,15 @@ const stubs = {
   'q-img': { template: '<img class="stub-img" :src="src" />', props: ['src'] },
   'q-icon': { template: '<span class="stub-icon" />' },
   'q-btn': {
-    template: '<button class="stub-btn" :data-icon="icon"><slot /></button>',
-    props: ['icon', 'label'],
+    template: '<button class="stub-btn" :data-icon="icon" :disabled="disable"><slot /></button>',
+    props: ['icon', 'label', 'disable'],
+  },
+  'q-input': {
+    name: 'QInput',
+    template:
+      '<div class="stub-input"><span class="stub-input-value">{{ modelValue }}</span></div>',
+    props: ['modelValue', 'label', 'placeholder', 'disable'],
+    emits: ['update:modelValue'],
   },
   'q-tooltip': { template: '<span class="stub-tooltip"><slot /></span>' },
   'q-spinner-dots': { template: '<span class="stub-spinner" />' },
@@ -154,5 +166,52 @@ describe('GenericFile.vue', () => {
     expect(wrapper.find('.stub-btn[data-icon="delete"]').exists()).toBe(false);
     expect(wrapper.find('.stub-btn[data-icon="star_border"]').exists()).toBe(false);
     expect(wrapper.find('.stub-btn[data-icon="star"]').exists()).toBe(false);
+    expect(wrapper.find('.stub-btn[data-icon="download"]').exists()).toBe(false);
+  });
+
+  // ═════════════════════════════════════════════════════════
+  // PDF-Import aus einem Link
+  // ═════════════════════════════════════════════════════════
+
+  describe('Import aus Link', () => {
+    /** URL eintippen und den Import-Button klicken. */
+    const enterUrlAndImport = async (wrapper: ReturnType<typeof mount>, url: string) => {
+      await wrapper.findComponent({ name: 'QInput' }).vm.$emit('update:modelValue', url);
+      await wrapper.vm.$nextTick();
+      await wrapper.find('.stub-btn[data-icon="download"]').trigger('click');
+      await flush();
+      await wrapper.vm.$nextTick();
+    };
+
+    it('lädt das PDF über importPdfFromUrl, rendert das Thumbnail und emittiert den Pfad', async () => {
+      const utils = await import('src/utils');
+      const wrapper = mount(GenericFile, { props: { modelValue: [] }, global: { stubs } });
+
+      await enterUrlAndImport(wrapper, 'https://example.com/pattern.pdf');
+
+      expect(utils.importPdfFromUrl).toHaveBeenCalledWith('https://example.com/pattern.pdf');
+      expect(utils.generatePdfThumbnail).toHaveBeenCalledWith('/data/pattern/imported.pdf');
+      expect(wrapper.emitted('update:paths')?.at(-1)).toEqual([['/data/pattern/imported.pdf']]);
+      expect(wrapper.findAll('.stub-item')).toHaveLength(1);
+    });
+
+    it('deaktiviert den Import-Button bei leerem Feld', async () => {
+      const wrapper = mount(GenericFile, { props: { modelValue: [] }, global: { stubs } });
+      expect(wrapper.find('.stub-btn[data-icon="download"]').attributes('disabled')).toBeDefined();
+    });
+
+    it('zeigt eine verständliche Meldung statt des rohen Fehlercodes', async () => {
+      const utils = await import('src/utils');
+      vi.mocked(utils.importPdfFromUrl).mockRejectedValueOnce('download_failed');
+      const wrapper = mount(GenericFile, { props: { modelValue: [] }, global: { stubs } });
+
+      await enterUrlAndImport(wrapper, 'https://example.com/locked.pdf');
+
+      expect(notify).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'negative', message: expect.stringContaining('Browser') }),
+      );
+      expect(JSON.stringify(notify.mock.calls)).not.toContain('download_failed');
+      expect(wrapper.emitted('update:paths')).toBeFalsy();
+    });
   });
 });

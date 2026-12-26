@@ -144,6 +144,20 @@ export const pdfThumbnailPath = (pdfPath: string | null): string | null =>
   pdfPath && /\.pdf$/i.test(pdfPath) ? pdfPath.replace(/\.pdf$/i, '.thumb.png') : null;
 
 /**
+ * Download a PDF from a public URL via the backend (`import_pattern_pdf`) and store it
+ * under `$APPDATA/pattern`. The backend validates the URL, enforces a size limit and
+ * verifies the content type; its thumbnail is rendered afterwards by
+ * {@link generatePdfThumbnail}, exactly like a picked file.
+ * @returns The absolute path of the stored PDF.
+ * @throws A stable backend error code (`invalid_url`, `download_failed`, `not_pdf`,
+ *   `too_large`, `save_failed`) — the caller maps it to a friendly message.
+ */
+export const importPdfFromUrl = async (url: string): Promise<string> => {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string>('import_pattern_pdf', { url });
+};
+
+/**
  * Take a photo with the device's **native camera app** (Android ACTION_IMAGE_CAPTURE,
  * iOS UIImagePickerController) through the local `native-camera` Tauri plugin.
  * @returns The absolute path of the captured JPEG (app cache dir), or `null` on
