@@ -28,6 +28,14 @@
           :label="t('settings.language')"
           @update:model-value="onLocaleChange"
         />
+        <q-select
+          v-model="settings.orientation"
+          :options="orientationOptions"
+          emit-value
+          map-options
+          :label="t('settings.orientation')"
+          @update:model-value="onOrientationChange"
+        />
       </q-card-section>
     </q-card>
 
@@ -228,6 +236,7 @@ import { useSettingsStore } from 'src/stores/settingsStore';
 import type { ThemeMode } from 'src/stores/settingsStore';
 import { saveSettings } from 'src/utils/settings';
 import { applySystemBarIcons } from 'src/utils/systemBars';
+import { applyOrientation } from 'src/utils/orientation';
 import { commitRestore, exportBackup, shareFile, stageBackupFile } from 'src/utils';
 import type { RestorePreview } from 'src/utils';
 
@@ -266,6 +275,12 @@ const photoQualityOptions = computed(() => [
   { label: t('settings.photoQualityLow'), value: 'low' },
 ]);
 
+const orientationOptions = computed(() => [
+  { label: t('settings.orientationAuto'), value: 'auto' },
+  { label: t('settings.orientationPortrait'), value: 'portrait' },
+  { label: t('settings.orientationLandscape'), value: 'landscape' },
+]);
+
 const applyTheme = (mode: ThemeMode) => {
   $q.dark.set(mode === 'dark' ? true : mode === 'light' ? false : 'auto');
 };
@@ -282,6 +297,11 @@ const onThemeChange = () => {
 
 const onLocaleChange = () => {
   locale.value = settings.locale;
+  persist();
+};
+
+const onOrientationChange = () => {
+  void applyOrientation(settings.orientation);
   persist();
 };
 

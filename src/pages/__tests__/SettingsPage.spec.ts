@@ -37,6 +37,8 @@ vi.mock('src/utils', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   shareFile,
 }));
+vi.mock('src/utils/orientation', () => ({ applyOrientation: vi.fn() }));
+vi.mock('src/utils/settings', () => ({ saveSettings: vi.fn() }));
 vi.mock('quasar', async (importOriginal) => ({
   ...(await importOriginal<typeof Quasar>()),
   Notify: { create: notify },
@@ -49,7 +51,12 @@ const stubs = {
   'q-card-actions': { template: '<div><slot /></div>' },
   'q-separator': { template: '<hr />' },
   'q-btn-toggle': { template: '<div><slot /></div>' },
-  'q-select': { template: '<div><slot /></div>' },
+  'q-select': {
+    name: 'q-select',
+    props: ['modelValue'],
+    emits: ['update:model-value'],
+    template: '<div><slot /></div>',
+  },
   'q-toggle': { template: '<div><slot /></div>' },
   'q-dialog': {
     props: ['modelValue'],
@@ -296,6 +303,37 @@ describe('SettingsPage restore', () => {
     );
     expect(remove).toHaveBeenCalledWith(
       expect.stringMatching(/^\/cache\/restore-inbox\/.+\.tar\.xz$/),
+    );
+  });
+});
+
+describe('SettingsPage orientation', () => {
+  beforeEach(async () => {
+    const { applySettings, DEFAULT_SETTINGS } = await import('src/stores/settingsStore');
+    applySettings({ ...DEFAULT_SETTINGS });
+    const { applyOrientation } = await import('src/utils/orientation');
+    vi.mocked(applyOrientation).mockReset().mockResolvedValue(undefined);
+    const { saveSettings } = await import('src/utils/settings');
+    vi.mocked(saveSettings).mockReset().mockResolvedValue(undefined);
+  });
+
+  it('persists the chosen orientation and applies it immediately', async () => {
+    const wrapper = mount(SettingsPage, { global: { stubs } });
+    const { applySettings, settingsState } = await import('src/stores/settingsStore');
+    const { applyOrientation } = await import('src/utils/orientation');
+    const { saveSettings } = await import('src/utils/settings');
+
+    // Simulate the select: v-model writes the store, then calls the change handler.
+    applySettings({ orientation: 'landscape' });
+    // The orientation select is the second one in the Apperance section.
+    const selects = wrapper.findAllComponents({ name: 'q-select' });
+    await selects[1]!.vm.$emit('update:model-value', 'landscape');
+    await flushPromises();
+
+    expect(settingsState.orientation).toBe('landscape');
+    expect(applyOrientation).toHaveBeenCalledWith('landscape');
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ orientation: 'landscape' }),
     );
   });
 });
