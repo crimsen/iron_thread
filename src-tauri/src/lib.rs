@@ -34,7 +34,10 @@ pub fn run() {
                 .targets([
                     Target::new(TargetKind::Stdout),
                     Target::new(TargetKind::LogDir { file_name: None }),
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    #[cfg(not(any(
+                        target_os = "android",
+                        target_os = "ios"
+                    )))]
                     Target::new(TargetKind::Webview),
                 ])
                 .level(if cfg!(debug_assertions) {
@@ -53,9 +56,11 @@ pub fn run() {
             // Recover an interrupted/finished restore BEFORE migrations run: a confirmed
             // journal must swap the live data in (or roll back) before `mode=rwc` opens
             // the DB, otherwise SQLite could create an empty file over a broken state.
-            if let Err(e) = crate::commands::restore_commands::recover_pending_restore(
-                app.handle(),
-            ) {
+            if let Err(e) =
+                crate::commands::restore_commands::recover_pending_restore(
+                    app.handle(),
+                )
+            {
                 log::error!("recover_pending_restore failed: {}", e);
             }
 
@@ -64,18 +69,16 @@ pub fn run() {
 
             // Convert stored absolute paths to relative first (base-independent),
             // so the cleanup below can never mass-delete on a changed container path.
-            if let Err(e) = tauri::async_runtime::block_on(crate::utils::fotos::normalize_file_paths(
-                app.handle(),
-                &db,
-            )) {
+            if let Err(e) = tauri::async_runtime::block_on(
+                crate::utils::fotos::normalize_file_paths(app.handle(), &db),
+            ) {
                 log::error!("normalize_file_paths failed: {}", e);
             }
 
             // Recover disk space from files no longer referenced by DB (best effort).
-            if let Err(e) = tauri::async_runtime::block_on(crate::utils::fotos::cleanup_orphaned_files(
-                app.handle(),
-                &db,
-            )) {
+            if let Err(e) = tauri::async_runtime::block_on(
+                crate::utils::fotos::cleanup_orphaned_files(app.handle(), &db),
+            ) {
                 log::error!("cleanup_orphaned_files failed: {}", e);
             }
             Ok(())
@@ -110,6 +113,7 @@ pub fn run() {
             commands::pattern_commands::import_pattern_pdf,
             commands::pattern_commands::attach_pdfs_to_pattern,
             commands::opened_file_commands::take_opened_files,
+            commands::opened_file_commands::stage_pattern_pdf,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

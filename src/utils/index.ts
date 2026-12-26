@@ -159,12 +159,53 @@ export const importPdfFromUrl = async (url: string): Promise<string> => {
 };
 
 /**
- * Drain the PDF paths the OS handed over to the app (staged by the backend).
- * @returns The staged absolute paths (empty when none arrived).
+ * Copy a `content://` URI handed over by Android (browser, file manager, share) into
+ * the app cache and return the local path.
+ *
+ * Rust cannot read `content://` URIs, and the native plugin call must not be made from
+ * the backend's run-loop task (its response only arrives in the command context), so
+ * the copy happens here.
  */
-export const takeOpenedFiles = async (): Promise<string[]> => {
+const copyContentUriToCache = async (uri: string): Promise<string> => {
   const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<string[]>('take_opened_files');
+  const { path } = await invoke<{ path: string }>(
+    'plugin:native-camera|copy_content_uri_to_cache',
+    {
+      uri,
+    },
+  );
+  return path;
+};
+
+/** Validate and stage a local PDF into `$APPDATA/pattern`; returns the stored path. */
+const stagePatternPdf = async (path: string): Promise<string> => {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string>('stage_pattern_pdf', { path });
+};
+
+/**
+ * Drain the PDFs the OS handed over and return ready-to-use staged paths.
+ *
+ * A `file://` handoff arrives already staged by the backend; an Android `content://`
+ * URI is first copied into the app cache (native step) and then staged. A URI that
+ * cannot be read (e.g. the sender granted no read access) is skipped.
+ */
+export const takeOpenedPatternPdfs = async (): Promise<string[]> => {
+  const { invoke } = await import('@tauri-apps/api/core');
+  const entries = await invoke<string[]>('take_opened_files');
+  const staged: string[] = [];
+  for (const entry of entries) {
+    if (!entry.startsWith('content://')) {
+      staged.push(entry);
+      continue;
+    }
+    try {
+      staged.push(await stagePatternPdf(await copyContentUriToCache(entry)));
+    } catch (e) {
+      console.warn('takeOpenedPatternPdfs: could not read a handed-over file', e);
+    }
+  }
+  return staged;
 };
 
 /**

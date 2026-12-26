@@ -191,7 +191,6 @@ async fn read_tail(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
 }
 
 /// Read the first `max` bytes of a file.
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
 async fn read_head(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
     let mut file = tokio::fs::File::open(path).await?;
     let mut buffer = vec![0u8; max];
@@ -207,8 +206,8 @@ async fn read_head(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
 /// file, and the startup orphan cleanup deletes staged files — moving (and then
 /// cancelling) would destroy the user's original.
 ///
-/// Only reached on macOS/iOS/Android, where the OS emits `RunEvent::Opened`.
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+/// Reached on macOS/iOS/Android (the OS handoff); kept cross-platform because the
+/// staging command is registered on every target.
 pub async fn store_local_pdf(
     app: &AppHandle,
     source: &Path,

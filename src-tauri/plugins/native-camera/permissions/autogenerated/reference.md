@@ -10,6 +10,32 @@
 <tr>
 <td>
 
+`native-camera:allow-copy-content-uri-to-cache`
+
+</td>
+<td>
+
+Enables the copy_content_uri_to_cache command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-camera:deny-copy-content-uri-to-cache`
+
+</td>
+<td>
+
+Denies the copy_content_uri_to_cache command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `native-camera:allow-pick-image`
 
 </td>

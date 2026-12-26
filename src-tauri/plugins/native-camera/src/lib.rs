@@ -7,12 +7,12 @@
 //!
 //! Desktop is a no-op error — the frontend falls back to the file input there.
 
+#[cfg(mobile)]
+use tauri::plugin::PluginHandle;
 use tauri::{
     plugin::{Builder, TauriPlugin},
     Manager, Runtime,
 };
-#[cfg(mobile)]
-use tauri::plugin::PluginHandle;
 
 #[cfg(target_os = "android")]
 const PLUGIN_IDENTIFIER: &str = "de.ironthread.app.camera";
@@ -38,6 +38,31 @@ pub trait NativeCameraExt<R: Runtime> {
     fn native_camera(&self) -> &NativeCamera<R>;
 }
 
+impl<R: Runtime> NativeCamera<R> {
+    /// Copy a `content://` URI into the app cache and return its local path.
+    /// Android-only in practice; other platforms have no content resolver.
+    pub fn copy_content_uri_to_cache(
+        &self,
+        uri: &str,
+    ) -> Result<TakePictureResponse, String> {
+        #[cfg(mobile)]
+        {
+            self.handle
+                .run_mobile_plugin(
+                    "copyContentUriToCache",
+                    serde_json::json!({ "uri": uri }),
+                )
+                .map_err(|e| e.to_string())
+        }
+        #[cfg(not(mobile))]
+        {
+            let _ = uri;
+            Err("copying content URIs is only available on mobile devices"
+                .into())
+        }
+    }
+}
+
 impl<R: Runtime, T: Manager<R>> NativeCameraExt<R> for T {
     fn native_camera(&self) -> &NativeCamera<R> {
         self.state::<NativeCamera<R>>().inner()
@@ -45,7 +70,9 @@ impl<R: Runtime, T: Manager<R>> NativeCameraExt<R> for T {
 }
 
 #[tauri::command]
-async fn take_picture<R: Runtime>(app: tauri::AppHandle<R>) -> Result<TakePictureResponse, String> {
+async fn take_picture<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<TakePictureResponse, String> {
     #[cfg(mobile)]
     {
         app.native_camera()
@@ -64,7 +91,9 @@ async fn take_picture<R: Runtime>(app: tauri::AppHandle<R>) -> Result<TakePictur
 /// path (a temporary copy in the app cache dir; the caller moves it to permanent
 /// storage). A plain gallery picker — no `ACTION_IMAGE_CAPTURE`/camera.
 #[tauri::command]
-async fn pick_image<R: Runtime>(app: tauri::AppHandle<R>) -> Result<TakePictureResponse, String> {
+async fn pick_image<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<TakePictureResponse, String> {
     #[cfg(mobile)]
     {
         app.native_camera()
@@ -81,12 +110,18 @@ async fn pick_image<R: Runtime>(app: tauri::AppHandle<R>) -> Result<TakePictureR
 
 /// Share/open a file via the system share sheet (iOS/Android).
 #[tauri::command]
-async fn share_file<R: Runtime>(app: tauri::AppHandle<R>, path: String) -> Result<(), String> {
+async fn share_file<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    path: String,
+) -> Result<(), String> {
     #[cfg(mobile)]
     {
         app.native_camera()
             .handle
-            .run_mobile_plugin::<()>("shareFile", serde_json::json!({ "path": path }))
+            .run_mobile_plugin::<()>(
+                "shareFile",
+                serde_json::json!({ "path": path }),
+            )
             .map_err(|e| e.to_string())
     }
     #[cfg(not(mobile))]
@@ -96,14 +131,32 @@ async fn share_file<R: Runtime>(app: tauri::AppHandle<R>, path: String) -> Resul
     }
 }
 
+/// Copy a `content://` URI into the app cache and return its local path, so a file
+/// handed over by another app can be read like a normal file.
+#[tauri::command]
+async fn copy_content_uri_to_cache<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    uri: String,
+) -> Result<TakePictureResponse, String> {
+    app.native_camera().copy_content_uri_to_cache(&uri)
+}
+
 /// Initialise the plugin.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("native-camera")
-        .invoke_handler(tauri::generate_handler![take_picture, pick_image, share_file])
+        .invoke_handler(tauri::generate_handler![
+            take_picture,
+            pick_image,
+            share_file,
+            copy_content_uri_to_cache
+        ])
         .setup(|app, api| {
             let _ = &api;
             #[cfg(target_os = "android")]
-            let handle = api.register_android_plugin(PLUGIN_IDENTIFIER, "NativeCameraPlugin")?;
+            let handle = api.register_android_plugin(
+                PLUGIN_IDENTIFIER,
+                "NativeCameraPlugin",
+            )?;
             #[cfg(target_os = "ios")]
             let handle = api.register_ios_plugin(init_plugin_native_camera)?;
 

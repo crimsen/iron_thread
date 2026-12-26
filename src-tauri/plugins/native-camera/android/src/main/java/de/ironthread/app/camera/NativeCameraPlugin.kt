@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.activity.result.ActivityResult
 import androidx.core.content.FileProvider
 import app.tauri.PermissionState
@@ -18,6 +19,8 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import java.io.IOException
+import java.util.UUID
 
 /**
  * Native camera capture for Iron Thread.
@@ -157,4 +160,46 @@ class NativeCameraPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject(e.message ?: "Could not share the file")
         }
     }
+
+    /**
+     * Copy a `content://` URI (browser "open with", file manager, share) into the app
+     * cache and return its local path, so the app can read it like a normal file.
+     */
+    @Command
+    fun copyContentUriToCache(invoke: Invoke) {
+        val uriString = invoke.getArgs().getString("uri", null)
+        if (uriString == null) {
+            invoke.reject("missing uri")
+            return
+        }
+        val uri = Uri.parse(uriString)
+        // All content-resolver IO happens off the UI thread; the result is resolved
+        // back on it. The URI itself is never logged (it can leak user data).
+        Thread {
+            try {
+                val target = File(activity.cacheDir, "handoff-${UUID.randomUUID()}.${displayNameExtension(uri)}")
+                val input = activity.contentResolver.openInputStream(uri)
+                if (input == null) throw IOException("no stream for content URI")
+                input.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
+                activity.runOnUiThread {
+                    invoke.resolve(JSObject().apply { put("path", target.absolutePath) })
+                }
+            } catch (e: Exception) {
+                activity.runOnUiThread { invoke.reject("Could not copy the shared file") }
+            }
+        }.start()
+    }
+
+    /** File extension from the provider's DISPLAY_NAME, or `bin` when unknown. */
+    private fun displayNameExtension(uri: Uri): String =
+        try {
+            activity.contentResolver
+                .query(uri, null, null, null, null)?.use { cursor ->
+                    if (!cursor.moveToFirst()) return@use null
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index < 0) null else cursor.getString(index)?.substringAfterLast('.', "")
+                }?.takeIf { it.isNotBlank() } ?: "bin"
+        } catch (e: Exception) {
+            "bin"
+        }
 }

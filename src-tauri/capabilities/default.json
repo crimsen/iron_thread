@@ -21,6 +21,7 @@
     "native-camera:allow-take-picture",
     "native-camera:allow-pick-image",
     "native-camera:allow-share-file",
+    "native-camera:allow-copy-content-uri-to-cache",
     "system-bars:allow-set-light-icons",
     "system-bars:allow-get-insets",
     "orientation:allow-set-orientation",
