@@ -33,6 +33,9 @@
     <q-page-container>
       <router-view />
     </q-page-container>
+
+    <!-- Global choice dialog for PDFs handed over by the OS -->
+    <OpenedPdfDialog />
   </q-layout>
 </template>
 
@@ -48,6 +51,7 @@
  */
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import OpenedPdfDialog from 'src/components/patterns/OpenedPdfDialog.vue';
 
 /** Steuert die Sichtbarkeit der linken Seitenleiste (Drawer). */
 const leftDrawerOpen = ref(false);

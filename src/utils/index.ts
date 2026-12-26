@@ -1,4 +1,5 @@
 import { PHOTO_QUALITY_PRESETS, useSettingsStore } from 'src/stores/settingsStore';
+import type { Pattern } from 'src/types/extendedPattern';
 
 /**
  * Convert file object to base64 data url string.
@@ -155,6 +156,28 @@ export const pdfThumbnailPath = (pdfPath: string | null): string | null =>
 export const importPdfFromUrl = async (url: string): Promise<string> => {
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke<string>('import_pattern_pdf', { url });
+};
+
+/**
+ * Drain the PDF paths the OS handed over to the app (staged by the backend).
+ * @returns The staged absolute paths (empty when none arrived).
+ */
+export const takeOpenedFiles = async (): Promise<string[]> => {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string[]>('take_opened_files');
+};
+
+/**
+ * Attach already-staged PDFs (e.g. from an OS handoff) to an existing pattern.
+ * Renders each first-page thumbnail like a picked file, so the pattern gets a
+ * preview, then persists the link through the backend.
+ * @returns The updated pattern.
+ * @throws Backend error as string on failure.
+ */
+export const attachPdfsToPattern = async (patternId: number, paths: string[]): Promise<Pattern> => {
+  await Promise.all(paths.map((path) => generatePdfThumbnail(path)));
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<Pattern>('attach_pdfs_to_pattern', { patternId, paths });
 };
 
 /**

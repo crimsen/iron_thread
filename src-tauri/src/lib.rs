@@ -26,6 +26,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_native_camera::init())
         .plugin(tauri_plugin_fs::init())
+        // Buffer for PDFs handed over by the OS; registered before `run`, so the
+        // run loop can stage into it even on a cold-start "open with".
+        .manage(commands::opened_file_commands::OpenedFiles::default())
         .plugin(
             tauri_plugin_log::Builder::default()
                 .targets([
@@ -105,9 +108,24 @@ pub fn run() {
             commands::pattern_commands::save_pattern,
             commands::pattern_commands::delete_pattern,
             commands::pattern_commands::import_pattern_pdf,
+            commands::pattern_commands::attach_pdfs_to_pattern,
+            commands::opened_file_commands::take_opened_files,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            // The OS hands over opened files as `RunEvent::Opened` (macOS/iOS/Android).
+            // Staging runs off the run-loop thread; the frontend is woken by the
+            // emitted event and drains the buffer itself.
+            #[cfg(any(
+                target_os = "macos",
+                target_os = "ios",
+                target_os = "android"
+            ))]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                commands::opened_file_commands::stage_opened_urls(_app, urls);
+            }
+        });
 }
 
 #[cfg(test)]

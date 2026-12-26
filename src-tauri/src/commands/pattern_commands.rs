@@ -54,6 +54,24 @@ pub async fn import_pattern_pdf(
     crate::dtos::pdf_import::import_from_url(&app, &url).await
 }
 
+/// Attach already-staged PDFs (e.g. from an OS handoff) to an existing pattern.
+///
+/// Additive: existing files are never deleted or modified. Returns the updated
+/// pattern with absolute file paths.
+#[tauri::command]
+pub async fn attach_pdfs_to_pattern(
+    state: State<'_, DbState>,
+    app: AppHandle,
+    pattern_id: i32,
+    paths: Vec<String>,
+) -> Result<PatternDTO, MyError> {
+    log::debug!("attach_pdfs_to_pattern: pattern {}", pattern_id);
+    let mut dto =
+        PatternDTO::attach_files(pattern_id, paths, &state.db, &app).await?;
+    dto.resolve_paths(&app);
+    Ok(dto)
+}
+
 /// Delete a pattern and its associated PDF files.
 ///
 /// 1. Deletes the physical PDF files from disk

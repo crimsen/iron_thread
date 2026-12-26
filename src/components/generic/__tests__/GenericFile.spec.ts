@@ -214,4 +214,23 @@ describe('GenericFile.vue', () => {
       expect(wrapper.emitted('update:paths')).toBeFalsy();
     });
   });
+
+  // ═════════════════════════════════════════════════════════
+  // Vorbefüllte Pfade (PDF vom Betriebssystem erhalten)
+  // ═════════════════════════════════════════════════════════
+
+  it('übernimmt initialNewPaths als neue PDFs (Thumbnail + Emit)', async () => {
+    const utils = await import('src/utils');
+    const wrapper = mount(GenericFile, {
+      props: { modelValue: [], initialNewPaths: ['/data/pattern/handoff.pdf'] },
+      global: { stubs },
+    });
+    await flush();
+    await wrapper.vm.$nextTick();
+
+    expect(utils.generatePdfThumbnail).toHaveBeenCalledWith('/data/pattern/handoff.pdf');
+    expect(wrapper.emitted('update:paths')?.at(-1)).toEqual([['/data/pattern/handoff.pdf']]);
+    expect(wrapper.findAll('.stub-item')).toHaveLength(1);
+    expect(wrapper.text()).toContain('handoff.pdf');
+  });
 });

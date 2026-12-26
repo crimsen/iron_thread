@@ -165,6 +165,16 @@ export default {
     unnamed: 'Pattern #{id}',
   },
 
+  openedPdf: {
+    title: 'PDF received',
+    hint: 'Do you want to add the PDF to a new or an existing pattern?',
+    selectLabel: 'Existing pattern',
+    addToPattern: 'Add to selected pattern',
+    noPatterns: 'No patterns yet. Create a new one first.',
+    success: 'The PDF was added.',
+    failed: 'The PDF could not be added.',
+  },
+
   sizes: {
     placeholder: 'e.g. 56-104, 110-164 or 32 to 50',
     hint: 'Enter ranges with “-” or “to”, separate several with commas. Optional step with “/6”.',

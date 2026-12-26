@@ -35,6 +35,7 @@
             <GenericFile
               v-model="modelCopy[field.key]"
               :readonly="readonly"
+              :initial-new-paths="initialNewPaths"
               @update:paths="(paths) => ((modelCopy as any).newFilePaths = paths)"
               @update:main="(p) => ((modelCopy as any).mainFilePath = p)"
               @update:processing="setFieldProcessing"
@@ -557,6 +558,8 @@ const props = defineProps<{
   loadingLabel?: string;
   /** Read-only overview: fields are not editable, footer shows "Edit" + "Close". */
   readonly?: boolean;
+  /** PDF paths received from an OS handoff, forwarded to the pattern's file field. */
+  initialNewPaths?: string[];
 }>();
 
 /**

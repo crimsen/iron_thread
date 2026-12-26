@@ -50,6 +50,23 @@ pub fn looks_like_pdf(head: &[u8], tail: &[u8]) -> bool {
         && tail.windows(5).any(|w| w == b"%%EOF")
 }
 
+/// Validate a PDF file by its size and head/tail signature.
+///
+/// Pure seam for the local-file path (the download path keeps its own streaming
+/// check). `TooLarge` for an empty or oversized file, `NotPdf` for a bad signature.
+pub fn validate_pdf(len: u64, head: &[u8], tail: &[u8]) -> Result<(), String> {
+    if len == 0 {
+        return Err(NOT_PDF.to_string());
+    }
+    if len > MAX_PDF_BYTES {
+        return Err(TOO_LARGE.to_string());
+    }
+    if !looks_like_pdf(head, tail) {
+        return Err(NOT_PDF.to_string());
+    }
+    Ok(())
+}
+
 /// Directory that holds pattern PDFs (`$APPDATA/pattern`).
 fn pattern_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
@@ -155,15 +172,10 @@ async fn download_to(
     file.flush().await.map_err(|_| SAVE_FAILED.to_string())?;
     drop(file);
 
-    if total == 0 {
-        return Err(NOT_PDF.to_string());
-    }
     let tail = read_tail(target, PDF_TRAILER_SEARCH_BYTES)
         .await
         .map_err(|_| SAVE_FAILED.to_string())?;
-    if !looks_like_pdf(&head, &tail) {
-        return Err(NOT_PDF.to_string());
-    }
+    validate_pdf(total, &head, &tail)?;
     Ok(())
 }
 
@@ -176,6 +188,54 @@ async fn read_tail(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
     let mut buffer = Vec::new();
     file.read_to_end(&mut buffer).await?;
     Ok(buffer)
+}
+
+/// Read the first `max` bytes of a file.
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+async fn read_head(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut buffer = vec![0u8; max];
+    let read = file.read(&mut buffer).await?;
+    buffer.truncate(read);
+    Ok(buffer)
+}
+
+/// Store a PDF handed over by the OS (`file://` URL) as `$APPDATA/pattern/<uuid>.pdf`
+/// and return its absolute path. On any failure nothing is left behind.
+///
+/// The source is **copied**, not moved: on desktop the URL can point at the user's own
+/// file, and the startup orphan cleanup deletes staged files — moving (and then
+/// cancelling) would destroy the user's original.
+///
+/// Only reached on macOS/iOS/Android, where the OS emits `RunEvent::Opened`.
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+pub async fn store_local_pdf(
+    app: &AppHandle,
+    source: &Path,
+) -> Result<String, String> {
+    let meta = tokio::fs::metadata(source)
+        .await
+        .map_err(|_| NOT_PDF.to_string())?;
+    if !meta.is_file() {
+        return Err(NOT_PDF.to_string());
+    }
+    let head = read_head(source, PDF_HEADER_SEARCH_BYTES)
+        .await
+        .map_err(|_| SAVE_FAILED.to_string())?;
+    let tail = read_tail(source, PDF_TRAILER_SEARCH_BYTES)
+        .await
+        .map_err(|_| SAVE_FAILED.to_string())?;
+    validate_pdf(meta.len(), &head, &tail)?;
+
+    let dir = pattern_dir(app)?;
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|_| SAVE_FAILED.to_string())?;
+    let final_path = dir.join(format!("{}.pdf", uuid::Uuid::new_v4()));
+    tokio::fs::copy(source, &final_path)
+        .await
+        .map_err(|_| SAVE_FAILED.to_string())?;
+    Ok(final_path.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -212,6 +272,23 @@ mod tests {
         let no_header: &[u8] = b"random bytes\n%%EOF\n";
         assert!(!looks_like_pdf(no_header, no_header));
         assert!(!looks_like_pdf(b"", b""));
+    }
+
+    #[test]
+    fn validate_pdf_checks_size_and_signature() {
+        let pdf: &[u8] = b"%PDF-1.7\nbody\n%%EOF\n";
+        assert_eq!(validate_pdf(pdf.len() as u64, pdf, pdf), Ok(()));
+        // Empty and oversized files are rejected before the signature check.
+        assert_eq!(validate_pdf(0, pdf, pdf), Err(NOT_PDF.to_string()));
+        assert_eq!(
+            validate_pdf(MAX_PDF_BYTES + 1, pdf, pdf),
+            Err(TOO_LARGE.to_string())
+        );
+        // A wrong signature is rejected.
+        assert_eq!(
+            validate_pdf(pdf.len() as u64, b"nope", b"nope"),
+            Err(NOT_PDF.to_string())
+        );
     }
 
     /// `run()` installs the process-wide rustls provider; the test client needs it too.

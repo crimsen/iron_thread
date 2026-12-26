@@ -6,7 +6,9 @@
 //! - Project assignments via `pattern_x_project` junction
 
 use migration::OnConflict;
-use sea_orm::{ActiveModelTrait, ColumnTrait, IntoActiveModel};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, IntoActiveModel, TransactionTrait,
+};
 use sea_orm::{
     ActiveValue::{NotSet, Set},
     DbConn, EntityTrait, FromQueryResult, LoaderTrait, QueryFilter, QueryOrder,
@@ -62,7 +64,9 @@ fn parse_sizes(raw: Option<&str>) -> Vec<SizeSpec> {
     };
     for spec in &mut specs {
         let group = match spec {
-            SizeSpec::Range { group, .. } | SizeSpec::Label { group, .. } => group,
+            SizeSpec::Range { group, .. } | SizeSpec::Label { group, .. } => {
+                group
+            }
         };
         if !matches!(group.as_deref(), Some("kids" | "women" | "men")) {
             *group = None;
@@ -405,6 +409,59 @@ impl PatternDTO {
         log::debug!("PatternDTO::save: reloading saved pattern {}", final_id);
         PatternDTO::find_by_id(db, final_id).await
     }
+
+    /// Attach already-saved PDF files to an existing pattern, **additively**.
+    ///
+    /// Never deletes or modifies the pattern's current files; an attached file becomes
+    /// the main PDF only when the pattern has no main PDF yet. Deliberately does not
+    /// reuse {@link PatternDTO::save}: its delete-diff would drop files the caller did
+    /// not list.
+    pub async fn attach_files(
+        pattern_id: i32,
+        paths: Vec<String>,
+        db: &DbConn,
+        app: &AppHandle,
+    ) -> Result<Self, MyError> {
+        log::debug!(
+            "PatternDTO::attach_files: attaching {} file(s) to pattern {}",
+            paths.len(),
+            pattern_id
+        );
+
+        let txn = db.begin().await?;
+        Pattern::find_by_id(pattern_id)
+            .one(&txn)
+            .await?
+            .ok_or_else(|| MyError::Validation("pattern not found".into()))?;
+
+        // When a main PDF already exists, new files must not take the flag.
+        let has_main = File::find()
+            .filter(file::Column::PatternId.eq(pattern_id))
+            .filter(file::Column::IsMain.eq(true))
+            .one(&txn)
+            .await?
+            .is_some();
+
+        for (index, path) in paths.iter().enumerate() {
+            // Track the generated PDF thumbnail (if present) as `preview_path`, so
+            // the startup cleanup keeps it (it is not a separate `file` row).
+            let thumb = path
+                .strip_suffix(".pdf")
+                .map(|stem| format!("{stem}.thumb.png"))
+                .filter(|p| std::path::Path::new(p).exists());
+            let file_model =
+                create_file_record(path, thumb.as_deref(), &txn, app).await?;
+
+            // Link the record to the pattern; keep the existing files untouched.
+            let mut active = file_model.into_active_model();
+            active.pattern_id = Set(Some(pattern_id));
+            active.is_main = Set(!has_main && index == 0);
+            active.update(&txn).await?;
+        }
+        txn.commit().await?;
+
+        PatternDTO::find_by_id(db, pattern_id).await
+    }
 }
 
 #[cfg(test)]
@@ -555,7 +612,8 @@ mod tests {
     fn test_pattern_dto_notes_null_and_absent_are_none() {
         // `notes` must accept null, missing and "" uniformly as None.
         let with_null: PatternDTO =
-            serde_json::from_str(r#"{ "id": 1, "notes": null }"#).expect("null notes");
+            serde_json::from_str(r#"{ "id": 1, "notes": null }"#)
+                .expect("null notes");
         assert!(with_null.notes.is_none());
 
         let absent: PatternDTO =
@@ -563,7 +621,8 @@ mod tests {
         assert!(absent.notes.is_none());
 
         let empty: PatternDTO =
-            serde_json::from_str(r#"{ "id": 1, "notes": "" }"#).expect("empty notes");
+            serde_json::from_str(r#"{ "id": 1, "notes": "" }"#)
+                .expect("empty notes");
         assert!(empty.notes.is_none());
     }
 

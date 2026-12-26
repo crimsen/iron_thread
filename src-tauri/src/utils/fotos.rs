@@ -14,7 +14,7 @@ use image::imageops::FilterType;
 use image::ImageDecoder;
 use sea_orm::{
     ActiveModelBehavior, ActiveModelTrait, ActiveValue::Set, ColumnTrait,
-    DbConn, EntityTrait, QueryFilter,
+    ConnectionTrait, DbConn, EntityTrait, QueryFilter,
 };
 use tauri::{AppHandle, Manager};
 
@@ -318,12 +318,17 @@ pub fn remove_file_from_disk(path: &str) {
 
 /// Creates a `file` table record for an already-saved file (original + preview).
 /// The paths are stored **relative** to the app data dir.
-pub async fn create_file_record(
+///
+/// Generic over the connection so it can run inside a transaction.
+pub async fn create_file_record<C>(
     path: &str,
     preview_path: Option<&str>,
-    db: &DbConn,
+    db: &C,
     app: &AppHandle,
-) -> Result<file::Model, MyError> {
+) -> Result<file::Model, MyError>
+where
+    C: ConnectionTrait,
+{
     let mut model = file::ActiveModel::new();
     model.path = Set(relativize_path(app, path));
     model.preview_path = Set(preview_path.map(|p| relativize_path(app, p)));

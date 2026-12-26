@@ -144,6 +144,8 @@ const modelValue = defineModel<string[]>({ required: true });
 
 const props = defineProps<{
   readonly?: boolean;
+  /** PDF paths received from an OS handoff, seeded into `newPaths` once on open. */
+  initialNewPaths?: string[] | undefined;
 }>();
 
 const emit = defineEmits<{
@@ -277,4 +279,18 @@ const syncMain = () => {
 
 // Default the main PDF to the first item once the list is known.
 watch(items, syncMain, { immediate: true });
+
+/**
+ * Seed PDFs received from an OS handoff into `newPaths` (once each), so the regular
+ * save links them. Reuses {@link addPath} (thumbnail + emit).
+ */
+watch(
+  () => props.initialNewPaths,
+  async (paths) => {
+    for (const path of paths ?? []) {
+      if (!newPaths.value.includes(path)) await addPath(path);
+    }
+  },
+  { immediate: true },
+);
 </script>

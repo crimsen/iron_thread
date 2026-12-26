@@ -167,6 +167,16 @@ export default {
     unnamed: 'Schnittmuster #{id}',
   },
 
+  openedPdf: {
+    title: 'PDF erhalten',
+    hint: 'Möchtest du das PDF einem neuen oder einem vorhandenen Schnittmuster hinzufügen?',
+    selectLabel: 'Vorhandenes Schnittmuster',
+    addToPattern: 'Zu ausgewähltem Schnittmuster hinzufügen',
+    noPatterns: 'Noch keine Schnittmuster vorhanden. Erstelle zuerst ein neues.',
+    success: 'Das PDF wurde hinzugefügt.',
+    failed: 'Das PDF konnte nicht hinzugefügt werden.',
+  },
+
   sizes: {
     placeholder: 'z. B. 56-104, 110-164 oder 32 bis 50',
     hint: 'Bereiche mit „-“ oder „bis“ eingeben, mehrere durch Komma trennen. Schrittweite optional mit „/6“.',
