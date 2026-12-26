@@ -42,6 +42,7 @@ targets:
         LSRequiresIPhoneOS: true
         CFBundleDisplayName: Iron Thread
         UILaunchStoryboardName: LaunchScreen
+        UIDesignRequiresCompatibility: true
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
