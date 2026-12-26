@@ -54,8 +54,22 @@
             :classes="'column'"
             :subclass="'q-gutter-sm'"
           />
-          <div v-else-if="field.type == 'ModifyPatterns'" class="q-pa-sm">
-            <PatternSelect v-model="modelCopy[field.key]" :readonly="readonly" />
+          <div v-else-if="field.type == 'ProjectPatterns'" class="q-pa-sm">
+            <ProjectPatternsField v-model="modelCopy[field.key]" :readonly="readonly" />
+          </div>
+          <!-- Size input: chip picker or free-text parser (patterns). -->
+          <div v-else-if="field.type == 'sizes'" class="q-pa-sm">
+            <div class="text-caption text-muted q-mb-xs">{{ t(field.label) }}</div>
+            <SizeInput
+              v-model="modelCopy[field.key]"
+              :readonly="readonly"
+              @update:invalid="setFieldInvalid"
+            />
+          </div>
+          <!-- Rich-text notes (patterns). -->
+          <div v-else-if="field.type == 'notes'" class="q-pa-sm">
+            <div class="text-caption text-muted q-mb-xs">{{ t(field.label) }}</div>
+            <NotesEditor v-model="modelCopy[field.key]" :readonly="readonly" />
           </div>
           <div
             v-else-if="field.type == 'MultipleFotos'"
@@ -195,7 +209,7 @@
           <q-btn
             class="glass-btn glass-bg-primary glass-text border-radius-all"
             :label="t('common.save')"
-            :disable="loading || fieldProcessing || hasInvalidDate"
+            :disable="loading || fieldProcessing || fieldInvalid || hasInvalidDate"
             @click="saveModelValue"
           ></q-btn>
         </template>
@@ -221,7 +235,9 @@ import type {
 import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import FabricSelect from '../fabrics/FabricSelect.vue';
-import PatternSelect from '../patterns/PatternSelect.vue';
+import ProjectPatternsField from '../patterns/ProjectPatternsField.vue';
+import SizeInput from '../patterns/SizeInput.vue';
+import NotesEditor from '../patterns/NotesEditor.vue';
 import { useSettingsStore } from 'src/stores/settingsStore';
 import {
   formatCurrency,
@@ -503,6 +519,12 @@ const setFieldProcessing = (value: boolean) => {
   fieldProcessing.value = value;
 };
 
+/** True while a field holds invalid input (e.g. a broken size draft); blocks saving. */
+const fieldInvalid = ref(false);
+const setFieldInvalid = (value: boolean) => {
+  fieldInvalid.value = value;
+};
+
 /**
  * Ausstehende, neu ausgewählte Fotos für MultipleFotos (GenericMultiPhoto).
  * Werden beim Speichern direkt auf die Platte gestreamt (kein Base64).
@@ -561,6 +583,7 @@ const emits = defineEmits<{
   edit: [];
 }>();
 const saveModelValue = async () => {
+  if (fieldInvalid.value || hasInvalidDate.value) return;
   const copy = modelCopy.value as Record<string, unknown>;
   // Date fields may hold manually typed local text; normalize it to canonical ISO.
   for (const field of props.schema as { type: string; key: string }[]) {

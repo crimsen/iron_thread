@@ -14,7 +14,9 @@ export const schema: FieldConfigPattern[] = [
   { key: 'filePaths', label: 'fields.filePaths', type: 'filePath' },
   { key: 'name', label: 'fields.name', type: 'text' },
   { key: 'designer', label: 'fields.designer', type: 'text', suggestions: 'designers' },
+  { key: 'sizes', label: 'fields.sizes', type: 'sizes' },
   { key: 'price', label: 'fields.price', type: 'number' },
+  { key: 'notes', label: 'fields.notes', type: 'notes' },
   { key: 'projects', label: 'fields.projects', type: 'ModifyProjects' },
 ];
 
@@ -23,7 +25,9 @@ export const emptyPattern: Pattern = {
   id: -1,
   name: null,
   designer: null,
+  sizes: [],
   price: null,
+  notes: null,
   projects: [],
   filePaths: [],
   newFilePaths: [],

@@ -21,6 +21,7 @@ const sample: Pattern = {
   designer: 'Designer',
   price: 12.5,
   projects: [],
+  sizes: [],
   filePaths: [],
   newFilePaths: [],
   mainFilePath: null,

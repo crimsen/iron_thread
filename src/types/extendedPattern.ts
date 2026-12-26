@@ -1,6 +1,7 @@
 // Extended Pattern type with frontend-only fields for file handling and project assignments.
 
 import type { Pattern as OP } from './pattern';
+import type { SizeSpec } from 'src/components/patterns/sizes';
 
 /** A reference to a project assigned to a pattern. */
 export type ProjectForPattern = { project_id: number };
@@ -9,7 +10,11 @@ export type ProjectForPattern = { project_id: number };
  * Extended Pattern type used in the frontend.
  * Adds file upload support and project assignment array to the base Pattern.
  */
-export type Pattern = OP & {
+export type Pattern = Omit<OP, 'sizes' | 'notes'> & {
+  /** Selected sizes as ranges/labels ({@link SizeSpec}). */
+  sizes: SizeSpec[];
+  /** Rich-text notes as sanitized HTML, or `null` when empty. */
+  notes?: string | null;
   /** Array of project IDs this pattern is assigned to */
   projects: Array<ProjectForPattern>;
   /**

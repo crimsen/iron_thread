@@ -52,6 +52,9 @@ export default {
     price: 'Price',
     projects: 'Projects',
     totalCosts: 'Total costs',
+    sizes: 'Sizes',
+    notes: 'Notes',
+    patternSize: 'Size',
   },
 
   dashboard: {
@@ -149,6 +152,38 @@ export default {
     setAsMain: 'Set as main PDF',
     deletePdf: 'Remove PDF',
     pdfsEmpty: 'No PDF added yet',
+    unnamed: 'Pattern #{id}',
+  },
+
+  sizes: {
+    placeholder: 'e.g. 56-104, 110-164 or 32 to 50',
+    hint: 'Enter ranges with “-” or “to”, separate several with commas. Optional step with “/6”.',
+    invalid: 'Not recognised',
+    preview: 'Preview',
+    none: 'No sizes specified',
+    step: 'Step',
+    endNotInStep: '{value} is not part of the step series',
+    rangesOnly: 'Ranges are edited in the “Enter” mode',
+    mode: {
+      chips: 'Select',
+      text: 'Enter',
+    },
+    addCustom: 'Custom size',
+    customPlaceholder: 'Enter a custom size',
+    choose: 'Choose size',
+    dialogTitle: 'Choose size',
+    kids: 'Kids',
+    women: 'Women',
+    men: 'Men',
+    letters: 'Letters',
+    oneSize: 'One size',
+    more: '+{count}',
+  },
+
+  notesEditor: {
+    heading: 'Heading',
+    listBullet: 'Bullet list',
+    listNumbered: 'Numbered list',
   },
 
   projects: {

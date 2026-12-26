@@ -25,7 +25,7 @@ export type FieldConfigProject = {
     | 'fotoPath'
     | 'MultipleFotos'
     | 'ModifyFabrics'
-    | 'ModifyPatterns'
+    | 'ProjectPatterns'
     | 'FabricCosts';
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
@@ -36,7 +36,7 @@ export type FieldConfigProject = {
 export type FieldConfigPattern = {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'filePath' | 'ModifyProjects';
+  type: 'text' | 'number' | 'filePath' | 'ModifyProjects' | 'sizes' | 'notes';
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;

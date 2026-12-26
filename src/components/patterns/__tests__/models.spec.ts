@@ -29,15 +29,19 @@ describe('Pattern Models', () => {
   });
 
   it('schema enthält die Pattern-Formularfelder', () => {
-    expect(schema).toHaveLength(5);
+    expect(schema).toHaveLength(7);
     const keys = schema.map((f) => f.key);
     expect(keys).toContain('filePaths');
+    expect(keys).toContain('sizes');
+    expect(keys).toContain('notes');
     expect(keys).toContain('projects');
   });
 
   it('emptyPattern hat sinnvolle Standardwerte', () => {
     expect(emptyPattern.id).toBe(-1);
     expect(emptyPattern.name).toBeNull();
+    expect(emptyPattern.sizes).toEqual([]);
+    expect(emptyPattern.notes).toBeNull();
     expect(emptyPattern.projects).toEqual([]);
     expect(emptyPattern.filePaths).toEqual([]);
   });

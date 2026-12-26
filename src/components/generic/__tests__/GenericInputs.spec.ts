@@ -58,8 +58,16 @@ vi.mock('src/components/fabrics/FabricSelect.vue', () => ({
 vi.mock('src/components/kindOfFabric/KindOfFabricSelect.vue', () => ({
   default: { name: 'KindOfFabricSelect', template: '<div class="stub-kind-select"></div>' },
 }));
-vi.mock('src/components/patterns/PatternSelect.vue', () => ({
-  default: { name: 'PatternSelect', template: '<div class="stub-pattern-select"></div>' },
+vi.mock('src/components/patterns/ProjectPatternsField.vue', () => ({
+  default: { name: 'ProjectPatternsField', template: '<div class="stub-project-patterns"></div>' },
+}));
+vi.mock('src/components/patterns/SizeInput.vue', () => ({
+  default: {
+    name: 'SizeInput',
+    props: ['modelValue', 'readonly'],
+    emits: ['update:modelValue', 'update:invalid'],
+    template: '<div class="stub-size-input"></div>',
+  },
 }));
 // ── Test-Daten ──────────────────────────────────────────────
 
@@ -76,6 +84,7 @@ const patternModelValue = {
   designer: null,
   price: null,
   projects: [],
+  sizes: [],
   filePaths: [],
   newFilePaths: [],
   mainFilePath: null,
@@ -590,6 +599,30 @@ describe('GenericInputs.vue', () => {
       const subtitle = wrapper.findAll('.stub-item-label')[1]!.text();
       expect(subtitle).not.toContain('·');
       expect(subtitle).toContain('5,00');
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════
+  // Größenfeld (SizeInput) – blockiert Speichern bei ungültiger Eingabe
+  // ═════════════════════════════════════════════════════════
+
+  describe('Größenfeld (SizeInput)', () => {
+    const sizesSchema: FieldConfigPattern[] = [
+      { key: 'sizes', label: 'fields.sizes', type: 'sizes' },
+    ];
+
+    it('blockiert das Speichern, wenn SizeInput invalid meldet', async () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { sizes: [] }, schema: sizesSchema },
+        global: globalStubs,
+      });
+
+      const sizeInput = wrapper.findComponent({ name: 'SizeInput' });
+      sizeInput.vm.$emit('update:invalid', true);
+      await wrapper.vm.$nextTick();
+
+      const saveBtn = wrapper.findAll('button.stub-btn').find((b) => b.text() === 'Speichern');
+      expect(saveBtn!.attributes('disabled')).toBeDefined();
     });
   });
 });

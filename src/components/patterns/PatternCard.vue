@@ -35,6 +35,10 @@ Clicking the card opens an edit dialog with the pattern's form.
         <div class="row full-width justify-center">
           <div class="col-6 q-px-sm q-py-xs">
             <q-input readonly :modelValue="pattern.name || '—'" :label="t('fields.name')" />
+            <div v-if="pattern.sizes && pattern.sizes.length > 0" class="q-mt-xs">
+              <div class="text-caption text-muted">{{ t('fields.sizes') }}</div>
+              <SizeChipsView :sizes="pattern.sizes" :limit="6" collapsed />
+            </div>
           </div>
           <div class="col-6 q-px-sm q-py-xs">
             <q-input readonly :modelValue="pattern.designer" :label="t('fields.designer')" />
@@ -49,8 +53,7 @@ Clicking the card opens an edit dialog with the pattern's form.
           <div class="col-6 q-px-sm q-py-xs">
             <q-chip
               v-if="pattern.projects && pattern.projects.length > 0"
-              color="primary"
-              text-color="white"
+              class="glass-bg-primary glass-text"
             >
               {{ t('fabrics.projects', { count: pattern.projects.length }) }}
             </q-chip>
@@ -106,6 +109,7 @@ import GenericInputs from '../generic/GenericInputs.vue';
 import LoadingOverlay from '../generic/LoadingOverlay.vue';
 import PdfThumbnail from './PdfThumbnail.vue';
 import PdfPreview from './PdfPreview.vue';
+import SizeChipsView from './SizeChipsView.vue';
 import { emitSave, schema, emitCancel, emitDelete } from './models';
 import { usePatternStore } from 'src/stores/patternStore';
 

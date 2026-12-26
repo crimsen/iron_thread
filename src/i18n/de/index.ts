@@ -53,6 +53,9 @@ export default {
     price: 'Preis',
     projects: 'Projekte',
     totalCosts: 'Gesamtkosten',
+    sizes: 'Größen',
+    notes: 'Notizen',
+    patternSize: 'Größe',
   },
 
   dashboard: {
@@ -150,6 +153,38 @@ export default {
     setAsMain: 'Als Haupt-PDF festlegen',
     deletePdf: 'PDF entfernen',
     pdfsEmpty: 'Noch kein PDF hinzugefügt',
+    unnamed: 'Schnittmuster #{id}',
+  },
+
+  sizes: {
+    placeholder: 'z. B. 56-104, 110-164 oder 32 bis 50',
+    hint: 'Bereiche mit „-“ oder „bis“ eingeben, mehrere durch Komma trennen. Schrittweite optional mit „/6“.',
+    invalid: 'Nicht erkannt',
+    preview: 'Vorschau',
+    none: 'Keine Größen angegeben',
+    step: 'Schritt',
+    endNotInStep: '{value} liegt nicht in der Schrittfolge',
+    rangesOnly: 'Bereiche werden im Modus „Eingeben“ bearbeitet',
+    mode: {
+      chips: 'Auswählen',
+      text: 'Eingeben',
+    },
+    addCustom: 'Eigene Größe',
+    customPlaceholder: 'Eigene Größe eingeben',
+    choose: 'Größe wählen',
+    dialogTitle: 'Größe wählen',
+    kids: 'Kinder',
+    women: 'Damen',
+    men: 'Herren',
+    letters: 'Buchstaben',
+    oneSize: 'Einheitsgröße',
+    more: '+{count}',
+  },
+
+  notesEditor: {
+    heading: 'Überschrift',
+    listBullet: 'Aufzählung',
+    listNumbered: 'Nummerierte Liste',
   },
 
   projects: {
