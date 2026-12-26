@@ -292,5 +292,15 @@ export default {
     autoDeleteUnusedFabrics: 'Nicht mehr verwendete ausgeblendete Stoffe automatisch löschen',
     autoDeleteUnusedFabricsHint:
       'Ausgeblendete Stoffe werden endgültig gelöscht, sobald sie in keinem Projekt mehr verwendet werden.',
+    backup: 'Backup & Wiederherstellung',
+    backupCreate: 'Backup erstellen',
+    backupHint:
+      'Erstellt eine Sicherung von Datenbank, Fotos und Einstellungen und öffnet das Teilen-Menü.',
+    backupPhaseSnapshot: 'Datenbank',
+    backupPhaseMedia: 'Dateien',
+    backupPhaseSettings: 'Einstellungen',
+    backupPhaseArchive: 'Archiv',
+    backupReady: 'Bereit zum Teilen',
+    backupFailed: 'Backup konnte nicht erstellt werden.',
   },
 };

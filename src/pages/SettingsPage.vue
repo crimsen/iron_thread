@@ -96,6 +96,36 @@
         <div class="field-caption">{{ t('settings.autoDeleteUnusedFabricsHint') }}</div>
       </q-card-section>
     </q-card>
+
+    <!-- Backup & Wiederherstellung -->
+    <q-card class="glass border-radius-all q-mt-md" flat>
+      <q-card-section class="text-subtitle1 text-weight-bold">
+        {{ t('settings.backup') }}
+      </q-card-section>
+      <q-card-section class="q-pt-none column q-gutter-sm">
+        <div class="field-caption">{{ t('settings.backupHint') }}</div>
+        <q-btn
+          :label="t('settings.backupCreate')"
+          icon="backup"
+          no-caps
+          unelevated
+          color="primary"
+          :loading="backupRunning"
+          :disable="backupRunning"
+          @click="createBackup"
+        />
+        <div v-if="backupRunning" class="column q-gutter-xs">
+          <div class="field-caption">{{ backupPhaseLabel }}</div>
+          <q-linear-progress
+            :indeterminate="backupTotalBytes === 0"
+            :value="backupTotalBytes === 0 ? undefined : backupCurrentBytes / backupTotalBytes"
+            color="primary"
+            track-color="rgba(125,125,125,0.2)"
+            rounded
+          />
+        </div>
+      </q-card-section>
+    </q-card>
   </q-page>
 </template>
 
@@ -104,13 +134,14 @@
  * Settings page: theme, language, units (length/width), currency and photo quality.
  * Changes apply immediately and are persisted via `@tauri-apps/plugin-store`.
  */
-import { computed } from 'vue';
-import { useQuasar } from 'quasar';
+import { computed, onUnmounted, ref } from 'vue';
+import { Notify, useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { useSettingsStore } from 'src/stores/settingsStore';
 import type { ThemeMode } from 'src/stores/settingsStore';
 import { saveSettings } from 'src/utils/settings';
 import { applySystemBarIcons } from 'src/utils/systemBars';
+import { exportBackup, shareFile } from 'src/utils';
 
 const $q = useQuasar();
 const { t, locale } = useI18n();
@@ -165,6 +196,59 @@ const onLocaleChange = () => {
   locale.value = settings.locale;
   persist();
 };
+
+// ── Backup ──────────────────────────────────────────────────────────────────
+type BackupPhase = 'snapshot' | 'media' | 'settings' | 'archive';
+
+const backupRunning = ref(false);
+const backupPhase = ref<BackupPhase>('snapshot');
+const backupCurrentBytes = ref(0);
+const backupTotalBytes = ref(0);
+let unlistenProgress: (() => void) | null = null;
+
+const backupPhaseLabel = computed(() => {
+  const labels: Record<BackupPhase, string> = {
+    snapshot: t('settings.backupPhaseSnapshot'),
+    media: t('settings.backupPhaseMedia'),
+    settings: t('settings.backupPhaseSettings'),
+    archive: t('settings.backupPhaseArchive'),
+  };
+  return labels[backupPhase.value];
+});
+
+const createBackup = async () => {
+  if (backupRunning.value) return;
+  backupRunning.value = true;
+  backupPhase.value = 'snapshot';
+  backupCurrentBytes.value = 0;
+  backupTotalBytes.value = 0;
+
+  try {
+    const { listen } = await import('@tauri-apps/api/event');
+    unlistenProgress = await listen<{
+      phase: BackupPhase;
+      currentBytes: number;
+      totalBytes: number;
+    }>('backup-progress', ({ payload }) => {
+      backupPhase.value = payload.phase;
+      backupCurrentBytes.value = payload.currentBytes;
+      backupTotalBytes.value = payload.totalBytes;
+    });
+
+    const path = await exportBackup();
+    await shareFile(path);
+    Notify.create({ type: 'positive', message: t('settings.backupReady') });
+  } catch (e) {
+    console.warn('createBackup failed', e);
+    Notify.create({ type: 'negative', message: t('settings.backupFailed') });
+  } finally {
+    unlistenProgress?.();
+    unlistenProgress = null;
+    backupRunning.value = false;
+  }
+};
+
+onUnmounted(() => unlistenProgress?.());
 </script>
 
 <style lang="scss" scoped>

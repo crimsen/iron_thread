@@ -291,5 +291,14 @@ export default {
     autoDeleteUnusedFabrics: 'Automatically delete hidden fabrics that are no longer used',
     autoDeleteUnusedFabricsHint:
       'Hidden fabrics are permanently deleted once no project uses them anymore.',
+    backup: 'Backup & Restore',
+    backupCreate: 'Create backup',
+    backupHint: 'Creates a backup of the database, photos and settings and opens the share menu.',
+    backupPhaseSnapshot: 'Database',
+    backupPhaseMedia: 'Files',
+    backupPhaseSettings: 'Settings',
+    backupPhaseArchive: 'Archive',
+    backupReady: 'Ready to share',
+    backupFailed: 'Could not create the backup.',
   },
 };

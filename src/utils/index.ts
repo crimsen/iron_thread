@@ -245,6 +245,30 @@ export const shareFile = async (path: string): Promise<void> => {
 };
 
 /**
+ * Create a full backup archive (database, media, settings) via the backend.
+ *
+ * Flushes the settings store to `settings.json` first so the archive contains the
+ * current preferences (best effort — a failure must not block the export), then
+ * invokes the `export_backup` command.
+ * @param dateLabel Archive name label, `yyyy-MM-dd` (UTC).
+ * @returns The archive path.
+ */
+export const exportBackup = async (
+  dateLabel = new Date().toISOString().slice(0, 10),
+): Promise<string> => {
+  try {
+    const { load } = await import('@tauri-apps/plugin-store');
+    const store = await load('settings.json', { defaults: {}, autoSave: true });
+    await store.set('app', { ...useSettingsStore() });
+    await store.save();
+  } catch (e) {
+    console.warn('exportBackup: could not flush the settings', e);
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string>('export_backup', { dateLabel });
+};
+
+/**
  * Export the app's log files (bundled as a `.tar.xz` by the backend) and open the system
  * share sheet, so a bug report can be sent from the device.
  * @returns The archive path, or `null` when the export is unavailable (desktop/web).
