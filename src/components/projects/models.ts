@@ -9,7 +9,7 @@ export const schema: FieldConfigProject[] = [
   { key: 'size', label: 'fields.size', type: 'number' },
   { key: 'fabrics', label: 'fields.fabrics', type: 'ModifyFabrics' },
   { key: 'fabricCosts', label: 'fields.fabricCosts', type: 'FabricCosts' },
-  { key: 'patterns', label: 'fields.patterns', type: 'ModifyPatterns' },
+  { key: 'patterns', label: 'fields.patterns', type: 'ProjectPatterns' },
 ];
 
 export const emptyProject: Project = {

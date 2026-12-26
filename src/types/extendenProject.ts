@@ -2,6 +2,9 @@ import type { Project as OP } from './project';
 
 export type FabricForProject = { fabricId: number; length?: number };
 
+/** A pattern assigned to a project with the chosen size (or none). */
+export type PatternForProject = { patternId: number; size?: string | null };
+
 export type FabricCost = {
   fabricId: number;
   fabricName?: string | null;
@@ -14,7 +17,7 @@ export type FabricCost = {
 
 export type Project = OP & {
   fabrics: Array<FabricForProject>;
-  patterns: Array<number>;
+  patterns: Array<PatternForProject>;
   /** Absolute paths of the original photos (full quality, used for sharing). */
   fotoPaths: Array<string>;
   /** Absolute paths of the downscaled previews (parallel to `fotoPaths`). */
