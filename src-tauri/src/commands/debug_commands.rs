@@ -98,6 +98,8 @@ struct InfoFields {
     app_version: String,
     bundle_identifier: String,
     platform: String,
+    /// Real OS version from `tauri-plugin-os` (the webview's user agent freezes it).
+    os_version: String,
     user_agent: Option<String>,
     db_path: String,
     db_size_bytes: Option<u64>,
@@ -118,6 +120,7 @@ fn info_text(fields: &InfoFields) -> String {
         fields.bundle_identifier
     ));
     out.push_str(&format!("platform: {}\n", fields.platform));
+    out.push_str(&format!("os_version: {}\n", fields.os_version));
     if let Some(agent) = &fields.user_agent {
         out.push_str(&format!("user_agent: {agent}\n"));
     }
@@ -219,7 +222,8 @@ pub async fn export_debug_logs(
         exported_at_unix: ts,
         app_version: app.package_info().version.to_string(),
         bundle_identifier: app.config().identifier.clone(),
-        platform: std::env::consts::OS.to_string(),
+        platform: tauri_plugin_os::platform().to_string(),
+        os_version: tauri_plugin_os::version().to_string(),
         user_agent: user_agent.filter(|s| !s.trim().is_empty()),
         db_path: db_path.to_string_lossy().into_owned(),
         db_size_bytes,
@@ -291,6 +295,7 @@ mod tests {
             app_version: "1.2.3".into(),
             bundle_identifier: "de.ironthread.app".into(),
             platform: "android".into(),
+            os_version: "16".into(),
             user_agent: Some("TestAgent/1.0".into()),
             db_path: "/data/iron_thread.db".into(),
             db_size_bytes: Some(4096),
@@ -312,14 +317,15 @@ mod tests {
         assert_eq!(lines[1], "app_version: 1.2.3");
         assert_eq!(lines[2], "bundle_identifier: de.ironthread.app");
         assert_eq!(lines[3], "platform: android");
-        assert_eq!(lines[4], "user_agent: TestAgent/1.0");
-        assert_eq!(lines[5], "db_path: /data/iron_thread.db");
-        assert_eq!(lines[6], "db_size_bytes: 4096");
-        assert_eq!(lines[7], "migrations_count: 2");
-        assert_eq!(lines[8], "migrations: m1,m2");
-        assert_eq!(lines[9], "photoQuality: original");
-        assert_eq!(lines[10], "theme: system");
-        assert_eq!(lines[11], "log_files: 2");
+        assert_eq!(lines[4], "os_version: 16");
+        assert_eq!(lines[5], "user_agent: TestAgent/1.0");
+        assert_eq!(lines[6], "db_path: /data/iron_thread.db");
+        assert_eq!(lines[7], "db_size_bytes: 4096");
+        assert_eq!(lines[8], "migrations_count: 2");
+        assert_eq!(lines[9], "migrations: m1,m2");
+        assert_eq!(lines[10], "photoQuality: original");
+        assert_eq!(lines[11], "theme: system");
+        assert_eq!(lines[12], "log_files: 2");
     }
 
     #[test]
