@@ -6,3 +6,4 @@ pub mod file_commands;
 pub mod kind_of_fabric_commands;
 pub mod pattern_commands;
 pub mod project_commands;
+pub mod restore_commands;

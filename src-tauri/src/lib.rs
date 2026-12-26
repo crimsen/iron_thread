@@ -46,6 +46,15 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_system_bars::init())
         .setup(|app| {
+            // Recover an interrupted/finished restore BEFORE migrations run: a confirmed
+            // journal must swap the live data in (or roll back) before `mode=rwc` opens
+            // the DB, otherwise SQLite could create an empty file over a broken state.
+            if let Err(e) = crate::commands::restore_commands::recover_pending_restore(
+                app.handle(),
+            ) {
+                log::error!("recover_pending_restore failed: {}", e);
+            }
+
             let db = tauri::async_runtime::block_on(database::init(app))?;
             app.manage(DbState { db: db.clone() });
 
@@ -88,6 +97,9 @@ pub fn run() {
             commands::file_commands::process_photo,
             commands::debug_commands::export_debug_logs,
             commands::backup_commands::export_backup,
+            commands::restore_commands::import_backup,
+            commands::restore_commands::confirm_restore,
+            commands::restore_commands::cancel_restore,
             commands::pattern_commands::get_patterns,
             commands::pattern_commands::save_pattern,
             commands::pattern_commands::delete_pattern,
