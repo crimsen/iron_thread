@@ -10,7 +10,7 @@
   <div
     class="pdf-thumbnail border-radius-left column items-center justify-center bg-grey-3"
     style="width: 100px; height: 100px; cursor: pointer; overflow: hidden; position: relative"
-    @click="filePath && $emit('preview', filePath)"
+    @click.stop="filePath && $emit('preview', filePath)"
   >
     <q-img
       v-if="thumbUrl && !showFallback"
