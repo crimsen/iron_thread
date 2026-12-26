@@ -144,6 +144,10 @@ const globalStubs = {
     'q-list': { template: '<div class="stub-list"><slot /></div>' },
     'q-item': { template: '<div class="stub-item"><slot /></div>' },
     'q-item-section': { template: '<div class="stub-item-section"><slot /></div>' },
+    'q-item-label': {
+      template: '<div class="stub-item-label"><slot /></div>',
+      props: ['lines', 'caption'],
+    },
     'q-avatar': { template: '<div class="stub-avatar"><slot /></div>' },
     'q-img': { template: '<div class="stub-img"></div>' },
   },
@@ -548,11 +552,18 @@ describe('GenericInputs.vue', () => {
       expect(wrapper.text()).not.toContain('[object Object]');
     });
 
-    it('zeigt die Kostenliste in der Übersicht (readonly), kein Textfeld', () => {
+    it('zeigt die Kosten zweizeilig: Name in Zeile 1, Länge/Kosten in Zeile 2', () => {
       const wrapper = mount(GenericInputs, {
         props: {
           modelValue: {
-            fabricCosts: [{ fabricId: 1, fabricName: 'Leinen', lengthUsed: 2, cost: 5 }],
+            fabricCosts: [
+              {
+                fabricId: 1,
+                fabricName: 'Extrem langer Stoffname ohne Ende',
+                lengthUsed: 2,
+                cost: 5,
+              },
+            ],
           },
           schema: costsSchema,
           readonly: true,
@@ -560,8 +571,24 @@ describe('GenericInputs.vue', () => {
         global: globalStubs,
       });
       expect(wrapper.find('.stub-input').exists()).toBe(false);
-      expect(wrapper.text()).not.toContain('[object Object]');
-      expect(wrapper.text()).toContain('Leinen');
+      const labels = wrapper.findAll('.stub-item-label').map((l) => l.text());
+      expect(labels[0]).toBe('Extrem langer Stoffname ohne Ende');
+      expect(labels[1]).toContain('2.0 m');
+      expect(labels[1]).toContain('5,00');
+    });
+
+    it('lässt die Länge in Zeile 2 weg, wenn sie unbekannt ist', () => {
+      const wrapper = mount(GenericInputs, {
+        props: {
+          modelValue: { fabricCosts: [{ fabricId: 1, fabricName: 'Leinen', cost: 5 }] },
+          schema: costsSchema,
+          readonly: true,
+        },
+        global: globalStubs,
+      });
+      const subtitle = wrapper.findAll('.stub-item-label')[1]!.text();
+      expect(subtitle).not.toContain('·');
+      expect(subtitle).toContain('5,00');
     });
   });
 });

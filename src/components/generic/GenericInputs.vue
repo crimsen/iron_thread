@@ -96,13 +96,11 @@
                     <q-icon v-else name="inventory_2" size="18px" />
                   </q-avatar>
                 </q-item-section>
-                <q-item-section>{{ row.fabricName || '—' }}</q-item-section>
-                <q-item-section side>
-                  {{ formatUnitValue(row.lengthUsed, settings.lengthUnit) }}
-                  {{ settings.lengthUnit }}
-                </q-item-section>
-                <q-item-section side>
-                  {{ formatCurrency(row.cost, settings.currency, settings.locale) }}
+                <!-- Two lines so a long name never overlaps the amounts on narrow screens;
+                     both lines ellipsize instead of overflowing. -->
+                <q-item-section>
+                  <q-item-label lines="1">{{ row.fabricName || '—' }}</q-item-label>
+                  <q-item-label caption lines="1">{{ fabricCostSubtitle(row) }}</q-item-label>
                 </q-item-section>
               </q-item>
               <q-item v-if="fabricCostTotal != null">
@@ -473,6 +471,16 @@ const fabricCostTotal = computed<number | null>(() => {
   if (fabricCostRows.value.length === 0) return null;
   return fabricCostRows.value.reduce((sum, row) => sum + (row.cost ?? 0), 0);
 });
+
+/** Second line of a cost row: used length and cost, e.g. `2.0 m · 12,34 €`. */
+const fabricCostSubtitle = (row: { lengthUsed?: number | null; cost?: number | null }): string => {
+  const length =
+    row.lengthUsed == null
+      ? ''
+      : `${formatUnitValue(row.lengthUsed, settings.lengthUnit)} ${settings.lengthUnit}`;
+  const cost = formatCurrency(row.cost, settings.currency, settings.locale);
+  return length ? `${length} · ${cost}` : cost;
+};
 
 // ── Datei-Handling ──────────────────────────────────────────
 const file = ref<File>();
