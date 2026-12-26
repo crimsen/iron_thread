@@ -133,7 +133,9 @@ describe('shareDebugLogs', () => {
     const path = await shareDebugLogs();
 
     expect(path).toBe('/cache/iron-thread-logs-1.tar.xz');
-    expect(invoke).toHaveBeenNthCalledWith(1, 'export_debug_logs');
+    expect(invoke).toHaveBeenNthCalledWith(1, 'export_debug_logs', {
+      userAgent: navigator.userAgent,
+    });
     expect(invoke).toHaveBeenNthCalledWith(2, 'plugin:native-camera|share_file', {
       path: '/cache/iron-thread-logs-1.tar.xz',
     });

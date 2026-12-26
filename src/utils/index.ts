@@ -411,7 +411,8 @@ export const commitRestore = async (jobId: string): Promise<RestorePreview> => {
 export const shareDebugLogs = async (): Promise<string | null> => {
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    const path = await invoke<string>('export_debug_logs');
+    // `userAgent` gives the backend the technical device/OS detail without a new plugin.
+    const path = await invoke<string>('export_debug_logs', { userAgent: navigator.userAgent });
     if (!path) return null;
     await shareFile(path);
     return path;
