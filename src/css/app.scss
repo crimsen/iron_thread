@@ -436,6 +436,10 @@ $colors: (
       flex: 1 1 auto;
       // min-height:0 lets the flex item shrink so overflow scrolling actually works.
       min-height: 0;
+      // The section carries Quasar's `column` class (flex-wrap:wrap + display:flex). Without
+      // nowrap, fields that exceed the capped card height wrap into a second column that
+      // overflow-x hides — the last fields become unreachable instead of scrolling (#16).
+      flex-wrap: nowrap;
       overflow-x: hidden;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
