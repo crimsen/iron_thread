@@ -566,6 +566,128 @@ $colors: (
 }
 
 // ------------------------------------------------------------
+// Notes editor (rich text)
+// ------------------------------------------------------------
+.notes-editor {
+  border: 1px solid var(--it-border);
+  border-radius: var(--it-radius);
+  overflow: hidden;
+}
+
+.notes-editor .q-editor__toolbar {
+  background: var(--it-surface-strong);
+  border-bottom: 1px solid var(--it-border);
+  color: var(--it-text);
+}
+
+.notes-editor .q-editor__toolbar .q-btn:hover {
+  background: var(--it-surface-hover);
+}
+
+.notes-editor .q-editor__content {
+  background: var(--it-surface);
+  color: var(--it-text);
+  caret-color: var(--it-text);
+}
+
+.notes-editor:focus-within {
+  box-shadow: var(--it-focus-ring);
+}
+
+// Shared rich-text typography: editor content and the read-only render must match.
+.notes-render,
+.notes-editor .q-editor__content {
+  color: var(--it-text);
+  line-height: 1.5;
+
+  h1 {
+    font-size: 1.375rem;
+    font-weight: 700;
+    margin: 0.5em 0 0.3em;
+  }
+  h2 {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin: 0.5em 0 0.3em;
+  }
+  h3 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 0.5em 0 0.3em;
+  }
+  p {
+    font-size: 0.9rem;
+    font-weight: 400;
+    margin: 0.3em 0;
+  }
+  ul,
+  ol {
+    margin: 0.3em 0;
+    padding-left: 1.4em;
+  }
+}
+
+// Dropdown previews: mirror the real heading/paragraph rendering in the menu.
+.notes-h {
+  display: block;
+}
+.notes-h-p {
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+.notes-h1 {
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+.notes-h2 {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.notes-h3 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+// QEditor's toolbar dropdown menu (e.g. the heading list): app-styled + scrollable.
+.q-editor__dropdown {
+  background: var(--it-surface-strong);
+  -webkit-backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  border: 1px solid var(--it-border);
+  border-radius: var(--it-radius);
+  color: var(--it-text);
+  padding: 4px;
+  max-height: 60vh;
+  overflow-y: auto;
+
+  .q-item {
+    min-height: 0;
+    padding: 6px 10px;
+    border-radius: var(--it-radius-sm);
+  }
+  .q-item:hover {
+    background: var(--it-surface-hover);
+  }
+}
+
+// Fullscreen notes dialog: maximized, padded clear of all four safe-area insets.
+.notes-fullscreen .notes-fullscreen-card {
+  padding: var(--q-safe-area-inset-top, env(safe-area-inset-top, 0px))
+    var(--q-safe-area-inset-right, env(safe-area-inset-right, 0px))
+    var(--q-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+    var(--q-safe-area-inset-left, env(safe-area-inset-left, 0px));
+  background: var(--it-bg-base);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+// Let the editor fill the available height inside the maximized dialog.
+.notes-fullscreen .notes-fullscreen-card .notes-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+// ------------------------------------------------------------
 // Scrollbar
 // ------------------------------------------------------------
 ::-webkit-scrollbar {

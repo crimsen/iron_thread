@@ -15,7 +15,9 @@ export type FabricCost = {
   cost?: number | null;
 };
 
-export type Project = OP & {
+export type Project = Omit<OP, 'notes'> & {
+  /** Rich-text notes as sanitized HTML, or `null` when empty. */
+  notes?: string | null;
   fabrics: Array<FabricForProject>;
   patterns: Array<PatternForProject>;
   /** Absolute paths of the original photos (full quality, used for sharing). */

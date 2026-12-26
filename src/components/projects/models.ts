@@ -10,6 +10,7 @@ export const schema: FieldConfigProject[] = [
   { key: 'fabrics', label: 'fields.fabrics', type: 'ModifyFabrics' },
   { key: 'fabricCosts', label: 'fields.fabricCosts', type: 'FabricCosts' },
   { key: 'patterns', label: 'fields.patterns', type: 'ProjectPatterns' },
+  { key: 'notes', label: 'fields.notes', type: 'notes' },
 ];
 
 export const emptyProject: Project = {
@@ -23,6 +24,7 @@ export const emptyProject: Project = {
   newFotoPaths: [],
   totalCosts: null,
   fabricCosts: [],
+  notes: null,
 };
 
 export const emitCancel = (

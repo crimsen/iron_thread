@@ -26,7 +26,8 @@ export type FieldConfigProject = {
     | 'MultipleFotos'
     | 'ModifyFabrics'
     | 'ProjectPatterns'
-    | 'FabricCosts';
+    | 'FabricCosts'
+    | 'notes';
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;

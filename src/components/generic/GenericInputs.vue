@@ -66,7 +66,7 @@
               @update:invalid="setFieldInvalid"
             />
           </div>
-          <!-- Rich-text notes (patterns). -->
+          <!-- Rich-text notes (patterns and projects). -->
           <div v-else-if="field.type == 'notes'" class="q-pa-sm">
             <div class="text-caption text-muted q-mb-xs">{{ t(field.label) }}</div>
             <NotesEditor v-model="modelCopy[field.key]" :readonly="readonly" />
@@ -237,7 +237,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import FabricSelect from '../fabrics/FabricSelect.vue';
 import ProjectPatternsField from '../patterns/ProjectPatternsField.vue';
 import SizeInput from '../patterns/SizeInput.vue';
-import NotesEditor from '../patterns/NotesEditor.vue';
+import NotesEditor from './NotesEditor.vue';
 import { useSettingsStore } from 'src/stores/settingsStore';
 import {
   formatCurrency,

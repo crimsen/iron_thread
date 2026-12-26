@@ -183,8 +183,14 @@ export default {
 
   notesEditor: {
     heading: 'Überschrift',
+    heading1: 'Überschrift 1',
+    heading2: 'Überschrift 2',
+    heading3: 'Überschrift 3',
+    paragraph: 'Normaler Text',
     listBullet: 'Aufzählung',
     listNumbered: 'Nummerierte Liste',
+    fullscreen: 'Vollbild',
+    close: 'Schließen',
   },
 
   projects: {

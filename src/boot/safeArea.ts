@@ -34,6 +34,11 @@ export default defineBoot(async () => {
       style.setProperty('--safe-area-inset-bottom', `${insets.bottom}px`);
       style.setProperty('--safe-area-inset-left', `${insets.left}px`);
       style.setProperty('--safe-area-inset-right', `${insets.right}px`);
+      // Quasar's own `.fullscreen` padding rules consume these variable names.
+      style.setProperty('--q-safe-area-inset-top', `${insets.top}px`);
+      style.setProperty('--q-safe-area-inset-bottom', `${insets.bottom}px`);
+      style.setProperty('--q-safe-area-inset-left', `${insets.left}px`);
+      style.setProperty('--q-safe-area-inset-right', `${insets.right}px`);
     } catch (e) {
       console.warn('safeArea boot: could not read native insets', e);
     }
