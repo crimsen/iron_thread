@@ -43,6 +43,9 @@ targets:
         CFBundleDisplayName: Iron Thread
         UILaunchStoryboardName: LaunchScreen
         UIDesignRequiresCompatibility: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
