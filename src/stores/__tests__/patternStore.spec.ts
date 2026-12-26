@@ -35,8 +35,9 @@ const samplePattern: Pattern = {
   designer: 'Test Designer',
   price: 10.99,
   projects: [],
-  filePath: null,
   filePaths: [],
+  newFilePaths: [],
+  mainFilePath: null,
 };
 
 const savedPattern: Pattern = {
@@ -45,8 +46,9 @@ const savedPattern: Pattern = {
   designer: 'Test Designer',
   price: 10.99,
   projects: [],
-  filePath: null,
   filePaths: [],
+  newFilePaths: [],
+  mainFilePath: null,
 };
 
 describe('patternStore', () => {
@@ -67,8 +69,9 @@ describe('patternStore', () => {
           designer: 'Des 2',
           price: 5.99,
           projects: [],
-          filePath: null,
           filePaths: [],
+          newFilePaths: [],
+          mainFilePath: null,
         },
       ];
       vi.mocked(patternApi.getAll).mockResolvedValue(mockData);
@@ -194,8 +197,9 @@ describe('patternStore', () => {
           designer: 'Des 2',
           price: 5.99,
           projects: [],
-          filePath: null,
           filePaths: [],
+          newFilePaths: [],
+          mainFilePath: null,
         },
       ];
 
@@ -217,8 +221,9 @@ describe('patternStore', () => {
         designer: null,
         price: null,
         projects: [],
-        filePath: null,
         filePaths: [],
+        newFilePaths: [],
+        mainFilePath: null,
       });
 
       expect(store.patterns).toHaveLength(1);

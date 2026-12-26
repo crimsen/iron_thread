@@ -115,8 +115,9 @@ describe('PatternCard.vue', () => {
     designer: 'Test Designer',
     price: 10.99,
     projects: [],
-    filePath: null,
     filePaths: [],
+    newFilePaths: [],
+    mainFilePath: null,
   };
 
   beforeEach(() => {

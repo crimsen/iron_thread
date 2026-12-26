@@ -21,8 +21,9 @@ const sample: Pattern = {
   designer: 'Designer',
   price: 12.5,
   projects: [],
-  filePath: null,
   filePaths: [],
+  newFilePaths: [],
+  mainFilePath: null,
 };
 
 describe('patternApi', () => {

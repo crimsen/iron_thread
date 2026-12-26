@@ -13,11 +13,19 @@ export type Pattern = OP & {
   /** Array of project IDs this pattern is assigned to */
   projects: Array<ProjectForPattern>;
   /**
-   * File path of a newly uploaded PDF (set by `savePdfToDisk` before saving to backend).
-   * This replaces the old base64 approach to avoid OOM on large PDFs.
-   * Not persisted on the backend pattern DTO — used transiently during save.
+   * File paths of the PDFs already on disk (loaded from backend / kept on save).
+   * Deleting a row in the dialog filters this keep-list.
    */
-  filePath?: string | null;
-  /** File paths of uploaded PDFs (loaded from backend) */
   filePaths?: string[] | null;
+  /**
+   * File paths of PDFs newly uploaded in this dialog session (already written by
+   * `savePdfToDisk`). Not persisted on the backend pattern DTO — used transiently
+   * during save (replaces the old base64 approach to avoid OOM on large PDFs).
+   */
+  newFilePaths?: string[] | null;
+  /**
+   * Absolute path of the chosen main PDF (existing or new). Sent to the backend so
+   * the main PDF is returned first; not persisted as its own column.
+   */
+  mainFilePath?: string | null;
 };

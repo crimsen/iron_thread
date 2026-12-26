@@ -144,6 +144,11 @@ export default {
     assigned: '{count} project(s) assigned',
     noneAssigned: 'No projects assigned',
     deleteConfirm: 'Delete pattern “{name}”?',
+    addPdf: 'Add PDF',
+    mainPdf: 'Main PDF',
+    setAsMain: 'Set as main PDF',
+    deletePdf: 'Remove PDF',
+    pdfsEmpty: 'No PDF added yet',
   },
 
   projects: {

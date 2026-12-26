@@ -145,6 +145,11 @@ export default {
     assigned: '{count} Projekt(e) zugeordnet',
     noneAssigned: 'Keine Projekte zugeordnet',
     deleteConfirm: 'Schnittmuster „{name}“ wirklich löschen?',
+    addPdf: 'PDF hinzufügen',
+    mainPdf: 'Haupt-PDF',
+    setAsMain: 'Als Haupt-PDF festlegen',
+    deletePdf: 'PDF entfernen',
+    pdfsEmpty: 'Noch kein PDF hinzugefügt',
   },
 
   projects: {

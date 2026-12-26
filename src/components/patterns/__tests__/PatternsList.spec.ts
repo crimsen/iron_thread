@@ -83,8 +83,9 @@ describe('PatternsList.vue', () => {
       designer: 'Des A',
       price: 10,
       projects: [],
-      filePath: null,
       filePaths: [],
+      newFilePaths: [],
+      mainFilePath: null,
     },
     {
       id: 2,
@@ -92,8 +93,9 @@ describe('PatternsList.vue', () => {
       designer: 'Des B',
       price: 20,
       projects: [],
-      filePath: null,
       filePaths: [],
+      newFilePaths: [],
+      mainFilePath: null,
     },
   ];
 

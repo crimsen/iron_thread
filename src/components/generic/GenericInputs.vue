@@ -31,11 +31,12 @@
             />
           </div>
           <!-- PDF upload for patterns (GenericFile) -->
-          <div v-else-if="field.type == 'filePath'" class="column items-center">
+          <div v-else-if="field.type == 'filePath'" class="column items-center" style="width: 100%">
             <GenericFile
               v-model="modelCopy[field.key]"
               :readonly="readonly"
-              @update:path="setPatternPath"
+              @update:paths="(paths) => ((modelCopy as any).newFilePaths = paths)"
+              @update:main="(p) => ((modelCopy as any).mainFilePath = p)"
               @update:processing="setFieldProcessing"
             />
           </div>
@@ -500,11 +501,6 @@ const setSinglePath = (path: string | undefined) => {
 const fieldProcessing = ref(false);
 const setFieldProcessing = (value: boolean) => {
   fieldProcessing.value = value;
-};
-
-/** Path of a newly uploaded PDF (pattern), already written to disk by GenericFile. */
-const setPatternPath = (path: string | undefined) => {
-  (modelCopy.value as Record<string, unknown>).filePath = path ?? null;
 };
 
 /**

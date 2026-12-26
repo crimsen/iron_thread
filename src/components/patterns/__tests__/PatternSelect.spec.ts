@@ -12,8 +12,8 @@ import PatternSelect from 'src/components/patterns/PatternSelect.vue';
 vi.mock('src/api/pattern', () => ({
   patternApi: {
     getAll: vi.fn().mockResolvedValue([
-      { id: 1, name: 'Kleid', designer: 'Anna', price: null, projects: [], filePath: null },
-      { id: 2, name: 'Hose', designer: 'Ben', price: null, projects: [], filePath: null },
+      { id: 1, name: 'Kleid', designer: 'Anna', price: null, projects: [], filePaths: [] },
+      { id: 2, name: 'Hose', designer: 'Ben', price: null, projects: [], filePaths: [] },
     ]),
     save: vi.fn(),
     deletePattern: vi.fn(),

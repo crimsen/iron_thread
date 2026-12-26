@@ -25,8 +25,9 @@ export const emptyPattern: Pattern = {
   designer: null,
   price: null,
   projects: [],
-  filePath: null,
   filePaths: [],
+  newFilePaths: [],
+  mainFilePath: null,
 };
 
 /**

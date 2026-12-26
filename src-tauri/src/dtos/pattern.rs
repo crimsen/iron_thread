@@ -8,7 +8,7 @@
 use migration::OnConflict;
 use sea_orm::{
     ActiveValue::{NotSet, Set},
-    DbConn, EntityTrait, FromQueryResult, LoaderTrait, QueryFilter,
+    DbConn, EntityTrait, FromQueryResult, LoaderTrait, QueryFilter, QueryOrder,
 };
 use sea_orm::{ActiveModelTrait, ColumnTrait, IntoActiveModel};
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,9 @@ use crate::entities::{
 use crate::{
     entities::pattern::{ActiveModel, Model},
     error::MyError,
-    utils::fotos::{create_file_record, resolve_path},
+    utils::fotos::{
+        create_file_record, relativize_path, remove_file_from_disk, resolve_path,
+    },
 };
 
 /// A reference to a project assigned to a pattern.
@@ -55,8 +57,12 @@ pub struct PatternDTO {
     #[serde(default)]
     pub file_paths: Vec<String>,
     #[sea_orm(skip)]
+    #[serde_as(as = "DefaultOnError")]
     #[serde(default)]
-    pub file_path: Option<String>,
+    pub new_file_paths: Vec<String>,
+    #[sea_orm(skip)]
+    #[serde(default)]
+    pub main_file_path: Option<String>,
 }
 
 impl From<PatternDTO> for ActiveModel {
@@ -92,9 +98,10 @@ impl PatternDTO {
             .await?
             .ok_or_else(|| MyError::Validation("pattern not found".into()))?;
 
-        // Load associated PDF files
+        // Load associated PDF files, main PDF first
         let files: Vec<file::Model> = File::find()
             .filter(file::Column::PatternId.eq(pattern_base.id))
+            .order_by_desc(file::Column::IsMain)
             .all(db)
             .await?;
         pattern_base.file_paths = files.into_iter().map(|f| f.path).collect();
@@ -138,6 +145,9 @@ impl PatternDTO {
             itertools::izip!(&patterns, &pattern_files, &pattern_projects)
         {
             let mut dto = PatternDTO::from(pattern.clone());
+            // load_many has no order — sort main PDF first
+            let mut files = files.clone();
+            files.sort_by_key(|f| std::cmp::Reverse(f.is_main));
             dto.file_paths = files.iter().map(|f| f.path.clone()).collect();
             dto.projects = projects
                 .iter()
@@ -161,9 +171,9 @@ impl PatternDTO {
         app: &AppHandle,
     ) -> Result<Self, MyError> {
         log::debug!(
-            "PatternDTO::save: saving pattern id={}, has_file_path={}",
+            "PatternDTO::save: saving pattern id={}, new_files={}",
             self.id,
-            self.file_path.is_some()
+            self.new_file_paths.len()
         );
 
         let active_model: pattern::ActiveModel = self.clone().into();
@@ -179,22 +189,24 @@ impl PatternDTO {
         let final_id = saved_model.id;
         log::debug!("PatternDTO::save: pattern saved with id={}", final_id);
 
-        // 2. Handle PDF file – link an already-saved file to this pattern.
-        //    The file was written directly by the frontend (via @tauri-apps/plugin-fs)
-        //    to avoid OOM crashes on large PDFs. We only create the DB record here.
-        if let Some(ref file_path) = self.file_path {
+        // 2. Handle PDF files – link already-saved files to this pattern.
+        //    The files were written directly by the frontend (via
+        //    @tauri-apps/plugin-fs) to avoid OOM crashes on large PDFs. We only
+        //    create the DB records here.
+        let mut new_paths: Vec<String> = vec![];
+        for path in self.new_file_paths.clone() {
             log::debug!(
                 "PatternDTO::save: creating file record for path={}",
-                file_path
+                path
             );
             // Track the generated PDF thumbnail (if present) as `preview_path`, so
             // the startup cleanup keeps it (it is not a separate `file` row).
-            let thumb = file_path
+            let thumb = path
                 .strip_suffix(".pdf")
                 .map(|stem| format!("{stem}.thumb.png"))
                 .filter(|p| std::path::Path::new(p).exists());
             let file_model =
-                create_file_record(file_path, thumb.as_deref(), db, app).await?;
+                create_file_record(&path, thumb.as_deref(), db, app).await?;
             log::debug!(
                 "PatternDTO::save: file created with id={}, path={:?}",
                 file_model.id,
@@ -204,9 +216,67 @@ impl PatternDTO {
             // Link the file to the pattern via pattern_id
             let mut file_active = file_model.into_active_model();
             file_active.pattern_id = Set(Some(final_id));
-            file_active.update(db).await?;
+            let saved_file = file_active.update(db).await?;
+            new_paths.push(saved_file.path);
+        }
+
+        // 2b. Delete-diff: remove DB files not in the keep-set (existing paths ∪
+        //     newly added paths). Runs for existing patterns even when all files
+        //     were removed, and for brand-new patterns that brought files.
+        if self.id >= 0 || !new_paths.is_empty() {
+            let db_files: Vec<file::Model> = File::find()
+                .filter(file::Column::PatternId.eq(final_id))
+                .all(db)
+                .await?;
+            let mut keep_paths: Vec<String> = self
+                .file_paths
+                .iter()
+                .map(|p| relativize_path(app, p))
+                .collect();
+            keep_paths.extend(new_paths.iter().cloned());
+
+            for db_file in &db_files {
+                if !keep_paths.contains(&db_file.path) {
+                    remove_file_from_disk(&resolve_path(app, &db_file.path));
+                    if let Some(preview) = &db_file.preview_path {
+                        remove_file_from_disk(&resolve_path(app, preview));
+                    }
+                    let file_active: file::ActiveModel = db_file.clone().into();
+                    file::Entity::delete(file_active).exec(db).await?;
+                    log::debug!(
+                        "PatternDTO::save: deleted orphaned file {}",
+                        db_file.path
+                    );
+                }
+            }
+        }
+
+        // 2c. Main flag: main = explicit main_file_path, else the first kept file
+        //     by id. Set is_main on the match, false on the rest.
+        let pattern_files: Vec<file::Model> = File::find()
+            .filter(file::Column::PatternId.eq(final_id))
+            .order_by_asc(file::Column::Id)
+            .all(db)
+            .await?;
+        if !pattern_files.is_empty() {
+            let main_rel = self
+                .main_file_path
+                .as_ref()
+                .map(|p| relativize_path(app, p));
+            let main_id = main_rel
+                .as_ref()
+                .and_then(|mp| pattern_files.iter().find(|f| &f.path == mp))
+                .map(|f| f.id)
+                .unwrap_or(pattern_files[0].id);
+
+            for f in &pattern_files {
+                let mut active: file::ActiveModel = f.clone().into();
+                active.is_main = Set(f.id == main_id);
+                active.update(db).await?;
+            }
             log::debug!(
-                "PatternDTO::save: file linked to pattern {}",
+                "PatternDTO::save: main file set to id={} for pattern {}",
+                main_id,
                 final_id
             );
         }
@@ -291,7 +361,8 @@ mod tests {
             price: Some(12.50),
             projects: vec![ProjectForPattern { project_id: 1 }],
             file_paths: vec![String::from("/path/to/test.pdf")],
-            file_path: None,
+            new_file_paths: vec![],
+            main_file_path: None,
         };
 
         // Serialize to JSON
@@ -321,7 +392,8 @@ mod tests {
             price: None,
             projects: vec![],
             file_paths: vec![],
-            file_path: None,
+            new_file_paths: vec![],
+            main_file_path: None,
         };
 
         let json = serde_json::to_string(&dto).expect("serialize");
@@ -335,5 +407,33 @@ mod tests {
         assert!(deserialized.name.is_none());
         assert!(deserialized.price.is_none());
         assert!(deserialized.projects.is_empty());
+    }
+
+    #[test]
+    fn test_pattern_dto_multi_file_payload() {
+        // Deserialize a client payload carrying the keep-list, new files and the
+        // chosen main file.
+        let json = r#"{
+            "id": 7,
+            "filePaths": ["/a/existing.pdf", "/b/other.pdf"],
+            "newFilePaths": ["/c/new.pdf"],
+            "mainFilePath": "/c/new.pdf"
+        }"#;
+        let dto: PatternDTO = serde_json::from_str(json).expect("deserialize");
+
+        assert_eq!(
+            dto.file_paths,
+            vec!["/a/existing.pdf".to_string(), "/b/other.pdf".to_string()]
+        );
+        assert_eq!(dto.new_file_paths, vec!["/c/new.pdf".to_string()]);
+        assert_eq!(dto.main_file_path.as_deref(), Some("/c/new.pdf"));
+
+        // `mainFilePath: null` and missing transient fields are accepted.
+        let json_min = r#"{ "id": 7, "filePaths": [] }"#;
+        let dto_min: PatternDTO =
+            serde_json::from_str(json_min).expect("deserialize min");
+        assert!(dto_min.file_paths.is_empty());
+        assert!(dto_min.new_file_paths.is_empty());
+        assert!(dto_min.main_file_path.is_none());
     }
 }

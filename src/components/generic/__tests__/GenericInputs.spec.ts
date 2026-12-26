@@ -76,8 +76,9 @@ const patternModelValue = {
   designer: null,
   price: null,
   projects: [],
-  filePath: null,
   filePaths: [],
+  newFilePaths: [],
+  mainFilePath: null,
 };
 
 /** Leeres Fabric-Objekt (wie `emptyFabric` in models.ts). */
