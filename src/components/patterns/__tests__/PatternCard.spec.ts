@@ -1,8 +1,9 @@
 /**
  * Tests für die PatternCard-Komponente.
  *
- * Prüft die Darstellung von Pattern-Details, das Öffnen des Edit-Dialogs,
- * das Speichern mit LoadingOverlay und die Sichtbarkeit des Ladeindikators.
+ * Prüft die Darstellung von Pattern-Details, die `activate`-Meldung
+ * (Klick/Tastatur), die `selected`-Markierung, die PDF-Vorschau-Quick-Action
+ * und die Sichtbarkeit des Ladeindikators.
  *
  * @vitest-environment happy-dom
  */
@@ -41,23 +42,6 @@ vi.mock('src/utils', async (importOriginal) => ({
   ensurePdfThumbnail: vi.fn(() => Promise.resolve(true)),
 }));
 
-// GenericInputs als Stub
-vi.mock('src/components/generic/GenericInputs.vue', () => ({
-  default: {
-    name: 'GenericInputs',
-    props: ['modelValue', 'schema', 'title', 'deletable', 'loading', 'loadingLabel'],
-    template: [
-      '<div class="generic-inputs-stub">',
-      '<span class="loading-state">{{ loading ? "loading" : "idle" }}</span>',
-      '<button class="save-btn" @click="$emit(\'save\', modelValue, undefined)">Save</button>',
-      '<button class="cancel-btn" @click="$emit(\'cancel\')">Cancel</button>',
-      '<button class="delete-btn" @click="$emit(\'delete\', modelValue)">Delete</button>',
-      '</div>',
-    ].join(''),
-    emits: ['save', 'cancel', 'delete'],
-  },
-}));
-
 // LoadingOverlay als Stub
 vi.mock('src/components/generic/LoadingOverlay.vue', () => ({
   default: {
@@ -85,6 +69,7 @@ vi.mock('src/components/patterns/PdfPreview.vue', () => ({
     template: '<div class="pdf-preview-stub"></div>',
   },
 }));
+
 describe('PatternCard.vue', () => {
   /** Gemeinsame globale Stubs und Direktiven für alle Tests */
   const globalStubs = {
@@ -103,10 +88,6 @@ describe('PatternCard.vue', () => {
       'q-btn': {
         template: '<button class="stub-btn" :disabled="disabled"><slot /></button>',
         props: ['disabled', 'label'],
-      },
-      'q-dialog': {
-        template: '<div class="stub-dialog" v-if="modelValue !== false"><slot /></div>',
-        props: ['modelValue'],
       },
     },
     directives: {
@@ -266,52 +247,105 @@ describe('PatternCard.vue', () => {
     expect(wrapper.text()).toContain('Wird gespeichert …');
   });
 
-  it('übergibt isSaving als loading-Prop an GenericInputs', async () => {
+  // ─── Aktivierung (activate) ──────────────────────────────────
+
+  it('emittiert activate mit der Pattern-ID beim Kartenklick', async () => {
     const wrapper = mount(PatternCard, {
-      props: { pattern: samplePattern, readonly: false },
+      props: { pattern: { ...samplePattern, id: 7 }, readonly: false },
       global: globalStubs,
     });
 
-    const store = usePatternStore();
-
-    // Klick auf die Karte öffnet den Dialog
     await wrapper.find('.stub-card').trigger('click');
-    await wrapper.vm.$nextTick();
 
-    // GenericInputs sollte den loading-Status anzeigen
-    expect(wrapper.text()).toContain('idle');
-
-    // isSaving aktivieren
-    store.isSaving = true;
-    await wrapper.vm.$nextTick();
-
-    // GenericInputs sollte den loading-Status anzeigen
-    expect(wrapper.text()).toContain('loading');
+    expect(wrapper.emitted('activate')?.[0]).toEqual([7]);
   });
 
-  it('reagiert auf isSaving-Wechsel während der Dialog geöffnet ist', async () => {
+  it('emittiert KEIN activate bei readonly=true', async () => {
+    const wrapper = mount(PatternCard, {
+      props: { pattern: samplePattern, readonly: true },
+      global: globalStubs,
+    });
+
+    await wrapper.find('.stub-card').trigger('click');
+
+    expect(wrapper.emitted('activate')).toBeUndefined();
+  });
+
+  it('emittiert activate bei Enter und Space (Tastatur)', async () => {
+    const wrapper = mount(PatternCard, {
+      props: { pattern: { ...samplePattern, id: 9 }, readonly: false },
+      global: globalStubs,
+    });
+
+    const card = wrapper.find('.stub-card');
+    await card.trigger('keydown', { key: 'Enter' });
+    await card.trigger('keydown', { key: ' ' });
+
+    expect(wrapper.emitted('activate')).toEqual([[9], [9]]);
+  });
+
+  it('ist fokussierbar und als Button ausgezeichnet', () => {
     const wrapper = mount(PatternCard, {
       props: { pattern: samplePattern, readonly: false },
       global: globalStubs,
     });
 
-    const store = usePatternStore();
+    const card = wrapper.find('[role="button"]');
+    expect(card.exists()).toBe(true);
+    expect(card.attributes('tabindex')).toBe('0');
+  });
 
-    // Dialog öffnen
-    await wrapper.find('.stub-card').trigger('click');
+  // ─── Auswahl-Markierung ─────────────────────────────────────
+
+  it('markiert die ausgewählte Karte', () => {
+    const wrapper = mount(PatternCard, {
+      props: { pattern: samplePattern, readonly: false, selected: true },
+      global: globalStubs,
+    });
+
+    expect(wrapper.find('.selected-card').exists()).toBe(true);
+  });
+
+  it('markiert eine nicht ausgewählte Karte nicht', () => {
+    const wrapper = mount(PatternCard, {
+      props: { pattern: samplePattern, readonly: false, selected: false },
+      global: globalStubs,
+    });
+
+    expect(wrapper.find('.selected-card').exists()).toBe(false);
+  });
+
+  // ─── PDF-Vorschau (darf keine Auswahl auslösen) ─────────────
+
+  it('öffnet die PDF-Vorschau über die Quick-Action, ohne activate zu emittieren', async () => {
+    const wrapper = mount(PatternCard, {
+      props: {
+        pattern: { ...samplePattern, filePaths: ['/data/pattern/a.pdf'] },
+        readonly: false,
+      },
+      global: globalStubs,
+    });
+
+    await wrapper.find('.stub-btn').trigger('click');
     await wrapper.vm.$nextTick();
 
-    // GenericInputs sollte zuerst "idle" zeigen
-    expect(wrapper.text()).toContain('idle');
+    expect(wrapper.findComponent({ name: 'PdfPreview' }).props('modelValue')).toBe(true);
+    expect(wrapper.emitted('activate')).toBeUndefined();
+  });
 
-    // Nach isSaving=true sollte "loading" angezeigt werden
-    store.isSaving = true;
-    await wrapper.vm.$nextTick();
-    expect(wrapper.text()).toContain('loading');
+  it('emittiert KEIN activate, wenn eine Kind-Aktion per Tastatur bedient wird', async () => {
+    const wrapper = mount(PatternCard, {
+      props: {
+        pattern: { ...samplePattern, id: 5, filePaths: ['/data/pattern/a.pdf'] },
+        readonly: false,
+      },
+      global: globalStubs,
+    });
 
-    // Nach isSaving=false wieder "idle"
-    store.isSaving = false;
-    await wrapper.vm.$nextTick();
-    expect(wrapper.text()).toContain('idle');
+    const action = wrapper.find('.stub-btn');
+    await action.trigger('keydown', { key: 'Enter' });
+    await action.trigger('keydown', { key: ' ' });
+
+    expect(wrapper.emitted('activate')).toBeUndefined();
   });
 });
