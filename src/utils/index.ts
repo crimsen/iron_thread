@@ -132,7 +132,11 @@ export const generatePdfThumbnail = async (pdfPath: string): Promise<string | nu
     await writeFile(thumbPath, new Uint8Array(await blob.arrayBuffer()));
     return thumbPath;
   } catch (e) {
+    // The webview console is NOT captured in the exported log on mobile (the log
+    // plugin's `Webview` target is desktop-only), so report through the log plugin —
+    // otherwise a failed thumbnail is invisible in a bug report (#23).
     console.warn('generatePdfThumbnail: could not render thumbnail', e);
+    await logError(`generatePdfThumbnail failed for ${pdfPath}: ${String(e)}`);
     return null;
   }
 };
