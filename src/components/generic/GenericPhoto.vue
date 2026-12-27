@@ -23,7 +23,7 @@
       />
       <!-- Original (volle Qualität) teilen/öffnen -->
       <q-btn
-        v-if="modelValue"
+        v-if="modelValue && !isDesktop"
         class="glass-btn absolute-top-left"
         icon="share"
         round
@@ -34,6 +34,28 @@
         <q-tooltip>{{ t('fabrics.download') }}</q-tooltip>
       </q-btn>
       <slot></slot>
+    </div>
+
+    <div
+      v-if="modelValue && isDesktop"
+      class="row items-center justify-center q-gutter-xs q-mt-sm desktop-media-actions"
+    >
+      <q-btn
+        class="glass-btn glass-text border-radius-all"
+        dense
+        icon="open_in_new"
+        :label="t('fileActions.open')"
+        :aria-label="t('fileActions.open')"
+        @click.stop="openOriginal"
+      />
+      <q-btn
+        class="glass-btn glass-text border-radius-all"
+        dense
+        icon="save_alt"
+        :label="t('fileActions.saveCopy')"
+        :aria-label="t('fileActions.saveCopy')"
+        @click.stop="saveCopy"
+      />
     </div>
 
     <!-- Aufnahme-Aktionen: Kamera oder Galerie (klar getrennt) -->
@@ -88,11 +110,14 @@
 
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { openPath } from '@tauri-apps/plugin-opener';
+import { Notify, type QFile } from 'quasar';
 import { pickImageToDisk, shareFile, takePhotoToDisk } from 'src/utils';
-import type { QFile } from 'quasar';
+import { isNativeDesktop } from 'src/utils/nativeDesktop';
 
 const { t } = useI18n();
+const isDesktop = isNativeDesktop();
 
 const modelValue = defineModel<string | null>();
 
@@ -239,11 +264,38 @@ const shareOriginal = async () => {
   if (!modelValue.value) return;
   await shareFile(modelValue.value);
 };
+
+const openOriginal = async () => {
+  if (!isDesktop || !modelValue.value) return;
+  try {
+    await openPath(modelValue.value);
+  } catch {
+    Notify.create({ type: 'negative', message: t('fileActions.openFailed') });
+  }
+};
+
+const saveCopy = async () => {
+  const source = modelValue.value;
+  if (!isDesktop || !source) return;
+  try {
+    const savedPath = await invoke<string | null>('save_media_copy', {
+      source,
+      suggestedName: source.split(/[\\/]/).pop(),
+    });
+    if (savedPath) Notify.create({ type: 'positive', message: t('fileActions.saved') });
+  } catch {
+    Notify.create({ type: 'negative', message: t('fileActions.saveFailed') });
+  }
+};
 </script>
 
 <style lang="scss" scoped>
 .photo-frame {
   width: fit-content;
   margin: 0 auto;
+}
+
+.desktop-media-actions {
+  flex-wrap: wrap;
 }
 </style>

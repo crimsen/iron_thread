@@ -14,9 +14,9 @@
           class="border-radius-all cursor-pointer"
           @click="emit('select', index)"
         />
-        <!-- Original (volle Qualität) teilen/öffnen – wie beim Stoff. -->
+        <!-- Existing originals keep the mobile share action. -->
         <q-btn
-          v-if="photo.path"
+          v-if="photo.path && !isDesktop"
           class="glass-btn absolute-top-left"
           icon="share"
           round
@@ -25,6 +25,30 @@
           @click.stop="shareOriginal(photo.path)"
         >
           <q-tooltip>{{ t('fabrics.download') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          v-if="photo.kind === 'existing' && isDesktop"
+          class="glass-btn absolute-top-left"
+          icon="open_in_new"
+          round
+          size="xs"
+          :aria-label="t('fileActions.open')"
+          style="z-index: 999; pointer-events: auto; top: -6px; left: -6px"
+          @click.stop="openOriginal(photo.path)"
+        >
+          <q-tooltip>{{ t('fileActions.open') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          v-if="photo.kind === 'existing' && isDesktop"
+          class="glass-btn absolute-bottom-left"
+          icon="save_alt"
+          round
+          size="xs"
+          :aria-label="t('fileActions.saveCopy')"
+          style="z-index: 999; pointer-events: auto; bottom: -6px; left: -6px"
+          @click.stop="saveCopy(photo.path)"
+        >
+          <q-tooltip>{{ t('fileActions.saveCopy') }}</q-tooltip>
         </q-btn>
         <!-- Delete button per photo -->
         <q-btn
@@ -98,10 +122,14 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { QFile } from 'quasar';
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { openPath } from '@tauri-apps/plugin-opener';
+import { Notify } from 'quasar';
 import { pickImageToDisk, shareFile, takePhotoToDisk } from 'src/utils';
+import { isNativeDesktop } from 'src/utils/nativeDesktop';
 
 const { t } = useI18n();
+const isDesktop = isNativeDesktop();
 
 const modelValue = defineModel<string[]>({ required: true });
 
@@ -161,6 +189,28 @@ const displayPhotos = computed<
 const shareOriginal = async (path?: string) => {
   if (!path) return;
   await shareFile(path);
+};
+
+const openOriginal = async (path?: string) => {
+  if (!isDesktop || !path) return;
+  try {
+    await openPath(path);
+  } catch {
+    Notify.create({ type: 'negative', message: t('fileActions.openFailed') });
+  }
+};
+
+const saveCopy = async (source?: string) => {
+  if (!isDesktop || !source) return;
+  try {
+    const savedPath = await invoke<string | null>('save_media_copy', {
+      source,
+      suggestedName: source.split(/[\\/]/).pop(),
+    });
+    if (savedPath) Notify.create({ type: 'positive', message: t('fileActions.saved') });
+  } catch {
+    Notify.create({ type: 'negative', message: t('fileActions.saveFailed') });
+  }
 };
 
 const triggerGallery = async () => {

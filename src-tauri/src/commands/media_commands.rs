@@ -194,8 +194,6 @@ fn canonical_managed_original(
 /// file and (Unix) the same inode we inspected, so a swap between the check and the
 /// open is rejected.
 ///
-/// shortcut: no `O_NOFOLLOW`/`O_NONBLOCK` — std does not expose them and `libc` is not
-/// a direct dependency yet; the lstat + inode check covers the same race on Unix.
 #[cfg(desktop)]
 fn open_original(canonical: &Path) -> Result<File, MyError> {
     let inspected = std::fs::symlink_metadata(canonical)
@@ -204,7 +202,15 @@ fn open_original(canonical: &Path) -> Result<File, MyError> {
         return Err(MyError::Validation("source is not a regular file".into()));
     }
 
-    let file = File::open(canonical)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A replaced source must neither follow a symlink nor block on a FIFO.
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(canonical)?;
     let opened = file.metadata()?;
     if !opened.is_file() {
         return Err(MyError::Validation("source is not a regular file".into()));

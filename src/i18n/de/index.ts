@@ -45,6 +45,14 @@ export default {
     new: 'Neu (Strg/⌘ N)',
   },
 
+  fileActions: {
+    open: 'Öffnen',
+    saveCopy: 'Kopie speichern …',
+    openFailed: 'Die Datei konnte nicht geöffnet werden.',
+    saveFailed: 'Die Kopie konnte nicht gespeichert werden. Wähle einen anderen Namen oder Ort.',
+    saved: 'Kopie gespeichert',
+  },
+
   fields: {
     fotoPath: 'Foto',
     name: 'Name',

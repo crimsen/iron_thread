@@ -39,8 +39,30 @@
         <!-- Hand the PDF to the system (viewer/share sheet) -->
         <q-item-section side>
           <div class="row items-center q-gutter-xs">
-            <q-btn flat dense round size="sm" icon="open_in_new" @click.stop="openPdf(item.path)">
-              <q-tooltip>{{ t('fabrics.download') }}</q-tooltip>
+            <q-btn
+              flat
+              dense
+              round
+              size="sm"
+              icon="open_in_new"
+              :aria-label="isDesktop ? t('fileActions.open') : t('fabrics.download')"
+              @click.stop="openPdf(item.path)"
+            >
+              <q-tooltip>
+                {{ isDesktop ? t('fileActions.open') : t('fabrics.download') }}
+              </q-tooltip>
+            </q-btn>
+            <q-btn
+              v-if="isDesktop && modelValue.includes(item.path)"
+              flat
+              dense
+              round
+              size="sm"
+              icon="save_alt"
+              :aria-label="t('fileActions.saveCopy')"
+              @click.stop="saveCopy(item.path)"
+            >
+              <q-tooltip>{{ t('fileActions.saveCopy') }}</q-tooltip>
             </q-btn>
             <q-btn
               v-if="!readonly"
@@ -164,10 +186,12 @@
  */
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useQuasar, type QFile } from 'quasar';
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { Notify, useQuasar, type QFile } from 'quasar';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { openPath } from '@tauri-apps/plugin-opener';
 import PdfPreview from 'src/components/patterns/PdfPreview.vue';
 import { pdfThumbnailVersion } from 'src/stores/pdfThumbnails';
+import { isNativeDesktop } from 'src/utils/nativeDesktop';
 import {
   ensurePdfThumbnail,
   generatePdfThumbnail,
@@ -179,6 +203,7 @@ import {
 
 const { t } = useI18n();
 const $q = useQuasar();
+const isDesktop = isNativeDesktop();
 
 /** Existing absolute PDF paths (the keep-list). */
 const modelValue = defineModel<string[]>({ required: true });
@@ -270,7 +295,28 @@ const thumbUrl = (path: string): string | null => {
 
 /** Open the PDF in the system's default application (viewer / share sheet). */
 const openPdf = async (path: string) => {
-  await shareFile(path);
+  if (!isDesktop) {
+    await shareFile(path);
+    return;
+  }
+  try {
+    await openPath(path);
+  } catch {
+    Notify.create({ type: 'negative', message: t('fileActions.openFailed') });
+  }
+};
+
+const saveCopy = async (source: string) => {
+  if (!isDesktop || !modelValue.value.includes(source)) return;
+  try {
+    const savedPath = await invoke<string | null>('save_media_copy', {
+      source,
+      suggestedName: displayName(source),
+    });
+    if (savedPath) Notify.create({ type: 'positive', message: t('fileActions.saved') });
+  } catch {
+    Notify.create({ type: 'negative', message: t('fileActions.saveFailed') });
+  }
 };
 
 /**

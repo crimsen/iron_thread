@@ -15,12 +15,31 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { shallowMount } from '@vue/test-utils';
 import GenericPhoto from 'src/components/generic/GenericPhoto.vue';
-
-// convertFileSrc importieren, damit der Mock in Tests angesprochen werden kann
+import { Notify } from 'quasar';
 import { convertFileSrc } from '@tauri-apps/api/core';
+
+const { desktop, invoke, openPath, notify, shareFile } = vi.hoisted(() => ({
+  desktop: vi.fn(() => false),
+  invoke: vi.fn(),
+  openPath: vi.fn(),
+  notify: vi.fn(),
+  shareFile: vi.fn(),
+}));
 
 vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: vi.fn((path: string) => `converted-${path}`),
+  invoke,
+}));
+vi.mock('@tauri-apps/plugin-opener', () => ({ openPath }));
+vi.mock('src/utils/nativeDesktop', () => ({ isNativeDesktop: desktop }));
+vi.mock('src/utils', () => ({
+  pickImageToDisk: vi.fn(),
+  shareFile,
+  takePhotoToDisk: vi.fn(),
+}));
+vi.mock('quasar', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Notify: { create: notify },
 }));
 
 const createMockFile = (name = 'test.jpg', type = 'image/jpeg'): File => {
@@ -36,6 +55,8 @@ describe('GenericPhoto.vue', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    desktop.mockReturnValue(false);
+    invoke.mockResolvedValue('/saved/copy.jpg');
     originalCreateObjectURL = URL.createObjectURL;
     originalRevokeObjectURL = URL.revokeObjectURL;
     mockCreateObjectURL = vi.fn(() => 'blob:mocked-preview-url');
@@ -77,6 +98,42 @@ describe('GenericPhoto.vue', () => {
     expect(convertFileSrc).toHaveBeenCalledWith('/path/to/photo.jpg');
     const html = wrapper.html();
     expect(html).toContain('converted-/path/to/photo.jpg');
+  });
+
+  it('öffnet und speichert auf Desktop nur das gespeicherte Original', async () => {
+    desktop.mockReturnValue(true);
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: '/app/fabric/original.jpg' },
+    });
+
+    expect(wrapper.html()).toContain('converted-/app/fabric/original.jpg');
+    expect(wrapper.find('q-btn[aria-label="Öffnen"]').exists()).toBe(true);
+
+    await wrapper.find('q-btn[aria-label="Öffnen"]').trigger('click');
+    await wrapper.find('q-btn[aria-label="Kopie speichern …"]').trigger('click');
+
+    expect(openPath).toHaveBeenCalledWith('/app/fabric/original.jpg');
+    expect(invoke).toHaveBeenCalledWith('save_media_copy', {
+      source: '/app/fabric/original.jpg',
+      suggestedName: 'original.jpg',
+    });
+    expect(Notify.create).toHaveBeenCalledWith({
+      type: 'positive',
+      message: 'Kopie gespeichert',
+    });
+  });
+
+  it('behält mobil das Teilen und bietet für ein noch nicht gespeichertes Bild keine Desktop-Aktion', async () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: '/app/fabric/original.jpg' },
+    });
+    await wrapper.find('q-btn[icon="share"]').trigger('click');
+    expect(shareFile).toHaveBeenCalledWith('/app/fabric/original.jpg');
+
+    desktop.mockReturnValue(true);
+    const pending = shallowMount(GenericPhoto, { props: { modelValue: null } });
+    expect(pending.find('[aria-label="Öffnen"]').exists()).toBe(false);
+    expect(pending.find('[aria-label="Kopie speichern …"]').exists()).toBe(false);
   });
 
   it('zeigt Loesch-Button wenn ein Bild angezeigt wird (modelValue vorhanden)', () => {

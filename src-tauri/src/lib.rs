@@ -111,6 +111,8 @@ pub fn run() {
             commands::file_commands::store_captured_photo,
             commands::file_commands::process_photo,
             commands::debug_commands::export_debug_logs,
+            #[cfg(desktop)]
+            commands::media_commands::save_media_copy,
             commands::backup_commands::export_backup,
             #[cfg(desktop)]
             commands::restore_commands::pick_restore_backup,
