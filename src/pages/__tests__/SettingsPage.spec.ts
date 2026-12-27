@@ -37,7 +37,10 @@ vi.mock('src/utils', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   shareFile,
 }));
-vi.mock('src/utils/orientation', () => ({ applyOrientation: vi.fn() }));
+vi.mock('src/utils/orientation', () => ({
+  applyOrientation: vi.fn(),
+  supportsOrientation: vi.fn(),
+}));
 vi.mock('src/utils/settings', () => ({ saveSettings: vi.fn() }));
 vi.mock('quasar', async (importOriginal) => ({
   ...(await importOriginal<typeof Quasar>()),
@@ -311,8 +314,9 @@ describe('SettingsPage orientation', () => {
   beforeEach(async () => {
     const { applySettings, DEFAULT_SETTINGS } = await import('src/stores/settingsStore');
     applySettings({ ...DEFAULT_SETTINGS });
-    const { applyOrientation } = await import('src/utils/orientation');
+    const { applyOrientation, supportsOrientation } = await import('src/utils/orientation');
     vi.mocked(applyOrientation).mockReset().mockResolvedValue(undefined);
+    vi.mocked(supportsOrientation).mockReset().mockReturnValue(true);
     const { saveSettings } = await import('src/utils/settings');
     vi.mocked(saveSettings).mockReset().mockResolvedValue(undefined);
   });
@@ -335,5 +339,21 @@ describe('SettingsPage orientation', () => {
     expect(saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ orientation: 'landscape' }),
     );
+  });
+
+  it('hides the selector and does not apply on desktop/browser', async () => {
+    const { supportsOrientation, applyOrientation } = await import('src/utils/orientation');
+    vi.mocked(supportsOrientation).mockReturnValue(false);
+
+    const wrapper = mount(SettingsPage, { global: { stubs } });
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="orientation"]').exists()).toBe(false);
+    expect(applyOrientation).not.toHaveBeenCalled();
+  });
+
+  it('shows the selector in the native mobile app', async () => {
+    const wrapper = mount(SettingsPage, { global: { stubs } });
+    expect(wrapper.find('[data-test="orientation"]').exists()).toBe(true);
   });
 });

@@ -29,7 +29,9 @@
           @update:model-value="onLocaleChange"
         />
         <q-select
+          v-if="showOrientation"
           v-model="settings.orientation"
+          data-test="orientation"
           :options="orientationOptions"
           emit-value
           map-options
@@ -236,7 +238,7 @@ import { useSettingsStore } from 'src/stores/settingsStore';
 import type { ThemeMode } from 'src/stores/settingsStore';
 import { saveSettings } from 'src/utils/settings';
 import { applySystemBarIcons } from 'src/utils/systemBars';
-import { applyOrientation } from 'src/utils/orientation';
+import { applyOrientation, supportsOrientation } from 'src/utils/orientation';
 import { commitRestore, exportBackup, shareFile, stageBackupFile } from 'src/utils';
 import type { RestorePreview } from 'src/utils';
 
@@ -280,6 +282,9 @@ const orientationOptions = computed(() => [
   { label: t('settings.orientationPortrait'), value: 'portrait' },
   { label: t('settings.orientationLandscape'), value: 'landscape' },
 ]);
+
+// Orientation can only be locked in the native mobile app; hide the selector elsewhere.
+const showOrientation = supportsOrientation();
 
 const applyTheme = (mode: ThemeMode) => {
   $q.dark.set(mode === 'dark' ? true : mode === 'light' ? false : 'auto');
