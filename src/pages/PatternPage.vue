@@ -31,7 +31,7 @@ und die PDF-Übergabe bleiben getrennt.
     </div>
 
     <!-- Dialog for adding a new pattern -->
-    <q-dialog v-model="showAddPatternDialog">
+    <q-dialog v-model="showAddPatternDialog" class="entity-form-dialog">
       <GenericInputs
         v-model="fab"
         :schema="schema"
@@ -46,7 +46,7 @@ und die PDF-Übergabe bleiben getrennt.
     </q-dialog>
 
     <!-- Ein Dialog pro Seite: Übersicht/Bearbeiten des ausgewählten Musters -->
-    <q-dialog v-model="showDialog" v-if="dialogModel">
+    <q-dialog v-model="showDialog" v-if="dialogModel" class="entity-form-dialog">
       <GenericInputs
         v-model="dialogModel"
         :schema="schema"

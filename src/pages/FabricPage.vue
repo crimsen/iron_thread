@@ -24,7 +24,7 @@
     <!-- Loading-Overlay beim Speichern (inkl. Base64-Konvertierung) -->
     <LoadingOverlay :loading="localSaving" :label="t('common.saving')" />
 
-    <q-dialog v-model="showAddFabricDialog">
+    <q-dialog v-model="showAddFabricDialog" class="entity-form-dialog">
       <GenericInputs
         v-model="fab"
         :schema="schema"
@@ -35,7 +35,7 @@
     </q-dialog>
 
     <!-- Ein Dialog pro Seite: Übersicht/Bearbeiten des ausgewählten Stoffes -->
-    <q-dialog v-model="showDialog" v-if="dialogModel">
+    <q-dialog v-model="showDialog" v-if="dialogModel" class="entity-form-dialog">
       <GenericInputs
         v-model="dialogModel"
         :schema="schema"

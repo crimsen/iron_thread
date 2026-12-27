@@ -27,7 +27,7 @@
       :label="deleting ? t('common.deleting') : t('common.saving')"
     />
 
-    <q-dialog v-model="showAddProjectDialog">
+    <q-dialog v-model="showAddProjectDialog" class="entity-form-dialog">
       <GenericInputs
         v-model="fab"
         :schema="schema"
@@ -40,7 +40,7 @@
     </q-dialog>
 
     <!-- Ein Dialog pro Seite: Übersicht/Bearbeiten des ausgewählten Projekts -->
-    <q-dialog v-model="showDialog" v-if="dialogModel">
+    <q-dialog v-model="showDialog" v-if="dialogModel" class="entity-form-dialog">
       <GenericInputs
         v-model="dialogModel"
         :schema="schema"

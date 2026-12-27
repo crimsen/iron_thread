@@ -348,7 +348,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
     </q-page-sticky>
 
     <!-- Hinzufügen-Dialoge -->
-    <q-dialog v-model="showAddFabricDialog">
+    <q-dialog v-model="showAddFabricDialog" class="entity-form-dialog">
       <GenericInputs
         v-model="newFabric"
         :schema="fabricSchema"
@@ -359,7 +359,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
         :title="t('fabrics.new')"
       />
     </q-dialog>
-    <q-dialog v-model="showAddPatternDialog">
+    <q-dialog v-model="showAddPatternDialog" class="entity-form-dialog">
       <GenericInputs
         v-model="newPattern"
         :schema="patternSchema"
@@ -370,7 +370,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
         :title="t('patterns.new')"
       />
     </q-dialog>
-    <q-dialog v-model="showAddProjectDialog">
+    <q-dialog v-model="showAddProjectDialog" class="entity-form-dialog">
       <GenericInputs
         v-model="newProject"
         :schema="projectSchema"

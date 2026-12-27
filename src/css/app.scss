@@ -476,12 +476,20 @@ $colors: (
   .dialog-field--wide {
     grid-column: 1 / -1;
   }
+}
 
-  // Breiterer Dialog auf dem Desktop, damit zwei Spalten passen, ohne den Viewport zu füllen.
-  .q-dialog .q-card.glass {
-    width: min(760px, calc(100vw - 64px));
+// Only entity create/edit forms opt in; confirmations and compact pickers keep
+// Quasar's normal dialog width.
+@media (min-width: $breakpoint-sm-min) {
+  .q-dialog.entity-form-dialog .q-dialog__inner--minimized > .generic-inputs-wrapper {
+    width: min(840px, calc(100vw - 64px));
     min-width: 0;
-    max-width: 760px;
+    max-width: 840px;
+  }
+
+  .q-dialog.entity-form-dialog .q-card.glass {
+    max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 48px);
   }
 }
 
