@@ -452,6 +452,19 @@ const inboxPath = async (jobId: string): Promise<string> => {
 };
 
 /**
+ * Remove a staged inbox archive (best effort) — used when a prepare is abandoned.
+ * @param jobId Job id returned by {@link stageBackupFile}.
+ */
+export const discardStagedBackup = async (jobId: string): Promise<void> => {
+  try {
+    const { remove } = await import('@tauri-apps/plugin-fs');
+    await remove(await inboxPath(jobId));
+  } catch {
+    /* ignore cleanup errors */
+  }
+};
+
+/**
  * Validate a staged archive without touching the live data and return its preview.
  *
  * On failure the staged inbox file is deleted (best effort) so a retry starts clean.
@@ -462,14 +475,26 @@ export const commitRestore = async (jobId: string): Promise<RestorePreview> => {
   try {
     return await invoke<RestorePreview>('import_backup', { jobId });
   } catch (e) {
-    try {
-      const { remove } = await import('@tauri-apps/plugin-fs');
-      await remove(await inboxPath(jobId));
-    } catch {
-      /* ignore cleanup errors */
-    }
+    await discardStagedBackup(jobId);
     throw e;
   }
+};
+
+/** A backup chosen and prepared natively on desktop. */
+export interface PickedRestore {
+  /** Job id of the prepared restore. */
+  jobId: string;
+  /** Validated metadata preview shown before restoring. */
+  preview: RestorePreview;
+}
+
+/**
+ * Desktop only: open the native file picker, stage and validate the chosen backup,
+ * and return its job id + preview. Returns `null` when the user cancels the picker.
+ */
+export const pickRestoreBackup = async (): Promise<PickedRestore | null> => {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<PickedRestore | null>('pick_restore_backup');
 };
 
 /**

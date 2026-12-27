@@ -61,12 +61,15 @@ pub fn run() {
             // Recover an interrupted/finished restore BEFORE migrations run: a confirmed
             // journal must swap the live data in (or roll back) before `mode=rwc` opens
             // the DB, otherwise SQLite could create an empty file over a broken state.
+            // Fail closed: an uncertain recovery state must abort startup rather than
+            // let DB init / orphan cleanup run over possibly-broken data.
             if let Err(e) =
                 crate::commands::restore_commands::recover_pending_restore(
                     app.handle(),
                 )
             {
                 log::error!("recover_pending_restore failed: {}", e);
+                return Err(e.into());
             }
 
             let db = tauri::async_runtime::block_on(database::init(app))?;
@@ -109,6 +112,8 @@ pub fn run() {
             commands::file_commands::process_photo,
             commands::debug_commands::export_debug_logs,
             commands::backup_commands::export_backup,
+            #[cfg(desktop)]
+            commands::restore_commands::pick_restore_backup,
             commands::restore_commands::import_backup,
             commands::restore_commands::confirm_restore,
             commands::restore_commands::cancel_restore,

@@ -113,7 +113,9 @@
         {{ t('settings.backup') }}
       </q-card-section>
       <q-card-section class="q-pt-none column q-gutter-sm">
-        <div class="field-caption">{{ t('settings.backupHint') }}</div>
+        <div class="field-caption">
+          {{ desktop ? t('settings.backupHintDesktop') : t('settings.backupHint') }}
+        </div>
         <q-btn
           :label="t('settings.backupCreate')"
           icon="backup"
@@ -137,7 +139,9 @@
 
         <q-separator class="q-my-sm" />
 
-        <div class="field-caption">{{ t('settings.restoreHint') }}</div>
+        <div class="field-caption">
+          {{ desktop ? t('settings.restoreHintDesktop') : t('settings.restoreHint') }}
+        </div>
         <q-btn
           :label="t('settings.restore')"
           icon="restore"
@@ -160,6 +164,7 @@
           />
         </div>
         <q-file
+          v-if="!desktop"
           ref="restoreFile"
           v-model="restoreFileModel"
           class="hidden-file-input"
@@ -199,7 +204,7 @@
             flat
             no-caps
             :label="t('settings.restoreBeforeBackup')"
-            :disable="restoreRunning"
+            :disable="restoreRunning || backupRunning"
             @click="createBackup"
           />
           <div>
@@ -208,6 +213,7 @@
               no-caps
               :label="t('settings.restoreCancel')"
               data-restore-action="cancel"
+              :disable="restoreRunning || backupRunning"
               @click="cancelRestore"
             />
             <q-btn
@@ -217,6 +223,7 @@
               :label="t('settings.restoreConfirm')"
               data-restore-action="confirm"
               :loading="restoreRunning"
+              :disable="restoreRunning || backupRunning"
               @click="confirmRestore"
             />
           </div>
@@ -239,8 +246,16 @@ import type { ThemeMode } from 'src/stores/settingsStore';
 import { saveSettings } from 'src/utils/settings';
 import { applySystemBarIcons } from 'src/utils/systemBars';
 import { applyOrientation, supportsOrientation } from 'src/utils/orientation';
-import { commitRestore, exportBackup, shareFile, stageBackupFile } from 'src/utils';
+import {
+  commitRestore,
+  discardStagedBackup,
+  exportBackup,
+  pickRestoreBackup,
+  shareFile,
+  stageBackupFile,
+} from 'src/utils';
 import type { RestorePreview } from 'src/utils';
+import { isNativeDesktop } from 'src/utils/nativeDesktop';
 
 const $q = useQuasar();
 const { t, locale } = useI18n();
@@ -330,7 +345,7 @@ const backupPhaseLabel = computed(() => {
 });
 
 const createBackup = async () => {
-  if (backupRunning.value) return;
+  if (backupRunning.value || restoreRunning.value) return;
   backupRunning.value = true;
   backupPhase.value = 'snapshot';
   backupCurrentBytes.value = 0;
@@ -374,6 +389,9 @@ onUnmounted(() => unlistenProgress?.());
 // ── Restore ─────────────────────────────────────────────────────────────────
 type RestorePhase = 'extract' | 'validate' | 'migrate' | 'done';
 
+// Desktop picks + prepares the backup natively; mobile stages a picked file.
+const desktop = isNativeDesktop();
+
 const restoreFile = ref<{ pickFiles: () => void } | null>(null);
 const restoreFileModel = ref<File | null>(null);
 const restoreRunning = ref(false);
@@ -382,8 +400,11 @@ const restoreCurrentBytes = ref(0);
 const restoreTotalBytes = ref(0);
 const restoreDialogOpen = ref(false);
 const restorePreview = ref<RestorePreview | null>(null);
-const restoreJobId = ref<string | null>(null);
 let unlistenRestore: (() => void) | null = null;
+// The prepared job this page owns; cancelled when abandoned, unless confirming.
+let ownedJobId: string | null = null;
+let confirmInFlight = false;
+let unmounted = false;
 
 const restorePhaseLabel = computed(() => {
   const labels: Record<RestorePhase, string> = {
@@ -398,14 +419,87 @@ const restorePhaseLabel = computed(() => {
 const formatBackupDate = (ms: number): string =>
   new Date(ms).toLocaleString(locale.value === 'de' ? 'de-DE' : 'en-US');
 
-/** Open the hidden file picker (the button stays a plain action). */
-const pickRestoreFile = () => restoreFile.value?.pickFiles();
+/** Invoke `cancel_restore` for a job id. */
+const cancelRestoreJob = async (jobId: string): Promise<void> => {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('cancel_restore', { jobId });
+};
+
+/** Best-effort release of the owned job (never while a confirm is in flight). */
+const releaseOwnedJob = () => {
+  const jobId = ownedJobId;
+  if (!jobId || confirmInFlight) return;
+  ownedJobId = null;
+  void cancelRestoreJob(jobId).catch((e) => {
+    console.warn('releaseOwnedJob: could not cancel the staged restore', e);
+  });
+};
+
+/** Listen for `restore-progress` and mirror it into the shared progress UI. */
+const listenRestoreProgress = async () => {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<{
+    phase: RestorePhase;
+    currentBytes: number;
+    totalBytes: number;
+  }>('restore-progress', ({ payload }) => {
+    restorePhase.value = payload.phase;
+    restoreCurrentBytes.value = payload.currentBytes;
+    restoreTotalBytes.value = payload.totalBytes;
+  });
+};
+
+/** Adopt a prepared job and show its preview; release it if the page is gone. */
+const adoptPreparedJob = (jobId: string, preview: RestorePreview) => {
+  ownedJobId = jobId;
+  if (unmounted) {
+    releaseOwnedJob();
+    return;
+  }
+  restorePreview.value = preview;
+  restoreDialogOpen.value = true;
+};
+
+/** Open the restore picker: native on desktop, the hidden file input on mobile. */
+const pickRestoreFile = async () => {
+  if (restoreRunning.value || restoreDialogOpen.value || backupRunning.value) return;
+  if (desktop) {
+    await pickDesktopBackup();
+  } else {
+    restoreFile.value?.pickFiles();
+  }
+};
 
 const onRestoreFilePicked = async (file: File | null) => {
   if (!file || restoreRunning.value) return;
   await runImport(file);
 };
 
+/** Desktop: choose + prepare a backup natively. */
+const pickDesktopBackup = async () => {
+  restoreRunning.value = true;
+  restorePhase.value = 'extract';
+  restoreCurrentBytes.value = 0;
+  restoreTotalBytes.value = 0;
+
+  try {
+    unlistenRestore = await listenRestoreProgress();
+    const picked = await pickRestoreBackup();
+    if (!picked) return; // picker dismissed: quiet, nothing prepared
+    adoptPreparedJob(picked.jobId, picked.preview);
+  } catch (e) {
+    console.warn('pickDesktopBackup failed', e);
+    if (!unmounted) {
+      Notify.create({ type: 'negative', message: t('settings.restoreFailed') });
+    }
+  } finally {
+    unlistenRestore?.();
+    unlistenRestore = null;
+    restoreRunning.value = false;
+  }
+};
+
+/** Mobile: stage the picked file into the cache inbox, then prepare it. */
 const runImport = async (file: File) => {
   restoreRunning.value = true;
   restorePhase.value = 'extract';
@@ -413,24 +507,20 @@ const runImport = async (file: File) => {
   restoreTotalBytes.value = 0;
 
   try {
-    const { listen } = await import('@tauri-apps/api/event');
-    unlistenRestore = await listen<{
-      phase: RestorePhase;
-      currentBytes: number;
-      totalBytes: number;
-    }>('restore-progress', ({ payload }) => {
-      restorePhase.value = payload.phase;
-      restoreCurrentBytes.value = payload.currentBytes;
-      restoreTotalBytes.value = payload.totalBytes;
-    });
+    unlistenRestore = await listenRestoreProgress();
 
     const jobId = await stageBackupFile(file);
-    restoreJobId.value = jobId;
-    restorePreview.value = await commitRestore(jobId);
-    restoreDialogOpen.value = true;
+    if (unmounted) {
+      // Staged but never prepared: drop the inbox file, no job to release.
+      await discardStagedBackup(jobId);
+      return;
+    }
+    adoptPreparedJob(jobId, await commitRestore(jobId));
   } catch (e) {
     console.warn('runImport failed', e);
-    Notify.create({ type: 'negative', message: t('settings.restoreFailed') });
+    if (!unmounted) {
+      Notify.create({ type: 'negative', message: t('settings.restoreFailed') });
+    }
   } finally {
     unlistenRestore?.();
     unlistenRestore = null;
@@ -438,37 +528,64 @@ const runImport = async (file: File) => {
   }
 };
 
-const cancelRestore = () => {
-  restoreDialogOpen.value = false;
-  restorePreview.value = null;
-  if (restoreJobId.value) {
-    void import('@tauri-apps/api/core').then(({ invoke }) => invoke('cancel_restore'));
-    restoreJobId.value = null;
+const cancelRestore = async () => {
+  // Shared in-flight guard: never overlap a confirm/cancel.
+  if (restoreRunning.value || confirmInFlight) return;
+  const jobId = ownedJobId;
+  if (!jobId) {
+    restoreDialogOpen.value = false;
+    restorePreview.value = null;
+    return;
+  }
+  restoreRunning.value = true;
+  try {
+    await cancelRestoreJob(jobId);
+    ownedJobId = null;
+    restoreDialogOpen.value = false;
+    restorePreview.value = null;
+  } catch (e) {
+    // Keep the pending id and dialog so the user can retry; never pretend success.
+    console.warn('cancelRestore failed', e);
+    Notify.create({ type: 'negative', message: t('settings.restoreCancelFailed') });
+  } finally {
+    restoreRunning.value = false;
   }
 };
 
 const confirmRestore = async () => {
+  const jobId = ownedJobId;
+  // Shared in-flight guard, and never race a running pre-restore backup.
+  if (!jobId || restoreRunning.value || backupRunning.value) return;
   restoreRunning.value = true;
+  confirmInFlight = true;
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    await invoke<boolean>('confirm_restore');
+    await invoke<boolean>('confirm_restore', { jobId });
     // The data is already replaced in-process; reload so all stores and the
     // settings store re-read the restored data.
+    ownedJobId = null;
     restoreDialogOpen.value = false;
     unlistenRestore?.();
     unlistenRestore = null;
     Notify.create({ type: 'positive', message: t('settings.restoreDone') });
     window.location.reload?.();
   } catch (e) {
+    // Keep ownership + preview so the user can retry or cancel explicitly; the
+    // backend journal may still be prepared and would otherwise block restores.
     console.warn('confirmRestore failed', e);
-    restoreDialogOpen.value = false;
     Notify.create({ type: 'negative', message: t('settings.restoreFailed') });
   } finally {
+    confirmInFlight = false;
     restoreRunning.value = false;
   }
 };
 
-onUnmounted(() => unlistenRestore?.());
+onUnmounted(() => {
+  unmounted = true;
+  unlistenRestore?.();
+  unlistenRestore = null;
+  releaseOwnedJob();
+});
 </script>
 
 <style lang="scss" scoped>

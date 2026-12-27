@@ -331,6 +331,8 @@ export default {
     backup: 'Backup & Restore',
     backupCreate: 'Create backup',
     backupHint: 'Creates a backup of the database, photos and settings and opens the share menu.',
+    backupHintDesktop:
+      'Creates a backup of the database, photos and settings and saves it to a location you choose.',
     backupPhaseSnapshot: 'Database',
     backupPhaseMedia: 'Files',
     backupPhaseSettings: 'Settings',
@@ -341,6 +343,8 @@ export default {
     restore: 'Restore',
     restoreHint:
       'Restore a backup from a .tar.xz file. Warning: all current data will be replaced.',
+    restoreHintDesktop:
+      'Choose a backup file (.tar.xz). Warning: all current data will be replaced.',
     restorePhaseExtract: 'Extracting',
     restorePhaseValidate: 'Validating',
     restorePhaseMigrate: 'Applying',
@@ -358,5 +362,6 @@ export default {
     restoreBeforeBackup: 'Back up current state first',
     restoreDone: 'Data restored',
     restoreFailed: 'Could not restore the backup.',
+    restoreCancelFailed: 'Could not cancel the restore.',
   },
 };

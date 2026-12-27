@@ -54,6 +54,11 @@ xz-native = "1.4.0"
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-dialog = "2"
 
+# O_NONBLOCK for opening the desktop restore source (a FIFO must not block while the
+# restore lock is held). Already in the lock via tauri; desktop-Unix only.
+[target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
+libc = "0.2"
+
 # On-device testing uses `cargo tauri android dev`, which builds the dev profile. Without
 # this, the `image` decode/resize runs at opt-level 0 and photo processing takes ~20x
 # longer than in release. Optimizing dependencies keeps dev builds usable; the app crate

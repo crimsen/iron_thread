@@ -334,6 +334,8 @@ export default {
     backupCreate: 'Backup erstellen',
     backupHint:
       'Erstellt eine Sicherung von Datenbank, Fotos und Einstellungen und öffnet das Teilen-Menü.',
+    backupHintDesktop:
+      'Erstellt eine Sicherung von Datenbank, Fotos und Einstellungen und speichert sie an einem Ort deiner Wahl.',
     backupPhaseSnapshot: 'Datenbank',
     backupPhaseMedia: 'Dateien',
     backupPhaseSettings: 'Einstellungen',
@@ -344,6 +346,8 @@ export default {
     restore: 'Wiederherstellen',
     restoreHint:
       'Stelle ein Backup aus einer .tar.xz-Datei wieder her. Achtung: Alle aktuellen Daten werden dabei ersetzt.',
+    restoreHintDesktop:
+      'Wähle eine Backup-Datei (.tar.xz) aus. Achtung: Alle aktuellen Daten werden dabei ersetzt.',
     restorePhaseExtract: 'Entpacken',
     restorePhaseValidate: 'Prüfen',
     restorePhaseMigrate: 'Übernehmen',
@@ -361,5 +365,6 @@ export default {
     restoreBeforeBackup: 'Aktuellen Stand zuerst sichern',
     restoreDone: 'Daten wiederhergestellt',
     restoreFailed: 'Backup konnte nicht wiederhergestellt werden.',
+    restoreCancelFailed: 'Wiederherstellen konnte nicht abgebrochen werden.',
   },
 };
