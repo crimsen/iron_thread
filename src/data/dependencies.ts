@@ -1198,6 +1198,12 @@ export const dependencies: Dependency[] = [
     ecosystem: 'cargo',
   },
   {
+    name: 'gethostname',
+    version: '1.1.0',
+    license: 'Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
     name: 'getrandom',
     version: '0.2.17',
     license: 'MIT OR Apache-2.0',
@@ -1396,6 +1402,12 @@ export const dependencies: Dependency[] = [
     ecosystem: 'cargo',
   },
   {
+    name: 'hyper-rustls',
+    version: '0.27.10',
+    license: 'Apache-2.0 OR ISC OR MIT',
+    ecosystem: 'cargo',
+  },
+  {
     name: 'hyper-util',
     version: '0.1.21',
     license: 'MIT',
@@ -1535,7 +1547,7 @@ export const dependencies: Dependency[] = [
   },
   {
     name: 'iron_thread',
-    version: '1.1.0',
+    version: '1.2.0',
     license: 'MIT',
     ecosystem: 'cargo',
   },
@@ -1651,6 +1663,18 @@ export const dependencies: Dependency[] = [
     name: 'jni',
     version: '0.21.1',
     license: 'MIT/Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'jni',
+    version: '0.22.4',
+    license: 'MIT OR Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'jni-macros',
+    version: '0.22.4',
+    license: 'MIT OR Apache-2.0',
     ecosystem: 'cargo',
   },
   {
@@ -1961,6 +1985,12 @@ export const dependencies: Dependency[] = [
   },
   {
     name: 'nix',
+    version: '0.31.4',
+    license: 'MIT',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'nix',
     version: '0.32.0',
     license: 'MIT',
     ecosystem: 'cargo',
@@ -2176,6 +2206,12 @@ export const dependencies: Dependency[] = [
     ecosystem: 'cargo',
   },
   {
+    name: 'openssl-probe',
+    version: '0.2.2',
+    license: 'MIT OR Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
     name: 'option-ext',
     version: '0.2.0',
     license: 'MPL-2.0',
@@ -2191,6 +2227,12 @@ export const dependencies: Dependency[] = [
     name: 'ordered-stream',
     version: '0.2.0',
     license: 'MIT OR Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'os_info',
+    version: '3.15.0',
+    license: 'MIT',
     ecosystem: 'cargo',
   },
   {
@@ -2608,8 +2650,26 @@ export const dependencies: Dependency[] = [
     ecosystem: 'cargo',
   },
   {
+    name: 'rustls-native-certs',
+    version: '0.8.4',
+    license: 'Apache-2.0 OR ISC OR MIT',
+    ecosystem: 'cargo',
+  },
+  {
     name: 'rustls-pki-types',
     version: '1.16.0',
+    license: 'MIT OR Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'rustls-platform-verifier',
+    version: '0.7.1',
+    license: 'MIT OR Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'rustls-platform-verifier-android',
+    version: '0.2.0',
     license: 'MIT OR Apache-2.0',
     ecosystem: 'cargo',
   },
@@ -2635,6 +2695,12 @@ export const dependencies: Dependency[] = [
     name: 'same-file',
     version: '1.0.6',
     license: 'Unlicense/MIT',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'schannel',
+    version: '0.1.30',
+    license: 'MIT',
     ecosystem: 'cargo',
   },
   {
@@ -2730,6 +2796,18 @@ export const dependencies: Dependency[] = [
   {
     name: 'sea-schema-derive',
     version: '0.3.0',
+    license: 'MIT OR Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'security-framework',
+    version: '3.7.0',
+    license: 'MIT OR Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'security-framework-sys',
+    version: '2.17.0',
     license: 'MIT OR Apache-2.0',
     ecosystem: 'cargo',
   },
@@ -2854,6 +2932,12 @@ export const dependencies: Dependency[] = [
     ecosystem: 'cargo',
   },
   {
+    name: 'simd_cesu8',
+    version: '1.2.0',
+    license: 'Apache-2.0 OR MIT',
+    ecosystem: 'cargo',
+  },
+  {
     name: 'simd_helpers',
     version: '0.1.1',
     license: 'MIT',
@@ -2863,6 +2947,12 @@ export const dependencies: Dependency[] = [
     name: 'simd-adler32',
     version: '0.3.10',
     license: 'MIT',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'simdutf8',
+    version: '0.1.5',
+    license: 'MIT OR Apache-2.0',
     ecosystem: 'cargo',
   },
   {
@@ -3040,6 +3130,12 @@ export const dependencies: Dependency[] = [
     ecosystem: 'cargo',
   },
   {
+    name: 'sys-locale',
+    version: '0.3.2',
+    license: 'MIT OR Apache-2.0',
+    ecosystem: 'cargo',
+  },
+  {
     name: 'system-deps',
     version: '7.0.8',
     license: 'MIT OR Apache-2.0',
@@ -3132,6 +3228,18 @@ export const dependencies: Dependency[] = [
   {
     name: 'tauri-plugin-opener',
     version: '2.7.3',
+    license: 'Apache-2.0 OR MIT',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'tauri-plugin-orientation',
+    version: '0.1.0',
+    license: 'UNKNOWN',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'tauri-plugin-os',
+    version: '2.4.0',
     license: 'Apache-2.0 OR MIT',
     ecosystem: 'cargo',
   },
@@ -3277,6 +3385,12 @@ export const dependencies: Dependency[] = [
     name: 'tokio-macros',
     version: '2.7.2',
     license: 'MIT',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'tokio-rustls',
+    version: '0.26.6',
+    license: 'MIT OR Apache-2.0',
     ecosystem: 'cargo',
   },
   {
@@ -3613,6 +3727,12 @@ export const dependencies: Dependency[] = [
     name: 'webkit2gtk-sys',
     version: '3.1.0',
     license: 'MIT',
+    ecosystem: 'cargo',
+  },
+  {
+    name: 'webpki-root-certs',
+    version: '1.0.9',
+    license: 'CDLA-Permissive-2.0',
     ecosystem: 'cargo',
   },
   {
