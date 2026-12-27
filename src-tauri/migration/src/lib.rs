@@ -14,6 +14,7 @@ mod m20261207_000003_add_fabric_hidden;
 mod m20261226_000001_add_pattern_sizes_notes;
 mod m20261226_000002_add_pattern_x_project_size;
 mod m20261226_000003_add_project_notes;
+mod m20261227_000001_add_file_display_name;
 
 pub struct Migrator;
 
@@ -35,6 +36,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261226_000001_add_pattern_sizes_notes::Migration),
             Box::new(m20261226_000002_add_pattern_x_project_size::Migration),
             Box::new(m20261226_000003_add_project_notes::Migration),
+            Box::new(m20261227_000001_add_file_display_name::Migration),
         ]
     }
 }

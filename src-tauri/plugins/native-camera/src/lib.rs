@@ -25,6 +25,15 @@ pub struct TakePictureResponse {
     pub path: String,
 }
 
+/// Response from copying a `content://` URI: the local cache path plus the
+/// provider's DISPLAY_NAME, when it could be read (a hint for the UI's display name).
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct CopyContentUriResponse {
+    pub path: String,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
 /// Access to the native camera, managed as app state by the plugin.
 pub struct NativeCamera<R: Runtime> {
     #[cfg(mobile)]
@@ -39,12 +48,13 @@ pub trait NativeCameraExt<R: Runtime> {
 }
 
 impl<R: Runtime> NativeCamera<R> {
-    /// Copy a `content://` URI into the app cache and return its local path.
+    /// Copy a `content://` URI into the app cache and return its local path plus the
+    /// provider's display name (if readable).
     /// Android-only in practice; other platforms have no content resolver.
     pub fn copy_content_uri_to_cache(
         &self,
         uri: &str,
-    ) -> Result<TakePictureResponse, String> {
+    ) -> Result<CopyContentUriResponse, String> {
         #[cfg(mobile)]
         {
             self.handle
@@ -131,13 +141,14 @@ async fn share_file<R: Runtime>(
     }
 }
 
-/// Copy a `content://` URI into the app cache and return its local path, so a file
-/// handed over by another app can be read like a normal file.
+/// Copy a `content://` URI into the app cache and return its local path and the
+/// provider's display name, so a file handed over by another app can be read like a
+/// normal file and shown under its original name.
 #[tauri::command]
 async fn copy_content_uri_to_cache<R: Runtime>(
     app: tauri::AppHandle<R>,
     uri: String,
-) -> Result<TakePictureResponse, String> {
+) -> Result<CopyContentUriResponse, String> {
     app.native_camera().copy_content_uri_to_cache(&uri)
 }
 

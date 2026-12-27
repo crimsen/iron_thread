@@ -63,6 +63,12 @@ async fn migrations_up_down_up_are_valid() {
         "project.notes missing: {project_cols:?}"
     );
 
+    let file_cols = columns(&db, "file").await;
+    assert!(
+        file_cols.iter().any(|c| c == "display_name"),
+        "file.display_name missing: {file_cols:?}"
+    );
+
     // Exercises every `down()` too — the same ALTER restrictions apply there.
     Migrator::down(&db, None)
         .await

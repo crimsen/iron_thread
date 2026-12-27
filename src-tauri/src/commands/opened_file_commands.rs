@@ -13,15 +13,17 @@ use tauri::AppHandle;
 use tauri::{Emitter, Manager, Url};
 
 // Used by `stage_pattern_pdf` on every platform (the desktop build included).
-use crate::dtos::pdf_import::store_local_pdf;
+use crate::dtos::pdf_import::{store_local_pdf, StagedPdf};
 
-/// Staged, not-yet-assigned PDF paths received from the OS.
+/// Staged, not-yet-assigned PDFs received from the OS (path + optional name hint).
 #[derive(Default)]
-pub struct OpenedFiles(pub Mutex<Vec<String>>);
+pub struct OpenedFiles(pub Mutex<Vec<StagedPdf>>);
 
-/// Drain all staged paths (the single delivery path to the frontend).
+/// Drain all staged entries (the single delivery path to the frontend).
 #[tauri::command]
-pub fn take_opened_files(state: tauri::State<'_, OpenedFiles>) -> Vec<String> {
+pub fn take_opened_files(
+    state: tauri::State<'_, OpenedFiles>,
+) -> Vec<StagedPdf> {
     std::mem::take(&mut *state.0.lock().unwrap())
 }
 
@@ -49,7 +51,13 @@ pub fn stage_opened_urls(app: &AppHandle, urls: Vec<Url>) {
                 // manager, share). A real cross-app share relies on the sender
                 // granting read access (`Intent.FLAG_GRANT_READ_URI_PERMISSION`).
                 "content" => {
-                    push_pending(&app, url.as_str());
+                    push_pending(
+                        &app,
+                        StagedPdf {
+                            path: url.as_str().to_string(),
+                            name: None,
+                        },
+                    );
                     continue;
                 }
                 _ => {
@@ -62,7 +70,7 @@ pub fn stage_opened_urls(app: &AppHandle, urls: Vec<Url>) {
                 }
             };
             match staged {
-                Ok(path) => push_pending(&app, &path),
+                Ok(entry) => push_pending(&app, entry),
                 Err(code) => {
                     log::warn!("opened files: staging failed ({})", code)
                 }
@@ -76,13 +84,13 @@ pub fn stage_opened_urls(app: &AppHandle, urls: Vec<Url>) {
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
-fn push_pending(app: &AppHandle, value: &str) {
+fn push_pending(app: &AppHandle, entry: StagedPdf) {
     if let Some(state) = app.try_state::<OpenedFiles>() {
-        state.0.lock().unwrap().push(value.to_string());
+        state.0.lock().unwrap().push(entry);
     }
 }
 
-/// Stage a local PDF into `$APPDATA/pattern` and return the staged absolute path.
+/// Stage a local PDF into `$APPDATA/pattern` and return the staged path (+ name hint).
 ///
 /// Used for a `content://` URI that the frontend already copied into the app cache
 /// (see {@link stage_opened_urls}). Validates like every other import path.
@@ -90,6 +98,6 @@ fn push_pending(app: &AppHandle, value: &str) {
 pub async fn stage_pattern_pdf(
     app: AppHandle,
     path: String,
-) -> Result<String, String> {
+) -> Result<StagedPdf, String> {
     store_local_pdf(&app, std::path::Path::new(&path)).await
 }

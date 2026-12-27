@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use serde::Serialize;
 use tauri::{AppHandle, Manager, Url};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
@@ -27,6 +28,17 @@ const PDF_TRAILER_SEARCH_BYTES: usize = 2048;
 const MAX_REDIRECTS: usize = 5;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
+/// Longest display name hint we accept (characters, not bytes).
+const MAX_NAME_CHARS: usize = 200;
+
+/// A staged PDF plus the original file name it was derived from (a hint for the
+/// UI's display name). The stored file itself stays `<uuid>.pdf`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedPdf {
+    pub path: String,
+    pub name: Option<String>,
+}
 
 /// Stable error codes. The frontend maps them to localized, plain-language text;
 /// never surface these strings or the URL to the user.
@@ -67,6 +79,86 @@ pub fn validate_pdf(len: u64, head: &[u8], tail: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Minimal percent-decoder (`%XX` → byte), enough for file names in URLs and
+/// `Content-Disposition` headers. Invalid escapes are kept verbatim.
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hi, lo) {
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Reduce a raw candidate (URL segment or header value) to a safe display name:
+/// percent-decode, keep only the final path segment, drop control characters, trim
+/// and cap the length. `None` when nothing sensible remains.
+fn sanitize_name(raw: &str) -> Option<String> {
+    let decoded = percent_decode(raw.trim());
+    // A name never carries a path separator — take the last segment either way.
+    let segment = decoded
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(decoded.as_str());
+    let cleaned: String = segment.chars().filter(|c| !c.is_control()).collect();
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() {
+        return None;
+    }
+    Some(cleaned.chars().take(MAX_NAME_CHARS).collect())
+}
+
+/// File name from a `Content-Disposition` header, preferring the RFC 5987
+/// `filename*` form, then plain `filename`. Values are percent/quote-decoded.
+fn name_from_content_disposition(value: &str) -> Option<String> {
+    let lower = value.to_ascii_lowercase();
+    if let Some(pos) = lower.find("filename*=") {
+        let rest = &value[pos + "filename*=".len()..];
+        let rest = rest.split(';').next().unwrap_or(rest).trim();
+        let rest = rest.trim_matches('"');
+        // `filename*=charset'lang'value` — keep only the (encoded) value.
+        let encoded = rest.rsplit('\'').next().unwrap_or(rest);
+        if let Some(name) = sanitize_name(encoded) {
+            return Some(name);
+        }
+    }
+    if let Some(pos) = lower.find("filename=") {
+        let rest = &value[pos + "filename=".len()..];
+        let rest = rest.split(';').next().unwrap_or(rest).trim();
+        return sanitize_name(rest.trim_matches('"'));
+    }
+    None
+}
+
+/// Last non-empty segment of the URL path, percent-decoded (query/fragment are
+/// already excluded by the `Url` type).
+fn name_from_url(url: &Url) -> Option<String> {
+    url.path_segments()
+        .into_iter()
+        .flatten()
+        .rfind(|segment| !segment.is_empty())
+        .and_then(sanitize_name)
+}
+
+/// Best-effort display name for a URL import: prefer the `Content-Disposition`
+/// file name, otherwise the last URL segment.
+fn derive_name(content_disposition: Option<&str>, url: &Url) -> Option<String> {
+    content_disposition
+        .and_then(name_from_content_disposition)
+        .or_else(|| name_from_url(url))
+}
+
 /// Directory that holds pattern PDFs (`$APPDATA/pattern`).
 fn pattern_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
@@ -76,11 +168,12 @@ fn pattern_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Download the PDF behind `url` and store it as `$APPDATA/pattern/<uuid>.pdf`.
-/// Returns the absolute path. On any failure nothing is left behind.
+/// Returns the absolute path plus a best-effort display name hint. On any failure
+/// nothing is left behind.
 pub async fn import_from_url(
     app: &AppHandle,
     url: &str,
-) -> Result<String, String> {
+) -> Result<StagedPdf, String> {
     let parsed = Url::parse(url).map_err(|_| INVALID_URL.to_string())?;
     if !is_supported_scheme(&parsed) {
         return Err(INVALID_URL.to_string());
@@ -93,26 +186,35 @@ pub async fn import_from_url(
 
     // Same directory as the final file, so the success path is a cheap rename.
     let temp = dir.join(format!(".import-{}.tmp", uuid::Uuid::new_v4()));
-    if let Err(code) = download_to(&parsed, &temp, MAX_PDF_BYTES).await {
-        let _ = tokio::fs::remove_file(&temp).await;
-        return Err(code);
-    }
+    let content_disposition =
+        match download_to(&parsed, &temp, MAX_PDF_BYTES).await {
+            Ok(value) => value,
+            Err(code) => {
+                let _ = tokio::fs::remove_file(&temp).await;
+                return Err(code);
+            }
+        };
 
     let final_path = dir.join(format!("{}.pdf", uuid::Uuid::new_v4()));
     if tokio::fs::rename(&temp, &final_path).await.is_err() {
         let _ = tokio::fs::remove_file(&temp).await;
         return Err(SAVE_FAILED.to_string());
     }
-    Ok(final_path.to_string_lossy().into_owned())
+    let name = derive_name(content_disposition.as_deref(), &parsed);
+    Ok(StagedPdf {
+        path: final_path.to_string_lossy().into_owned(),
+        name,
+    })
 }
 
 /// Stream the response body into `target`, enforcing the size cap and the PDF check.
 /// `max_bytes` is a parameter (not the constant directly) so the cap has a test seam.
+/// Returns the raw `Content-Disposition` header (a display-name hint), if any.
 async fn download_to(
     url: &Url,
     target: &Path,
     max_bytes: u64,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
         .connect_timeout(CONNECT_TIMEOUT)
@@ -135,6 +237,11 @@ async fn download_to(
             return Err(TOO_LARGE.to_string());
         }
     }
+    let content_disposition = response
+        .headers()
+        .get(reqwest::header::CONTENT_DISPOSITION)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
     // An explicit HTML response is a login/error page, not a PDF.
     let is_html = response
         .headers()
@@ -176,7 +283,7 @@ async fn download_to(
         .await
         .map_err(|_| SAVE_FAILED.to_string())?;
     validate_pdf(total, &head, &tail)?;
-    Ok(())
+    Ok(content_disposition)
 }
 
 /// Read the last `max` bytes of a file.
@@ -200,7 +307,8 @@ async fn read_head(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
 }
 
 /// Store a PDF handed over by the OS (`file://` URL) as `$APPDATA/pattern/<uuid>.pdf`
-/// and return its absolute path. On any failure nothing is left behind.
+/// and return its absolute path plus the handed-over file's own name as a hint.
+/// On any failure nothing is left behind.
 ///
 /// The source is **copied**, not moved: on desktop the URL can point at the user's own
 /// file, and the startup orphan cleanup deletes staged files — moving (and then
@@ -211,7 +319,7 @@ async fn read_head(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
 pub async fn store_local_pdf(
     app: &AppHandle,
     source: &Path,
-) -> Result<String, String> {
+) -> Result<StagedPdf, String> {
     let meta = tokio::fs::metadata(source)
         .await
         .map_err(|_| NOT_PDF.to_string())?;
@@ -234,7 +342,13 @@ pub async fn store_local_pdf(
     tokio::fs::copy(source, &final_path)
         .await
         .map_err(|_| SAVE_FAILED.to_string())?;
-    Ok(final_path.to_string_lossy().into_owned())
+    let name = source
+        .file_name()
+        .and_then(|n| sanitize_name(&n.to_string_lossy()));
+    Ok(StagedPdf {
+        path: final_path.to_string_lossy().into_owned(),
+        name,
+    })
 }
 
 #[cfg(test)]
@@ -324,7 +438,7 @@ mod tests {
     async fn fetch(
         link: &str,
         max_bytes: u64,
-    ) -> (Result<(), String>, Vec<u8>) {
+    ) -> (Result<Option<String>, String>, Vec<u8>) {
         let target = std::env::temp_dir().join(format!(
             "iron-thread-import-test-{}.tmp",
             uuid::Uuid::new_v4()
@@ -343,7 +457,7 @@ mod tests {
         let (result, bytes) =
             fetch(&serve_once(body.clone(), "application/pdf"), MAX_PDF_BYTES)
                 .await;
-        assert_eq!(result, Ok(()));
+        assert_eq!(result, Ok(None));
         assert_eq!(bytes, body);
     }
 
@@ -373,5 +487,83 @@ mod tests {
         )
         .await;
         assert_eq!(no_trailer, Err(NOT_PDF.to_string()));
+    }
+
+    #[test]
+    fn sanitize_name_strips_paths_control_chars_and_caps_length() {
+        // Percent escapes decode …
+        assert_eq!(
+            sanitize_name("Schnitt%20Hose.pdf").as_deref(),
+            Some("Schnitt Hose.pdf")
+        );
+        // … only the final segment survives, either separator style.
+        assert_eq!(sanitize_name("/a/b/Name.pdf").as_deref(), Some("Name.pdf"));
+        assert_eq!(
+            sanitize_name("C:\\dir\\Name.pdf").as_deref(),
+            Some("Name.pdf")
+        );
+        // Control characters are dropped, surrounding whitespace trimmed.
+        assert_eq!(
+            sanitize_name("  Na\nme\t.pdf  ").as_deref(),
+            Some("Name.pdf")
+        );
+        // Nothing sensible → None.
+        assert!(sanitize_name("").is_none());
+        assert!(sanitize_name("   ").is_none());
+        assert!(sanitize_name("/").is_none());
+        // Long names are capped.
+        let long = "a".repeat(MAX_NAME_CHARS + 50);
+        assert_eq!(
+            sanitize_name(&long).map(|n| n.chars().count()),
+            Some(MAX_NAME_CHARS)
+        );
+    }
+
+    #[test]
+    fn name_from_content_disposition_prefers_rfc5987() {
+        assert_eq!(
+            name_from_content_disposition("attachment; filename=\"Hose.pdf\"")
+                .as_deref(),
+            Some("Hose.pdf")
+        );
+        // `filename*` wins over `filename`, with charset/language stripped.
+        assert_eq!(
+            name_from_content_disposition(
+                "attachment; filename=\"fallback.pdf\"; filename*=UTF-8''Schnitt%20Kleid.pdf"
+            )
+            .as_deref(),
+            Some("Schnitt Kleid.pdf")
+        );
+        // Empty/garbage values yield None.
+        assert!(name_from_content_disposition("attachment").is_none());
+        assert!(name_from_content_disposition("filename=\"\"").is_none());
+    }
+
+    #[test]
+    fn derive_name_falls_back_to_the_url_segment() {
+        // Content-Disposition wins …
+        assert_eq!(
+            derive_name(
+                Some("attachment; filename=\"from-header.pdf\""),
+                &url("https://example.com/from-url.pdf")
+            )
+            .as_deref(),
+            Some("from-header.pdf")
+        );
+        // … otherwise the last non-empty URL segment, query/fragment ignored.
+        assert_eq!(
+            derive_name(
+                None,
+                &url("https://example.com/dir/from-url.pdf?x=1#frag")
+            )
+            .as_deref(),
+            Some("from-url.pdf")
+        );
+        assert_eq!(
+            derive_name(None, &url("https://example.com/a%20b.pdf")).as_deref(),
+            Some("a b.pdf")
+        );
+        // Nothing sensible → None.
+        assert!(derive_name(None, &url("https://example.com/")).is_none());
     }
 }

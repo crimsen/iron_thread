@@ -163,7 +163,8 @@ class NativeCameraPlugin(private val activity: Activity) : Plugin(activity) {
 
     /**
      * Copy a `content://` URI (browser "open with", file manager, share) into the app
-     * cache and return its local path, so the app can read it like a normal file.
+     * cache and return its local path plus the provider's display name, so the app can
+     * read it like a normal file and show it under its original name.
      */
     @Command
     fun copyContentUriToCache(invoke: Invoke) {
@@ -177,12 +178,16 @@ class NativeCameraPlugin(private val activity: Activity) : Plugin(activity) {
         // back on it. The URI itself is never logged (it can leak user data).
         Thread {
             try {
-                val target = File(activity.cacheDir, "handoff-${UUID.randomUUID()}.${displayNameExtension(uri)}")
+                val name = displayName(uri)
+                val extension = name?.substringAfterLast('.', "")?.takeIf { it.isNotBlank() } ?: "bin"
+                val target = File(activity.cacheDir, "handoff-${UUID.randomUUID()}.$extension")
                 val input = activity.contentResolver.openInputStream(uri)
                 if (input == null) throw IOException("no stream for content URI")
                 input.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
                 activity.runOnUiThread {
-                    invoke.resolve(JSObject().apply { put("path", target.absolutePath) })
+                    val result = JSObject().apply { put("path", target.absolutePath) }
+                    if (name != null) result.put("name", name)
+                    invoke.resolve(result)
                 }
             } catch (e: Exception) {
                 activity.runOnUiThread { invoke.reject("Could not copy the shared file") }
@@ -190,16 +195,16 @@ class NativeCameraPlugin(private val activity: Activity) : Plugin(activity) {
         }.start()
     }
 
-    /** File extension from the provider's DISPLAY_NAME, or `bin` when unknown. */
-    private fun displayNameExtension(uri: Uri): String =
+    /** The provider's `OpenableColumns.DISPLAY_NAME` for a `content://` URI, or null. */
+    private fun displayName(uri: Uri): String? =
         try {
             activity.contentResolver
                 .query(uri, null, null, null, null)?.use { cursor ->
                     if (!cursor.moveToFirst()) return@use null
                     val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (index < 0) null else cursor.getString(index)?.substringAfterLast('.', "")
-                }?.takeIf { it.isNotBlank() } ?: "bin"
+                    if (index < 0) null else cursor.getString(index)
+                }
         } catch (e: Exception) {
-            "bin"
+            null
         }
 }
