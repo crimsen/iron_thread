@@ -1,0 +1,21 @@
+Versionshinweise 1.2.0 (Play Console, max. 500 Zeichen je Sprache)
+
+=== <de-DE> ===
+Neu:
+• Backup erstellen und wiederherstellen: alle Daten, Fotos und Einstellungen in einem Archiv.
+• Schnittmuster mit mehreren PDFs, eigenen Namen und Import per Link oder aus anderen Apps.
+• Größen pro Schnittmuster, ausgewählte Größe pro Projekt, mehrzeilige Notizen.
+• Bildschirmausrichtung wählbar.
+Behoben:
+• PDF-Vorschauen erscheinen zuverlässiger, fehlende werden nachgezogen.
+• „Kosten pro Stoff" besser lesbar; Formulare bleiben scrollbar.
+
+=== <en-US> ===
+New:
+• Create and restore a backup: all entries, photos and settings in one archive.
+• Patterns with several PDFs, custom names and import from a link or other apps.
+• Sizes per pattern, selected size per project, multi-line notes.
+• Screen orientation selectable.
+Fixed:
+• PDF previews appear more reliably and missing ones are backfilled.
+• "Cost per fabric" is easier to read; forms stay scrollable.
