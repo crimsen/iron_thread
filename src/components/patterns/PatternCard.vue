@@ -101,10 +101,10 @@ Clicking the card opens an edit dialog with the pattern's form.
 
 <script setup lang="ts">
 import type { Pattern } from 'src/types/extendedPattern';
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useSettingsStore } from 'src/stores/settingsStore';
-import { formatCurrency } from 'src/utils';
+import { ensurePdfThumbnail, formatCurrency } from 'src/utils';
 import GenericInputs from '../generic/GenericInputs.vue';
 import LoadingOverlay from '../generic/LoadingOverlay.vue';
 import PdfThumbnail from './PdfThumbnail.vue';
@@ -163,6 +163,12 @@ const cancel = () => {
 const deletePattern = async (pattern: Pattern) => {
   await emitDelete(pattern, showDialog);
 };
+
+// Heal missing thumbnails of this pattern's PDFs on mount, sequentially so several
+// PDFs are not rendered at once; the once-per-session guard dedupes pattern cards.
+onMounted(async () => {
+  for (const path of props.pattern.filePaths ?? []) await ensurePdfThumbnail(path);
+});
 </script>
 <style lang="scss" scoped>
 .card-fill {

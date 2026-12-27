@@ -5,7 +5,12 @@
       <q-item v-for="item in items" :key="item.path">
         <q-item-section avatar>
           <q-avatar rounded size="40px" @click="openPreview(item.path)">
-            <q-img v-if="thumbUrl(item.path)" :src="thumbUrl(item.path)!" fit="cover">
+            <q-img
+              v-if="thumbUrl(item.path)"
+              :key="pdfThumbnailVersion"
+              :src="thumbUrl(item.path)!"
+              fit="cover"
+            >
               <template v-slot:error>
                 <q-icon name="picture_as_pdf" size="22px" color="red" />
               </template>
@@ -157,12 +162,14 @@
  * @emits update:names - The display names, keyed by absolute path
  * @emits update:processing - Whether PDFs are currently being written/rendered
  */
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar, type QFile } from 'quasar';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import PdfPreview from 'src/components/patterns/PdfPreview.vue';
+import { pdfThumbnailVersion } from 'src/stores/pdfThumbnails';
 import {
+  ensurePdfThumbnail,
   generatePdfThumbnail,
   importPdfFromUrl,
   pdfThumbnailPath,
@@ -385,4 +392,11 @@ watch(
   },
   { immediate: true },
 );
+
+// Heal missing thumbnails of the listed PDFs (existing paths; new ones are rendered
+// on add). Sequential so several PDFs are not rendered at once; the pattern card may
+// overlap harmlessly thanks to the once-per-session guard.
+onMounted(async () => {
+  for (const { path } of items.value) await ensurePdfThumbnail(path);
+});
 </script>

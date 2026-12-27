@@ -1,4 +1,5 @@
 import { PHOTO_QUALITY_PRESETS, useSettingsStore } from 'src/stores/settingsStore';
+import { bumpPdfThumbnailVersion } from 'src/stores/pdfThumbnails';
 import type { Pattern } from 'src/types/extendedPattern';
 
 /**
@@ -147,6 +148,38 @@ export const generatePdfThumbnail = async (pdfPath: string): Promise<string | nu
  */
 export const pdfThumbnailPath = (pdfPath: string | null): string | null =>
   pdfPath && /\.pdf$/i.test(pdfPath) ? pdfPath.replace(/\.pdf$/i, '.thumb.png') : null;
+
+/** PDF paths whose thumbnail was already attempted this app session (loop guard). */
+const attemptedPdfThumbnails = new Set<string>();
+
+/**
+ * Heal a missing PDF thumbnail in the background: render the sidecar PNG when it is
+ * absent, at most once per path per app session — a PDF that cannot be rendered must
+ * not be retried on every render pass. Errors never throw.
+ * @returns `true` when this call found or created a thumbnail; `false` on a repeat
+ *   call in the same session (the path is already registered) or when it failed.
+ */
+export const ensurePdfThumbnail = async (pdfPath: string): Promise<boolean> => {
+  // Register before any await so a repeated call in the same session stays cheap.
+  if (attemptedPdfThumbnails.has(pdfPath)) return false;
+  attemptedPdfThumbnails.add(pdfPath);
+
+  const thumbPath = pdfThumbnailPath(pdfPath);
+  if (!thumbPath) return false;
+
+  try {
+    const { exists } = await import('@tauri-apps/plugin-fs');
+    if (await exists(thumbPath)) return true;
+  } catch (e) {
+    console.warn('ensurePdfThumbnail: could not check for the thumbnail', e);
+    return false;
+  }
+
+  if (!(await generatePdfThumbnail(pdfPath))) return false;
+  // Re-request the freshly written PNG in renderers whose q-img already failed.
+  bumpPdfThumbnailVersion();
+  return true;
+};
 
 /**
  * A staged PDF plus the original file name it was derived from (a best-effort hint

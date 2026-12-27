@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { setActivePinia, createPinia } from 'pinia';
+import type * as Utils from 'src/utils';
 import PatternCard from 'src/components/patterns/PatternCard.vue';
 import { usePatternStore } from 'src/stores/patternStore';
 import type { Pattern } from 'src/types/extendedPattern';
@@ -32,6 +33,12 @@ vi.mock('@tauri-apps/plugin-log', () => ({
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
   convertFileSrc: vi.fn(),
+}));
+
+// Keep the real `formatCurrency`, stub only the thumbnail heal (no real PDF render).
+vi.mock('src/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof Utils>()),
+  ensurePdfThumbnail: vi.fn(() => Promise.resolve(true)),
 }));
 
 // GenericInputs als Stub
@@ -135,6 +142,21 @@ describe('PatternCard.vue', () => {
     expect(wrapper.text()).toContain('Test Pattern');
     expect(wrapper.text()).toContain('Test Designer');
     expect(wrapper.text()).toContain('10,99');
+  });
+
+  // Regression #23: fehlende Thumbnails der Muster-PDFs werden beim Mounten geheilt.
+  it('heilt fehlende PDF-Thumbnails des Musters beim Mounten', async () => {
+    const utils = await import('src/utils');
+    mount(PatternCard, {
+      props: {
+        pattern: { ...samplePattern, filePaths: ['/data/pattern/a.pdf', '/data/pattern/b.pdf'] },
+      },
+      global: globalStubs,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(utils.ensurePdfThumbnail).toHaveBeenCalledWith('/data/pattern/a.pdf');
+    expect(utils.ensurePdfThumbnail).toHaveBeenCalledWith('/data/pattern/b.pdf');
   });
 
   it('rendert Bereiche als EINEN Chip und Labels einzeln, gruppiert', () => {

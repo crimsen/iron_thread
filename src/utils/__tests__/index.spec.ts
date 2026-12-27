@@ -17,11 +17,33 @@ vi.mock('@tauri-apps/api/path', () => ({
 vi.mock('@tauri-apps/plugin-fs', () => ({
   mkdir: vi.fn().mockResolvedValue(undefined),
   writeFile: vi.fn().mockResolvedValue(undefined),
+  exists: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn().mockResolvedValue(true),
+  convertFileSrc: vi.fn((p: string) => `asset://${p}`),
 }));
+
+// pdfjs + canvas would need a real worker/renderer; stub just enough so the real
+// `generatePdfThumbnail` writes its sidecar via the mocked FS plugin.
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: {},
+  getDocument: () => ({
+    promise: Promise.resolve({
+      getPage: () =>
+        Promise.resolve({
+          getViewport: ({ scale = 1 }: { scale?: number }) => ({
+            width: 200 * scale,
+            height: 300 * scale,
+          }),
+          render: () => ({ promise: Promise.resolve() }),
+        }),
+    }),
+  }),
+}));
+
+vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: 'worker.mjs' }));
 
 import {
   toBase64,
@@ -29,6 +51,7 @@ import {
   savePhotoToDisk,
   savePdfToDisk,
   pdfThumbnailPath,
+  ensurePdfThumbnail,
   importPdfFromUrl,
   takeOpenedPatternPdfs,
   shareDebugLogs,
@@ -120,6 +143,54 @@ describe('pdfThumbnailPath', () => {
   it('gibt null für Nicht-PDFs oder leere Werte zurück', () => {
     expect(pdfThumbnailPath('/data/pattern/a.txt')).toBeNull();
     expect(pdfThumbnailPath(null)).toBeNull();
+  });
+});
+
+describe('ensurePdfThumbnail', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // happy-dom has no 2D context; the renderer only needs a non-null context object.
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      {} as unknown as CanvasRenderingContext2D,
+    );
+  });
+
+  it('rendert das Thumbnail, wenn der Sidecar fehlt', async () => {
+    const { exists, writeFile } = await import('@tauri-apps/plugin-fs');
+    vi.mocked(exists).mockResolvedValue(false);
+
+    const result = await ensurePdfThumbnail('/data/pattern/heal-missing.pdf');
+
+    expect(exists).toHaveBeenCalledWith('/data/pattern/heal-missing.thumb.png');
+    expect(writeFile).toHaveBeenCalledWith(
+      '/data/pattern/heal-missing.thumb.png',
+      expect.any(Uint8Array),
+    );
+    expect(result).toBe(true);
+  });
+
+  it('überspringt das Rendern, wenn das Thumbnail schon existiert', async () => {
+    const { exists, writeFile } = await import('@tauri-apps/plugin-fs');
+    vi.mocked(exists).mockResolvedValue(true);
+
+    const result = await ensurePdfThumbnail('/data/pattern/heal-exists.pdf');
+
+    expect(exists).toHaveBeenCalledTimes(1);
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(result).toBe(true);
+  });
+
+  it('versucht es pro Pfad nur einmal pro Session (Loop-Guard)', async () => {
+    const { exists, writeFile } = await import('@tauri-apps/plugin-fs');
+    vi.mocked(exists).mockResolvedValue(false);
+
+    const first = await ensurePdfThumbnail('/data/pattern/heal-guard.pdf');
+    const second = await ensurePdfThumbnail('/data/pattern/heal-guard.pdf');
+
+    expect(exists).toHaveBeenCalledTimes(1);
+    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(first).toBe(true);
+    expect(second).toBe(false);
   });
 });
 

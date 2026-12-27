@@ -14,6 +14,7 @@
   >
     <q-img
       v-if="thumbUrl && !showFallback"
+      :key="pdfThumbnailVersion"
       :src="thumbUrl"
       width="100px"
       height="100px"
@@ -52,6 +53,7 @@
 import { computed, ref, watch } from 'vue';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { pdfThumbnailPath } from 'src/utils';
+import { pdfThumbnailVersion } from 'src/stores/pdfThumbnails';
 
 const props = withDefaults(
   defineProps<{

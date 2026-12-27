@@ -16,6 +16,7 @@ import GenericFile from 'src/components/generic/GenericFile.vue';
 vi.mock('src/utils', () => ({
   savePdfToDisk: vi.fn((file: File) => Promise.resolve(`/data/pattern/${file.name}`)),
   generatePdfThumbnail: vi.fn(() => Promise.resolve('/data/pattern/x.thumb.png')),
+  ensurePdfThumbnail: vi.fn(() => Promise.resolve(true)),
   pdfThumbnailPath: vi.fn((p: string | null) =>
     p && /\.pdf$/i.test(p) ? p.replace(/\.pdf$/i, '.thumb.png') : null,
   ),
@@ -96,6 +97,19 @@ describe('GenericFile.vue', () => {
     expect(wrapper.findAll('.stub-item')).toHaveLength(2);
     expect(wrapper.text()).toContain('a.pdf');
     expect(wrapper.text()).toContain('b.pdf');
+  });
+
+  // Regression #23: fehlende Thumbnails bestehender PDFs werden beim Öffnen geheilt.
+  it('heilt fehlende Thumbnails der gelisteten PDFs beim Mounten', async () => {
+    const utils = await import('src/utils');
+    mount(GenericFile, {
+      props: { modelValue: ['/data/pattern/a.pdf', '/data/pattern/b.pdf'] },
+      global: { stubs },
+    });
+    await flush();
+
+    expect(utils.ensurePdfThumbnail).toHaveBeenCalledWith('/data/pattern/a.pdf');
+    expect(utils.ensurePdfThumbnail).toHaveBeenCalledWith('/data/pattern/b.pdf');
   });
 
   it('zeigt den Anzeigenamen statt des Dateinamens', () => {
