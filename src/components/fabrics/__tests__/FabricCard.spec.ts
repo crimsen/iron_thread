@@ -4,7 +4,7 @@
  * Prueft die korrekte Berechnung von usedLength, remainingLength,
  * isLowStock und remainingLabel sowie die Darstellung bei niedrigem Bestand.
  * Ausserdem Tests fuer neue Features: Name-Anzeige, Chips, Quick-Action-Button,
- * Deep Copy beim Oeffnen des Dialogs.
+ * `activate`-Emit (Klick/Tastatur) und `selected`-Markierung.
  *
  * Quasar-Komponenten und -Direktiven werden gestubbt, da sie in der
  * Testumgebung nicht geladen werden.
@@ -27,15 +27,6 @@ vi.mock('@tauri-apps/plugin-log', () => ({
   debug: vi.fn(),
   error: vi.fn(),
   info: vi.fn(),
-}));
-
-// GenericInputs als Stub, da es zu viele Abhaengigkeiten hat
-vi.mock('components/generic/GenericInputs.vue', () => ({
-  default: {
-    name: 'GenericInputs',
-    props: ['readonly'],
-    template: '<div class="generic-inputs-stub" :data-readonly="readonly"><slot /></div>',
-  },
 }));
 
 describe('FabricCard.vue', () => {
@@ -289,79 +280,81 @@ describe('FabricCard.vue', () => {
     expect(wrapper.text()).not.toContain('Foto');
   });
 
-  // ─── Deep-Copy-Tests ─────────────────────────────────────────
+  // ─── Aktivierung (activate) ──────────────────────────────────
 
-  it('erstellt eine Deep Copy beim Oeffnen des Dialogs (readonly=false)', async () => {
-    const fabric = createFabric({ id: 1, name: 'Original' });
+  it('emittiert activate mit der Fabric-ID beim Kartenklick', async () => {
+    const fabric = createFabric({ id: 7 });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: false },
       global: globalStubs,
     });
 
-    // Karte klicken um Dialog zu oeffnen
     await wrapper.find('div[class*="glass"]').trigger('click');
-    await wrapper.vm.$nextTick();
 
-    // GenericInputs sollte angezeigt werden (Dialog geoeffnet)
-    expect(wrapper.find('.generic-inputs-stub').exists()).toBe(true);
+    expect(wrapper.emitted('activate')?.[0]).toEqual([7]);
   });
 
-  it('oeffnet KEINEN Dialog bei readonly=true', async () => {
+  it('emittiert KEIN activate bei readonly=true', async () => {
     const fabric = createFabric({ id: 1 });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
       global: globalStubs,
     });
 
-    // Karte klicken
     await wrapper.find('div[class*="glass"]').trigger('click');
-    await wrapper.vm.$nextTick();
 
-    // Dialog sollte nicht geoeffnet sein
-    expect(wrapper.find('.generic-inputs-stub').exists()).toBe(false);
+    expect(wrapper.emitted('activate')).toBeUndefined();
   });
 
-  // ─── Übersicht → Bearbeiten ─────────────────────────────────
+  it('emittiert activate bei Enter und Space (Tastatur)', async () => {
+    const fabric = createFabric({ id: 9 });
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: false },
+      global: globalStubs,
+    });
 
-  it('öffnet zuerst die Übersicht (readonly) und wechselt über "edit" in den Bearbeiten-Modus', async () => {
+    const card = wrapper.find('div[class*="glass"]');
+    await card.trigger('keydown', { key: 'Enter' });
+    await card.trigger('keydown', { key: ' ' });
+
+    expect(wrapper.emitted('activate')).toEqual([[9], [9]]);
+  });
+
+  it('ist fokussierbar und als Button ausgezeichnet', () => {
     const fabric = createFabric({ id: 1 });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: false },
       global: globalStubs,
     });
 
-    await wrapper.find('div[class*="glass"]').trigger('click');
-    await wrapper.vm.$nextTick();
+    const card = wrapper.find('[role="button"]');
+    expect(card.exists()).toBe(true);
+    expect(card.attributes('tabindex')).toBe('0');
+  });
 
-    const stub = wrapper.findComponent({ name: 'GenericInputs' });
-    expect(stub.attributes('data-readonly')).toBe('true');
+  // ─── Auswahl-Markierung ─────────────────────────────────────
 
-    stub.vm.$emit('edit');
-    await wrapper.vm.$nextTick();
-    expect(stub.attributes('data-readonly')).toBe('false');
+  it('markiert die ausgewaehlte Karte', () => {
+    const fabric = createFabric({ id: 1 });
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: false, selected: true },
+      global: globalStubs,
+    });
+
+    expect(wrapper.find('.selected-card').exists()).toBe(true);
+  });
+
+  it('markiert eine nicht ausgewaehlte Karte nicht', () => {
+    const fabric = createFabric({ id: 1 });
+    const wrapper = mount(FabricCard, {
+      props: { fabric, readonly: false, selected: false },
+      global: globalStubs,
+    });
+
+    expect(wrapper.find('.selected-card').exists()).toBe(false);
   });
 
   // ─── Loading-Overlay Tests ──────────────────────────────────
-
-  it('zeigt LoadingOverlay beim Speichern (localSaving=true)', () => {
-    const fabric = createFabric({ id: 1 });
-    const wrapper = mount(FabricCard, {
-      props: { fabric, readonly: true },
-      global: {
-        ...globalStubs,
-        stubs: {
-          ...globalStubs.stubs,
-          LoadingOverlay: {
-            template:
-              '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
-            props: ['loading', 'label', 'progress'],
-          },
-        },
-      },
-    });
-
-    expect(wrapper.html()).toContain('Wird gespeichert');
-  });
 
   it('zeigt LoadingOverlay beim Loeschen (isDeleting=true)', () => {
     const fabric = createFabric({ id: 1 });

@@ -5,7 +5,12 @@
     der den „Papierkorb" (ausgeblendete, weil noch verwendete Stoffe) zeigt und
     das Wiederherstellen erlaubt.
   -->
-  <div class="column" style="position: relative; min-height: 200px">
+  <div
+    ref="listRoot"
+    class="column"
+    style="position: relative; min-height: 200px"
+    @keydown="onListKeydown"
+  >
     <LoadingOverlay
       :loading="fabricStore.isLoading && fabricStore.fabrics.length === 0"
       :label="t('fabrics.loading')"
@@ -13,8 +18,17 @@
     />
 
     <div v-if="!fabricStore.isLoading || fabricStore.fabrics.length > 0" class="column">
-      <!-- Papierkorb-Umschalter -->
-      <div class="row justify-end q-px-sm">
+      <!-- Listenkopf: Ansicht-Umschalter + Papierkorb-Umschalter -->
+      <div class="row items-center justify-end q-px-sm q-gutter-x-sm">
+        <q-btn-toggle
+          v-model="view"
+          dense
+          flat
+          no-caps
+          toggle-color="primary"
+          :options="viewOptions"
+          :aria-label="t('list.view.label')"
+        />
         <q-btn
           flat
           dense
@@ -66,15 +80,48 @@
         <div class="text-muted q-mt-xs">{{ t('fabrics.emptyHint') }}</div>
       </div>
 
-      <!-- Stoff-Karten im Raster -->
-      <div v-else class="row q-col-gutter-sm q-pa-sm">
+      <!-- Stoff-Karten im Raster. Im Split-View (Detailpanel offen) schmaler:
+           1 Spalte ab md, 2 ab lg. -->
+      <div v-else-if="settings.fabricView === 'grid'" class="row q-col-gutter-sm q-pa-sm">
         <div
           v-for="fabric in fabricStore.fabrics"
           :key="fabric.id ?? `fabric-${fabric.name}`"
-          class="col-xs-12 col-sm-6 col-md-4 col-lg-3"
+          :class="splitView ? 'col-12 col-lg-6' : 'col-xs-12 col-sm-6 col-md-4 col-lg-3'"
         >
-          <FabricCard :fabric="fabric" />
+          <FabricCard
+            :fabric="fabric"
+            :selected="fabric.id === selectedId"
+            @activate="emits('activate', $event)"
+          />
         </div>
+      </div>
+
+      <!-- Kompakte Liste (Ansicht „Liste"): gleiche Aktivierung/Auswahl wie die Karte. -->
+      <div v-else class="q-pa-sm">
+        <q-list class="glass border-radius-all">
+          <q-item
+            v-for="fabric in fabricStore.fabrics"
+            :key="fabric.id ?? `fabric-${fabric.name}`"
+            clickable
+            v-ripple
+            tabindex="0"
+            role="button"
+            data-focusable-card
+            :class="{ 'selected-card': fabric.id === selectedId }"
+            @click="emits('activate', fabric.id)"
+          >
+            <q-item-section avatar>
+              <q-avatar rounded size="40px">
+                <q-img v-if="thumb(fabric)" :src="thumb(fabric)" fit="cover" />
+                <q-icon v-else name="inventory_2" size="20px" />
+              </q-avatar>
+            </q-item-section>
+            <q-item-section>
+              <q-item-label>{{ fabric.name || '—' }}</q-item-label>
+              <q-item-label caption>{{ fabricMeta(fabric) }}</q-item-label>
+            </q-item-section>
+          </q-item>
+        </q-list>
       </div>
     </div>
   </div>
@@ -90,20 +137,55 @@
 import { useFabricStore } from 'src/stores/fabricStore';
 import { useKindOfFabricStore } from 'src/stores/kindOfFabricStore';
 import { useFabricXProject } from 'src/stores/fabricXProject';
-import { useSettingsStore } from 'src/stores/settingsStore';
+import { applySettings, settingsState, useSettingsStore } from 'src/stores/settingsStore';
+import type { ViewMode } from 'src/stores/settingsStore';
+import { saveSettings } from 'src/utils/settings';
 import FabricCard from './FabricCard.vue';
 import LoadingOverlay from 'src/components/generic/LoadingOverlay.vue';
-import { onBeforeMount, ref } from 'vue';
+import { computed, onBeforeMount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { formatLength } from 'src/utils';
+import { kindOfFabricName } from '../kindOfFabric/models';
 import type { Fabric } from 'src/types/extendedFabric';
+import { moveCardFocus } from 'src/utils/shortcuts';
 
 const { t } = useI18n();
 const fabricStore = useFabricStore();
 const kindOfFabricStore = useKindOfFabricStore();
 const fabricXProjectStore = useFabricXProject();
 const settings = useSettingsStore();
+
+defineProps<{ selectedId?: number | null; splitView?: boolean }>();
+const emits = defineEmits<{ activate: [id: number] }>();
+
+/** Fokus-Navigation zwischen den Karten mit ↑/↓ (DOM-Reihenfolge). */
+const listRoot = ref<HTMLElement | null>(null);
+const onListKeydown = (event: KeyboardEvent) => moveCardFocus(event, listRoot.value);
+
+/** Ansicht-Umschalter: liest/schreibt die gemerkte Einstellung und persistiert sie. */
+const view = computed<ViewMode>({
+  get: () => settings.fabricView,
+  set: (mode) => {
+    applySettings({ fabricView: mode });
+    void saveSettings({ ...settingsState });
+  },
+});
+
+const viewOptions = computed(() => [
+  { value: 'grid', icon: 'grid_view', label: t('list.view.grid') },
+  { value: 'list', icon: 'view_list', label: t('list.view.list') },
+]);
+
+/** Metazeile der Listenzeile: Stoffart · Länge. */
+const fabricMeta = (fabric: Fabric): string => {
+  const kind = kindOfFabricStore.getKindOfFabricById(fabric.kindOfFabricId || -1);
+  const parts = [
+    kind ? kindOfFabricName(kind, t) : '',
+    formatLength(fabric.length, settings.lengthUnit),
+  ];
+  return parts.filter(Boolean).join(' · ');
+};
 
 /** Whether the "trash" (hidden fabrics) is shown. */
 const showHidden = ref(false);
@@ -142,5 +224,10 @@ onBeforeMount(async () => {
 }
 .text-muted {
   color: var(--it-text-muted);
+}
+/* Ausgewählte Listenzeile: gleiche Markierung wie die Karte, zeilentauglich. */
+.selected-card {
+  border-left: 3px solid var(--it-nav-active-text);
+  box-shadow: var(--it-focus-ring);
 }
 </style>
