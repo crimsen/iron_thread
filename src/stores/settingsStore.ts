@@ -13,6 +13,8 @@ export type Currency = 'EUR' | 'USD' | 'GBP' | 'CHF';
 export type PhotoQuality = 'original' | 'high' | 'medium' | 'low';
 /** Screen orientation preference. */
 export type Orientation = 'auto' | 'portrait' | 'landscape';
+/** List display mode: card grid or compact list. */
+export type ViewMode = 'grid' | 'list';
 
 /** Downscale presets for {@link PhotoQuality} (max edge length in px, JPEG quality). */
 export const PHOTO_QUALITY_PRESETS: Record<
@@ -36,6 +38,12 @@ export interface AppSettings {
   autoDeleteUnusedFabrics: boolean;
   /** Screen orientation; only affects mobile (no-op on desktop/web). */
   orientation: Orientation;
+  /** Display mode of the fabric list. */
+  fabricView: ViewMode;
+  /** Display mode of the pattern list. */
+  patternView: ViewMode;
+  /** Display mode of the project list. */
+  projectView: ViewMode;
 }
 
 /** Defaults used when no settings were saved yet. */
@@ -48,6 +56,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   photoQuality: 'original',
   autoDeleteUnusedFabrics: true,
   orientation: 'portrait',
+  fabricView: 'grid',
+  patternView: 'grid',
+  projectView: 'grid',
 };
 
 /**

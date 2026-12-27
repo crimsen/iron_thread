@@ -558,6 +558,13 @@ body.q-ios-padding {
   margin: 0 auto;
 }
 
+// Master-Detail-Panel: erscheint ab md rechts neben der Liste. Die Glass-Fläche
+// liefert die GenericInputs-Karte selbst; hier nur Breite und Abstand.
+.detail-panel {
+  width: 360px;
+  padding: 16px;
+}
+
 .thumpnail {
   height: 6rem;
   width: 6rem;

@@ -24,6 +24,9 @@ describe('settingsStore', () => {
     expect(DEFAULT_SETTINGS.currency).toBe('EUR');
     expect(DEFAULT_SETTINGS.photoQuality).toBe('original');
     expect(DEFAULT_SETTINGS.orientation).toBe('portrait');
+    expect(DEFAULT_SETTINGS.fabricView).toBe('grid');
+    expect(DEFAULT_SETTINGS.patternView).toBe('grid');
+    expect(DEFAULT_SETTINGS.projectView).toBe('grid');
   });
 
   it('useSettingsStore liefert denselben reaktiven Zustand', () => {

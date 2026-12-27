@@ -539,6 +539,22 @@ describe('GenericInputs.vue', () => {
       const saveBtn = wrapper.findAll('button.stub-btn').find((b) => b.text() === 'Speichern');
       expect(saveBtn!.attributes('disabled')).toBeDefined();
     });
+
+    it('zeigt den Kalender-Trigger im Bearbeiten-Modus', () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { dateOfPurchase: '2024-01-15' }, schema: dateSchema },
+        global: globalStubs,
+      });
+      expect(wrapper.findComponent({ name: 'QDate' }).exists()).toBe(true);
+    });
+
+    it('blendet den Kalender-Trigger im Read-only-Modus aus', () => {
+      const wrapper = mount(GenericInputs, {
+        props: { modelValue: { dateOfPurchase: '2024-01-15' }, schema: dateSchema, readonly: true },
+        global: globalStubs,
+      });
+      expect(wrapper.findComponent({ name: 'QDate' }).exists()).toBe(false);
+    });
   });
 
   // ═════════════════════════════════════════════════════════

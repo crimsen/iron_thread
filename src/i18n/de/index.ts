@@ -33,6 +33,18 @@ export default {
     of: 'von',
   },
 
+  list: {
+    view: {
+      label: 'Ansicht',
+      grid: 'Raster',
+      list: 'Liste',
+    },
+  },
+
+  shortcuts: {
+    new: 'Neu (Strg/⌘ N)',
+  },
+
   fields: {
     fotoPath: 'Foto',
     name: 'Name',

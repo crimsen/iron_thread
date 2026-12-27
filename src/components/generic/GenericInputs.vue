@@ -154,7 +154,7 @@
             @update:model-value="(val) => onDateText(field, val)"
           >
             <template #append>
-              <q-icon name="event" class="cursor-pointer">
+              <q-icon v-if="!(readonly || field.readonly)" name="event" class="cursor-pointer">
                 <q-popup-proxy cover transition-show="scale" transition-hide="scale">
                   <q-date
                     :model-value="dateIso(field)"
