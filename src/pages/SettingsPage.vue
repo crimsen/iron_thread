@@ -348,9 +348,17 @@ const createBackup = async () => {
       backupTotalBytes.value = payload.totalBytes;
     });
 
-    const path = await exportBackup();
-    await shareFile(path);
-    Notify.create({ type: 'positive', message: t('settings.backupReady') });
+    const result = await exportBackup();
+    if (!result) return; // user cancelled the desktop save dialog: no toast
+    if (result.share) {
+      await shareFile(result.path);
+      Notify.create({ type: 'positive', message: t('settings.backupReady') });
+    } else {
+      Notify.create({
+        type: 'positive',
+        message: t('settings.backupSaved', { path: result.path }),
+      });
+    }
   } catch (e) {
     console.warn('createBackup failed', e);
     Notify.create({ type: 'negative', message: t('settings.backupFailed') });

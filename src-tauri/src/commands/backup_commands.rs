@@ -6,17 +6,24 @@
 //! The frontend flushes the settings store before calling; this command only copies
 //! the file.
 //!
+//! On desktop the native save dialog picks the destination first (cancel = no-op) and
+//! the archive is published there without overwriting; on mobile it is written to the
+//! cache dir for the frontend to share.
+//!
 //! No free-space preflight in v1 — a full disk surfaces as an `IOError` and the job
 //! dir / partial archive are cleaned up.
 
 use std::fs::{self, File};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sea_orm::{ConnectionTrait, DatabaseBackend, EntityTrait, Statement};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
+
+#[cfg(desktop)]
+use tauri_plugin_dialog::DialogExt;
 
 use crate::entities::{file, prelude::File as FileEntity};
 use crate::error::MyError;
@@ -39,6 +46,16 @@ struct BackupProgress {
     phase: &'static str,
     current_bytes: u64,
     total_bytes: u64,
+}
+
+/// Result of a successful export: the written archive and whether the frontend
+/// should hand it to the system share sheet (mobile) or just confirm the save
+/// (desktop, where the user already chose the destination).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    pub path: String,
+    pub share: bool,
 }
 
 /// Manifest written as pretty JSON at the archive root.
@@ -260,33 +277,34 @@ async fn count_rows(db: &sea_orm::DatabaseConnection, table: &str) -> u64 {
     row.try_get::<i64>("", "n").map(|n| n as u64).unwrap_or(0)
 }
 
-/// Stream a `.tar.xz` of the job dir contents into `out`.
+/// Build the `.tar.xz` archive into an already-opened file, emitting throttled
+/// `archive` progress by bytes written. Returns the same file so the caller can
+/// sync and publish it.
 ///
 /// Top-level entries, in order: `manifest.json`, `iron_thread.db`, `settings.json`,
-/// then the `media/` tree. Emits throttled `archive` progress by bytes written.
+/// then the `media/` tree.
 fn write_archive(
     app: &AppHandle,
     job_dir: &Path,
-    out: &Path,
+    file: File,
     total_uncompressed: u64,
-) -> Result<(), MyError> {
+) -> Result<File, MyError> {
     let mut throttle = ProgressThrottle::new();
     let mut on_progress = |current: u64, total: u64| {
         throttle.maybe_emit(app, "archive", current, total, false);
     };
-    build_archive(job_dir, out, total_uncompressed, &mut on_progress)
+    build_archive(job_dir, file, total_uncompressed, &mut on_progress)
 }
 
-/// Build the `.tar.xz` archive, reporting uncompressed bytes fed to tar via
-/// `on_progress`. Separated from {@link write_archive} so it is testable without a
-/// Tauri app handle.
+/// Build the `.tar.xz` archive into `file`, reporting uncompressed bytes fed to tar
+/// via `on_progress`. Separated from {@link write_archive} so it is testable without
+/// a Tauri app handle.
 fn build_archive(
     job_dir: &Path,
-    out: &Path,
+    file: File,
     total_uncompressed: u64,
     on_progress: &mut dyn FnMut(u64, u64),
-) -> Result<(), MyError> {
-    let file = File::create(out)?;
+) -> Result<File, MyError> {
     let xz = xz_native::XzWriter::new(file, 6)
         .map_err(|e| MyError::Validation(format!("xz init failed: {e}")))?;
     let mut tar = tar::Builder::new(xz);
@@ -320,11 +338,12 @@ fn build_archive(
     }
 
     tar.finish()?;
-    tar.into_inner()?
+    let file = tar
+        .into_inner()?
         .finish()
         .map_err(|e| MyError::Validation(format!("xz finish failed: {e}")))?;
     on_progress(total_uncompressed, total_uncompressed);
-    Ok(())
+    Ok(file)
 }
 
 /// Append `<job_dir>/<name>` to the tar as top-level entry `<name>`.
@@ -381,72 +400,256 @@ fn remove_quiet(path: &Path) {
     }
 }
 
-/// Export a full backup archive and return its path.
+/// Remove a file ignoring "not found" — never touches a directory, so a colliding
+/// directory is never deleted.
+fn remove_file_quiet(path: &Path) {
+    fs::remove_file(path).ok();
+}
+
+/// Export a full backup archive.
 ///
 /// `date_label` is the frontend-supplied `yyyy-MM-dd` (UTC); an invalid label falls
 /// back to `"backup"`. Progress is reported on `backup-progress`.
+///
+/// Returns `None` when the user cancels the desktop save dialog (no work done);
+/// otherwise the written archive plus whether the frontend should share it (mobile).
 #[tauri::command]
 pub async fn export_backup(
     state: State<'_, DbState>,
     app: AppHandle,
     date_label: String,
-) -> Result<String, MyError> {
-    let app_data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| MyError::Validation(format!("no app data dir: {e}")))?;
+) -> Result<Option<ExportResult>, MyError> {
+    export_impl(&app, &state.db, &date_label).await
+}
+
+/// Create a fresh job directory under the app cache dir.
+///
+/// Returns the cache dir (the mobile archive destination) and the job dir.
+fn create_job_dir(app: &AppHandle) -> Result<(PathBuf, PathBuf), MyError> {
     let cache_dir = app
         .path()
         .app_cache_dir()
         .map_err(|e| MyError::Validation(format!("no cache dir: {e}")))?;
     fs::create_dir_all(&cache_dir)?;
-
     let job_dir =
         cache_dir.join(format!("backup-job-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&job_dir)?;
-
-    let final_path = cache_dir.join(format!(
-        "iron-thread-backup-{}.tar.xz",
-        sanitize_date_label(&date_label)
-    ));
-    let partial_path = cache_dir.join(format!(
-        "iron-thread-backup-{}.tar.xz.partial",
-        sanitize_date_label(&date_label)
-    ));
-
-    let result = build_backup(
-        &app,
-        &state.db,
-        &app_data_dir,
-        &job_dir,
-        &partial_path,
-        &final_path,
-    )
-    .await;
-
-    // Always clean up the job dir; on failure also drop any partial archive.
-    remove_quiet(&job_dir);
-    match result {
-        Ok(()) => {
-            remove_quiet(&partial_path);
-            Ok(final_path.to_string_lossy().into_owned())
-        }
-        Err(e) => {
-            remove_quiet(&partial_path);
-            Err(e)
-        }
-    }
+    Ok((cache_dir, job_dir))
 }
 
-/// The backup pipeline, separated so cleanup in {@link export_backup} is unconditional.
+/// Desktop export: ask for a destination first (a cancel allocates nothing), then
+/// build and publish the archive there without overwriting an existing file.
+#[cfg(desktop)]
+async fn export_impl(
+    app: &AppHandle,
+    db: &sea_orm::DatabaseConnection,
+    date_label: &str,
+) -> Result<Option<ExportResult>, MyError> {
+    let default_name = format!(
+        "iron-thread-backup-{}.tar.xz",
+        sanitize_date_label(date_label)
+    );
+    let Some(dest) = pick_save_path(app, default_name).await else {
+        return Ok(None);
+    };
+
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| MyError::Validation(format!("no app data dir: {e}")))?;
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| {
+            MyError::Validation(format!(
+                "no destination folder for {}",
+                dest.display()
+            ))
+        })?;
+
+    let (_cache_dir, job_dir) = create_job_dir(app)?;
+    let result =
+        write_desktop_archive(app, db, &app_data_dir, &job_dir, parent, &dest)
+            .await;
+    remove_quiet(&job_dir);
+    result
+}
+
+/// Reserve a temp file in the destination folder, build the archive into it, sync it,
+/// then publish it without overwriting. Only the temp file we created is removed.
+#[cfg(desktop)]
+async fn write_desktop_archive(
+    app: &AppHandle,
+    db: &sea_orm::DatabaseConnection,
+    app_data_dir: &Path,
+    job_dir: &Path,
+    parent: &Path,
+    dest: &Path,
+) -> Result<Option<ExportResult>, MyError> {
+    let tmp = parent.join(format!(
+        ".iron-thread-backup-{}.tar.xz.partial",
+        uuid::Uuid::new_v4()
+    ));
+    // Reserve exclusively: never truncate or overwrite a colliding file.
+    let file = reserve_exclusive(&tmp)?;
+    let file = match build_backup(app, db, app_data_dir, job_dir, file).await {
+        Ok(file) => file,
+        Err(e) => {
+            remove_file_quiet(&tmp);
+            return Err(e);
+        }
+    };
+    // Sync the same handle, then close it before linking (Windows sharing).
+    if let Err(e) = file.sync_all() {
+        remove_file_quiet(&tmp);
+        return Err(e.into());
+    }
+    drop(file);
+    publish_no_overwrite(&tmp, dest)?;
+
+    Ok(Some(ExportResult {
+        path: dest.to_string_lossy().into_owned(),
+        share: false,
+    }))
+}
+
+/// Mobile export: build in the cache dir and let the frontend open the share sheet.
+#[cfg(mobile)]
+async fn export_impl(
+    app: &AppHandle,
+    db: &sea_orm::DatabaseConnection,
+    date_label: &str,
+) -> Result<Option<ExportResult>, MyError> {
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| MyError::Validation(format!("no app data dir: {e}")))?;
+    let (cache_dir, job_dir) = create_job_dir(app)?;
+    let result = write_mobile_archive(
+        app,
+        db,
+        &app_data_dir,
+        &cache_dir,
+        &job_dir,
+        date_label,
+    )
+    .await;
+    remove_quiet(&job_dir);
+    result
+}
+
+/// Build the mobile archive into the cache dir and rename it into place.
+#[cfg(mobile)]
+async fn write_mobile_archive(
+    app: &AppHandle,
+    db: &sea_orm::DatabaseConnection,
+    app_data_dir: &Path,
+    cache_dir: &Path,
+    job_dir: &Path,
+    date_label: &str,
+) -> Result<Option<ExportResult>, MyError> {
+    let label = sanitize_date_label(date_label);
+    let final_path =
+        cache_dir.join(format!("iron-thread-backup-{label}.tar.xz"));
+    let partial_path =
+        cache_dir.join(format!("iron-thread-backup-{label}.tar.xz.partial"));
+
+    let file = File::create(&partial_path)?;
+    let file = match build_backup(app, db, app_data_dir, job_dir, file).await {
+        Ok(file) => file,
+        Err(e) => {
+            remove_file_quiet(&partial_path);
+            return Err(e);
+        }
+    };
+    drop(file);
+    if let Err(e) = fs::rename(&partial_path, &final_path) {
+        remove_file_quiet(&partial_path);
+        return Err(e.into());
+    }
+
+    Ok(Some(ExportResult {
+        path: final_path.to_string_lossy().into_owned(),
+        share: true,
+    }))
+}
+
+/// Show the native "Save as" dialog and return the chosen path (`None` on cancel).
+#[cfg(desktop)]
+async fn pick_save_path(
+    app: &AppHandle,
+    default_name: String,
+) -> Option<PathBuf> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_file_name(default_name)
+        .save_file(move |path| {
+            let _ = tx.send(path.and_then(|p| p.into_path().ok()));
+        });
+    rx.await.ok().flatten()
+}
+
+/// Reserve a new file at `path` exclusively (`create_new`), owner-only on Unix, so a
+/// colliding file/dir is never truncated or overwritten.
+#[cfg(desktop)]
+fn reserve_exclusive(path: &Path) -> Result<File, MyError> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            MyError::Validation(format!(
+                "temp file already exists: {}",
+                path.display()
+            ))
+        } else {
+            MyError::Validation(format!(
+                "could not create {}: {e}",
+                path.display()
+            ))
+        }
+    })
+}
+
+/// Publish `tmp` at `dest` without overwriting an existing destination.
+///
+/// A hard link creates the destination only if it does not exist yet, so there is no
+/// check-then-rename race. Filesystems without hard-link support fail safely (the
+/// destination is left untouched); the temp file is removed either way.
+#[cfg(desktop)]
+fn publish_no_overwrite(tmp: &Path, dest: &Path) -> Result<(), MyError> {
+    let result = fs::hard_link(tmp, dest).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            MyError::Validation(format!(
+                "destination already exists: {}",
+                dest.display()
+            ))
+        } else {
+            MyError::Validation(format!(
+                "could not write {}: {e}",
+                dest.display()
+            ))
+        }
+    });
+    remove_file_quiet(tmp);
+    result
+}
+
+/// The backup pipeline: assemble the job dir and stream it into `archive_out`.
+///
+/// Returns `archive_out` so the caller can sync and publish it.
 async fn build_backup(
     app: &AppHandle,
     db: &sea_orm::DatabaseConnection,
     app_data_dir: &Path,
     job_dir: &Path,
-    partial_path: &Path,
-    final_path: &Path,
-) -> Result<(), MyError> {
+    archive_out: File,
+) -> Result<File, MyError> {
     // 1. Consistent DB snapshot via VACUUM INTO.
     let snapshot_path = job_dir.join("iron_thread.db");
     let snapshot_sql = format!(
@@ -501,10 +704,8 @@ async fn build_backup(
     let mut manifest_file = File::create(job_dir.join("manifest.json"))?;
     manifest_file.write_all(manifest_json.as_bytes())?;
 
-    // 5. Archive, then atomically publish by renaming off `.partial`.
-    write_archive(app, job_dir, partial_path, uncompressed_bytes)?;
-    fs::rename(partial_path, final_path)?;
-    Ok(())
+    // 5. Archive into the caller-provided file (the caller syncs and publishes it).
+    write_archive(app, job_dir, archive_out, uncompressed_bytes)
 }
 
 #[cfg(test)]
@@ -672,8 +873,13 @@ mod tests {
 
         let out = job_dir.join("out.tar.xz");
         let mut progress_calls = 0usize;
-        build_archive(&job_dir, &out, 100, &mut |_, _| progress_calls += 1)
-            .expect("archive should build");
+        build_archive(
+            &job_dir,
+            File::create(&out).unwrap(),
+            100,
+            &mut |_, _| progress_calls += 1,
+        )
+        .expect("archive should build");
         assert!(progress_calls > 0, "progress callback should fire");
 
         // The archive must be a valid .tar.xz with the expected top-level entries.
@@ -702,5 +908,122 @@ mod tests {
         assert_eq!(names.len(), 6, "no stray entries: {names:?}");
 
         fs::remove_dir_all(&job_dir).ok();
+    }
+
+    fn publish_test_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("iron-thread-publish-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn publish_no_overwrite_creates_destination_and_removes_temp() {
+        let dir = publish_test_dir();
+        let tmp = dir.join(".tmp.partial");
+        let dest = dir.join("out.tar.xz");
+        fs::write(&tmp, b"archive").unwrap();
+
+        publish_no_overwrite(&tmp, &dest).unwrap();
+
+        assert_eq!(fs::read(&dest).unwrap(), b"archive");
+        assert!(!tmp.exists(), "temp file should be removed");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn publish_no_overwrite_refuses_existing_destination_and_cleans_temp() {
+        let dir = publish_test_dir();
+        let tmp = dir.join(".tmp.partial");
+        let dest = dir.join("out.tar.xz");
+        fs::write(&tmp, b"new").unwrap();
+        fs::write(&dest, b"existing").unwrap();
+
+        let err = publish_no_overwrite(&tmp, &dest).unwrap_err();
+
+        assert!(
+            err.to_string().contains("already exists"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            fs::read(&dest).unwrap(),
+            b"existing",
+            "destination must stay untouched"
+        );
+        assert!(!tmp.exists(), "temp file should be removed");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn publish_no_overwrite_fails_safely_when_destination_dir_missing() {
+        let dir = publish_test_dir();
+        let tmp = dir.join(".tmp.partial");
+        fs::write(&tmp, b"data").unwrap();
+        let dest = dir.join("missing").join("out.tar.xz");
+
+        let err = publish_no_overwrite(&tmp, &dest).unwrap_err();
+
+        assert!(!dest.exists(), "destination must not be created");
+        assert!(!tmp.exists(), "temp file should be removed");
+        assert!(
+            err.to_string().contains("could not write"),
+            "unexpected error: {err}"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn reserve_exclusive_refuses_colliding_file_and_keeps_bytes() {
+        let dir = publish_test_dir();
+        let tmp = dir.join(".tmp.partial");
+        fs::write(&tmp, b"existing").unwrap();
+
+        let err = reserve_exclusive(&tmp).unwrap_err();
+
+        assert!(
+            err.to_string().contains("already exists"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            fs::read(&tmp).unwrap(),
+            b"existing",
+            "colliding file must stay untouched"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn reserve_exclusive_creates_new_file_owner_only_on_unix() {
+        let dir = publish_test_dir();
+        let tmp = dir.join(".tmp.partial");
+
+        let file = reserve_exclusive(&tmp).unwrap();
+        drop(file);
+
+        assert!(tmp.is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&tmp).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "owner-only permissions");
+        }
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remove_file_quiet_never_removes_a_directory() {
+        let dir = publish_test_dir();
+        let sub = dir.join("subdir");
+        fs::create_dir_all(&sub).unwrap();
+
+        remove_file_quiet(&sub);
+
+        assert!(sub.is_dir(), "directory must survive cleanup");
+        fs::remove_dir_all(&dir).ok();
     }
 }

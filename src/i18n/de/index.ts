@@ -339,6 +339,7 @@ export default {
     backupPhaseSettings: 'Einstellungen',
     backupPhaseArchive: 'Archiv',
     backupReady: 'Bereit zum Teilen',
+    backupSaved: 'Backup gespeichert: {path}',
     backupFailed: 'Backup konnte nicht erstellt werden.',
     restore: 'Wiederherstellen',
     restoreHint:

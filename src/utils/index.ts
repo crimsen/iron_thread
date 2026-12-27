@@ -383,6 +383,14 @@ export const shareFile = async (path: string): Promise<void> => {
   }
 };
 
+/** Result of a backup export: the written archive and whether to share it. */
+export interface BackupExportResult {
+  /** Absolute path of the written archive. */
+  path: string;
+  /** `true` on mobile (hand to the system share sheet), `false` on desktop (saved). */
+  share: boolean;
+}
+
 /**
  * Create a full backup archive (database, media, settings) via the backend.
  *
@@ -390,11 +398,11 @@ export const shareFile = async (path: string): Promise<void> => {
  * current preferences (best effort — a failure must not block the export), then
  * invokes the `export_backup` command.
  * @param dateLabel Archive name label, `yyyy-MM-dd` (UTC).
- * @returns The archive path.
+ * @returns The written archive, or `null` when the user cancelled the desktop save dialog.
  */
 export const exportBackup = async (
   dateLabel = new Date().toISOString().slice(0, 10),
-): Promise<string> => {
+): Promise<BackupExportResult | null> => {
   try {
     const { load } = await import('@tauri-apps/plugin-store');
     const store = await load('settings.json', { defaults: {}, autoSave: true });
@@ -404,7 +412,7 @@ export const exportBackup = async (
     console.warn('exportBackup: could not flush the settings', e);
   }
   const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<string>('export_backup', { dateLabel });
+  return invoke<BackupExportResult | null>('export_backup', { dateLabel });
 };
 
 /** Metadata preview of a staged backup archive, shown before restoring. */

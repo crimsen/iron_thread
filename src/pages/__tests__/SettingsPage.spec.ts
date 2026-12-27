@@ -109,7 +109,10 @@ const stageAndOpenDialog = async () => {
 
 describe('SettingsPage backup (export)', () => {
   beforeEach(() => {
-    invoke.mockReset().mockResolvedValue('/data/backup-2026-12-26.zip');
+    invoke.mockReset().mockResolvedValue({
+      path: '/data/backup-2026-12-26.zip',
+      share: true,
+    });
     shareFile.mockReset().mockResolvedValue(undefined);
     listen.mockReset().mockResolvedValue(vi.fn());
     notify.mockReset();
@@ -139,8 +142,10 @@ describe('SettingsPage backup (export)', () => {
       return Promise.resolve(vi.fn());
     });
 
-    let resolveExport: (path: string) => void = () => {};
-    invoke.mockImplementation(() => new Promise<string>((resolve) => (resolveExport = resolve)));
+    let resolveExport: (result: { path: string; share: boolean }) => void = () => {};
+    invoke.mockImplementation(
+      () => new Promise<{ path: string; share: boolean }>((resolve) => (resolveExport = resolve)),
+    );
 
     const wrapper = mount(SettingsPage, { global: { stubs } });
     await wrapper.get('[data-test="Backup erstellen"]').trigger('click');
@@ -154,7 +159,7 @@ describe('SettingsPage backup (export)', () => {
     expect(progress.attributes('data-value')).toBe('0.25');
     expect(wrapper.text()).toContain('Dateien');
 
-    resolveExport('/data/backup.zip');
+    resolveExport({ path: '/data/backup.zip', share: true });
     await flushPromises();
   });
 
@@ -171,6 +176,31 @@ describe('SettingsPage backup (export)', () => {
         message: 'Backup konnte nicht erstellt werden.',
       }),
     );
+  });
+
+  it('confirms the saved path on desktop without sharing', async () => {
+    invoke.mockResolvedValue({ path: '/home/u/backup.tar.xz', share: false });
+    const wrapper = mount(SettingsPage, { global: { stubs } });
+    await wrapper.get('[data-test="Backup erstellen"]').trigger('click');
+    await flushPromises();
+
+    expect(shareFile).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'positive',
+        message: expect.stringContaining('/home/u/backup.tar.xz'),
+      }),
+    );
+  });
+
+  it('shows no toast when the user cancels the save dialog', async () => {
+    invoke.mockResolvedValue(null);
+    const wrapper = mount(SettingsPage, { global: { stubs } });
+    await wrapper.get('[data-test="Backup erstellen"]').trigger('click');
+    await flushPromises();
+
+    expect(shareFile).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 });
 
@@ -280,7 +310,7 @@ describe('SettingsPage restore', () => {
       cmd === 'import_backup'
         ? Promise.resolve(preview)
         : cmd === 'export_backup'
-          ? Promise.resolve('/data/pre.zip')
+          ? Promise.resolve({ path: '/data/pre.zip', share: true })
           : Promise.resolve(true),
     );
     const wrapper = await stageAndOpenDialog();
