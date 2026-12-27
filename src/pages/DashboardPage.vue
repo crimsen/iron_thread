@@ -9,7 +9,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
 - Schnellzugriff-Buttons (FABs) zum Anlegen neuer Einträge
 -->
 <template>
-  <q-page class="dashboard-page q-pa-md">
+  <q-page class="q-pa-md page-content">
     <!-- Willkommen -->
     <div class="q-mb-md">
       <h1 class="welcome-title q-my-none">{{ t('dashboard.welcome') }}</h1>
@@ -564,11 +564,6 @@ const cancelAddProject = () => projectCancel(undefined, showAddProjectDialog);
 </script>
 
 <style lang="scss" scoped>
-.dashboard-page {
-  max-width: 1100px;
-  margin: 0 auto;
-}
-
 .welcome-title {
   font-size: 1.6rem;
   font-weight: 700;

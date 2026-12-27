@@ -71,7 +71,7 @@
         <div
           v-for="fabric in fabricStore.fabrics"
           :key="fabric.id ?? `fabric-${fabric.name}`"
-          class="col-xs-12 col-sm-6 col-md-4"
+          class="col-xs-12 col-sm-6 col-md-4 col-lg-3"
         >
           <FabricCard :fabric="fabric" />
         </div>

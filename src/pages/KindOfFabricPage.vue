@@ -5,7 +5,7 @@ Displays all kind-of-fabric entries in a list and provides a
 floating action button for adding new entries via a dialog.
 -->
 <template>
-  <q-page class="column">
+  <q-page class="column page-content">
     <KindOfFabricsList ref="listRef" />
 
     <!-- Floating action button for adding a new kind of fabric -->

@@ -44,6 +44,8 @@
 
   --it-nav-active-bg: rgba(109, 77, 242, 0.18);
   --it-nav-active-text: #2f2170;
+
+  --it-content-max: 1400px;
 }
 
 // ------------------------------------------------------------
@@ -521,6 +523,13 @@ body.q-ios-padding {
 // ------------------------------------------------------------
 // Utility classes
 // ------------------------------------------------------------
+// Breite Inhalte (Listen/Dashboard) auf großen Displays begrenzen und zentrieren.
+.page-content {
+  width: 100%;
+  max-width: var(--it-content-max);
+  margin: 0 auto;
+}
+
 .thumpnail {
   height: 6rem;
   width: 6rem;

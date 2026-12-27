@@ -13,7 +13,10 @@ import MainLayout from 'src/layouts/MainLayout.vue';
 
 // useQuasar wird nicht über den echten Quasar-Plugin benötigt.
 vi.mock('quasar', () => ({
-  useQuasar: () => ({ dark: { isActive: false, toggle: vi.fn() } }),
+  useQuasar: () => ({
+    dark: { isActive: false, toggle: vi.fn() },
+    screen: { lt: { md: true } },
+  }),
 }));
 
 const globalStubs = {

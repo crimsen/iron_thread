@@ -5,7 +5,7 @@ Displays the PatternsList and provides a floating action button
 for adding new patterns via a dialog.
 -->
 <template>
-  <q-page class="column">
+  <q-page class="column page-content">
     <PatternsList />
 
     <!-- Dialog for adding a new pattern -->

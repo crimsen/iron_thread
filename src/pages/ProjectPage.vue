@@ -1,5 +1,5 @@
 <template>
-  <q-page class="column">
+  <q-page class="column page-content">
     <ProjectsList />
     <q-dialog v-model="showAddProjectDialog">
       <GenericInputs

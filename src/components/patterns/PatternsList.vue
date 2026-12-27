@@ -24,7 +24,7 @@ Loads patterns from the store and renders them as PatternCard components.
         <div
           v-for="pattern in patternStore.patterns"
           :key="pattern.id"
-          class="col-xs-12 col-sm-6 col-md-4"
+          class="col-xs-12 col-sm-6 col-md-4 col-lg-3"
         >
           <PatternCard :pattern="pattern" />
         </div>

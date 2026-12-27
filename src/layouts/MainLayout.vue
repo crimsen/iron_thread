@@ -2,14 +2,22 @@
   <q-layout view="lHh Lpr lFf">
     <q-header elevated class="glass border-radius-all q-ma-md">
       <q-toolbar>
-        <q-btn flat dense round icon="menu" :aria-label="t('app.menu')" @click="toggleLeftDrawer" />
+        <q-btn
+          v-if="$q.screen.lt.md"
+          flat
+          dense
+          round
+          icon="menu"
+          :aria-label="t('app.menu')"
+          @click="toggleLeftDrawer"
+        />
         <q-toolbar-title class="text-weight-bold text-body1 q-ml-sm">
           {{ t('app.name') }}
         </q-toolbar-title>
       </q-toolbar>
     </q-header>
 
-    <q-drawer class="glass-drawer" v-model="leftDrawerOpen" :width="220">
+    <q-drawer class="glass-drawer" v-model="leftDrawerOpen" :width="220" show-if-above>
       <q-list>
         <q-item-label header class="text-weight-bold text-uppercase text-grey-8 q-mt-md">
           {{ t('app.name') }}
@@ -51,7 +59,10 @@
  */
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useQuasar } from 'quasar';
 import OpenedPdfDialog from 'src/components/patterns/OpenedPdfDialog.vue';
+
+const $q = useQuasar();
 
 /** Steuert die Sichtbarkeit der linken Seitenleiste (Drawer). */
 const leftDrawerOpen = ref(false);

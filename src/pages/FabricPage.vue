@@ -1,5 +1,5 @@
 <template>
-  <q-page class="column">
+  <q-page class="column page-content">
     <FabricsList />
 
     <!-- Loading-Overlay beim Speichern einer neuen Fabric (inkl. Base64-Konvertierung) -->
