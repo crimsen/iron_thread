@@ -90,11 +90,6 @@ android {
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
-            // Native debug symbols go into the AAB so Play can symbolicate native crashes.
-            // Play strips them from the delivered APKs, so users download no extra bytes.
-            ndk {
-                debugSymbolLevel = "FULL"
-            }
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))

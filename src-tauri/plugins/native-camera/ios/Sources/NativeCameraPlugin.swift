@@ -48,11 +48,16 @@ class NativeCameraPlugin: Plugin, UIImagePickerControllerDelegate, UINavigationC
     DispatchQueue.main.async {
       let url = URL(fileURLWithPath: request.path)
       let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-      if let popover = controller.popoverPresentationController {
-        popover.sourceView = self.manager.viewController?.view
-        popover.sourceRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+      guard let presenter = invoke.presentingViewController() else {
+        invoke.reject("No view controller available to present the share sheet")
+        return
       }
-      self.manager.viewController?.present(controller, animated: true)
+      // iPhone shows the share sheet as a full-width sheet and must not configure a
+      // popover anchor; only iPad presents it as a popover and needs a source view.
+      if presenter.traitCollection.userInterfaceIdiom == .pad {
+        UIUtils.centerPopover(rootViewController: presenter, popoverController: controller)
+      }
+      presenter.present(controller, animated: true)
       invoke.resolve()
     }
   }

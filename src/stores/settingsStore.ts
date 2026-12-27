@@ -11,6 +11,8 @@ export type Currency = 'EUR' | 'USD' | 'GBP' | 'CHF';
  * which makes saving much faster and uses less space.
  */
 export type PhotoQuality = 'original' | 'high' | 'medium' | 'low';
+/** Screen orientation preference. */
+export type Orientation = 'auto' | 'portrait' | 'landscape';
 
 /** Downscale presets for {@link PhotoQuality} (max edge length in px, JPEG quality). */
 export const PHOTO_QUALITY_PRESETS: Record<
@@ -32,6 +34,8 @@ export interface AppSettings {
   photoQuality: PhotoQuality;
   /** Automatically delete hidden fabrics that are no longer used by any project. */
   autoDeleteUnusedFabrics: boolean;
+  /** Screen orientation; only affects mobile (no-op on desktop/web). */
+  orientation: Orientation;
 }
 
 /** Defaults used when no settings were saved yet. */
@@ -43,6 +47,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   currency: 'EUR',
   photoQuality: 'original',
   autoDeleteUnusedFabrics: true,
+  orientation: 'portrait',
 };
 
 /**

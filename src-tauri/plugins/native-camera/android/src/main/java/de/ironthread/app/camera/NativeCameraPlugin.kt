@@ -2,9 +2,11 @@ package de.ironthread.app.camera
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.activity.result.ActivityResult
 import androidx.core.content.FileProvider
 import app.tauri.PermissionState
@@ -17,6 +19,8 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import java.io.IOException
+import java.util.UUID
 
 /**
  * Native camera capture for Iron Thread.
@@ -145,6 +149,9 @@ class NativeCameraPlugin(private val activity: Activity) : Plugin(activity) {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)
+                // ClipData so the share sheet (and its preview) receives the
+                // read grant; a bare EXTRA_STREAM leaves the chooser without it.
+                clipData = ClipData.newUri(activity.contentResolver, null, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             activity.startActivity(Intent.createChooser(send, null))
@@ -153,4 +160,51 @@ class NativeCameraPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject(e.message ?: "Could not share the file")
         }
     }
+
+    /**
+     * Copy a `content://` URI (browser "open with", file manager, share) into the app
+     * cache and return its local path plus the provider's display name, so the app can
+     * read it like a normal file and show it under its original name.
+     */
+    @Command
+    fun copyContentUriToCache(invoke: Invoke) {
+        val uriString = invoke.getArgs().getString("uri", null)
+        if (uriString == null) {
+            invoke.reject("missing uri")
+            return
+        }
+        val uri = Uri.parse(uriString)
+        // All content-resolver IO happens off the UI thread; the result is resolved
+        // back on it. The URI itself is never logged (it can leak user data).
+        Thread {
+            try {
+                val name = displayName(uri)
+                val extension = name?.substringAfterLast('.', "")?.takeIf { it.isNotBlank() } ?: "bin"
+                val target = File(activity.cacheDir, "handoff-${UUID.randomUUID()}.$extension")
+                val input = activity.contentResolver.openInputStream(uri)
+                if (input == null) throw IOException("no stream for content URI")
+                input.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
+                activity.runOnUiThread {
+                    val result = JSObject().apply { put("path", target.absolutePath) }
+                    if (name != null) result.put("name", name)
+                    invoke.resolve(result)
+                }
+            } catch (e: Exception) {
+                activity.runOnUiThread { invoke.reject("Could not copy the shared file") }
+            }
+        }.start()
+    }
+
+    /** The provider's `OpenableColumns.DISPLAY_NAME` for a `content://` URI, or null. */
+    private fun displayName(uri: Uri): String? =
+        try {
+            activity.contentResolver
+                .query(uri, null, null, null, null)?.use { cursor ->
+                    if (!cursor.moveToFirst()) return@use null
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index < 0) null else cursor.getString(index)
+                }
+        } catch (e: Exception) {
+            null
+        }
 }

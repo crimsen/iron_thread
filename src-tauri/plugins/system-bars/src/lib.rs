@@ -69,19 +69,21 @@ pub struct Insets {
 
 /// Return the current safe-area insets.
 ///
-/// Only Android needs this: its WebView returns 0 for `env(safe-area-inset-*)`, so the
-/// frontend reads the real values here and exposes them as CSS variables. iOS and the web
-/// return zeros — there `env(safe-area-inset-*)` works natively.
+/// Both Android and iOS need this: Android's WebView returns 0 for
+/// `env(safe-area-inset-*)`, and iOS's WKWebView can serve stale values right after a
+/// (programmatic) rotation, so the frontend reads the real values here and exposes them
+/// as CSS variables. Desktop and the web return zeros — there `env(safe-area-inset-*)`
+/// works natively.
 #[tauri::command]
 async fn get_insets<R: Runtime>(app: tauri::AppHandle<R>) -> Result<Insets, String> {
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     {
         app.system_bars()
             .handle
             .run_mobile_plugin::<Insets>("getInsets", serde_json::json!({}))
             .map_err(|e| e.to_string())
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     {
         let _ = app;
         Ok(Insets::default())

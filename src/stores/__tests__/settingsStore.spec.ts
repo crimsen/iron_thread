@@ -23,6 +23,7 @@ describe('settingsStore', () => {
     expect(DEFAULT_SETTINGS.lengthUnit).toBe('m');
     expect(DEFAULT_SETTINGS.currency).toBe('EUR');
     expect(DEFAULT_SETTINGS.photoQuality).toBe('original');
+    expect(DEFAULT_SETTINGS.orientation).toBe('portrait');
   });
 
   it('useSettingsStore liefert denselben reaktiven Zustand', () => {

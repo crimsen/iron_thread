@@ -26,12 +26,18 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_native_camera::init())
         .plugin(tauri_plugin_fs::init())
+        // Buffer for PDFs handed over by the OS; registered before `run`, so the
+        // run loop can stage into it even on a cold-start "open with".
+        .manage(commands::opened_file_commands::OpenedFiles::default())
         .plugin(
             tauri_plugin_log::Builder::default()
                 .targets([
                     Target::new(TargetKind::Stdout),
                     Target::new(TargetKind::LogDir { file_name: None }),
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    #[cfg(not(any(
+                        target_os = "android",
+                        target_os = "ios"
+                    )))]
                     Target::new(TargetKind::Webview),
                 ])
                 .level(if cfg!(debug_assertions) {
@@ -45,24 +51,35 @@ pub fn run() {
         .plugin(tauri_plugin_sql::Builder::new().build())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_system_bars::init())
+        .plugin(tauri_plugin_orientation::init())
+        .plugin(tauri_plugin_os::init())
         .setup(|app| {
+            // Recover an interrupted/finished restore BEFORE migrations run: a confirmed
+            // journal must swap the live data in (or roll back) before `mode=rwc` opens
+            // the DB, otherwise SQLite could create an empty file over a broken state.
+            if let Err(e) =
+                crate::commands::restore_commands::recover_pending_restore(
+                    app.handle(),
+                )
+            {
+                log::error!("recover_pending_restore failed: {}", e);
+            }
+
             let db = tauri::async_runtime::block_on(database::init(app))?;
             app.manage(DbState { db: db.clone() });
 
             // Convert stored absolute paths to relative first (base-independent),
             // so the cleanup below can never mass-delete on a changed container path.
-            if let Err(e) = tauri::async_runtime::block_on(crate::utils::fotos::normalize_file_paths(
-                app.handle(),
-                &db,
-            )) {
+            if let Err(e) = tauri::async_runtime::block_on(
+                crate::utils::fotos::normalize_file_paths(app.handle(), &db),
+            ) {
                 log::error!("normalize_file_paths failed: {}", e);
             }
 
             // Recover disk space from files no longer referenced by DB (best effort).
-            if let Err(e) = tauri::async_runtime::block_on(crate::utils::fotos::cleanup_orphaned_files(
-                app.handle(),
-                &db,
-            )) {
+            if let Err(e) = tauri::async_runtime::block_on(
+                crate::utils::fotos::cleanup_orphaned_files(app.handle(), &db),
+            ) {
                 log::error!("cleanup_orphaned_files failed: {}", e);
             }
             Ok(())
@@ -87,12 +104,33 @@ pub fn run() {
             commands::file_commands::store_captured_photo,
             commands::file_commands::process_photo,
             commands::debug_commands::export_debug_logs,
+            commands::backup_commands::export_backup,
+            commands::restore_commands::import_backup,
+            commands::restore_commands::confirm_restore,
+            commands::restore_commands::cancel_restore,
             commands::pattern_commands::get_patterns,
             commands::pattern_commands::save_pattern,
             commands::pattern_commands::delete_pattern,
+            commands::pattern_commands::import_pattern_pdf,
+            commands::pattern_commands::attach_pdfs_to_pattern,
+            commands::opened_file_commands::take_opened_files,
+            commands::opened_file_commands::stage_pattern_pdf,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            // The OS hands over opened files as `RunEvent::Opened` (macOS/iOS/Android).
+            // Staging runs off the run-loop thread; the frontend is woken by the
+            // emitted event and drains the buffer itself.
+            #[cfg(any(
+                target_os = "macos",
+                target_os = "ios",
+                target_os = "android"
+            ))]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                commands::opened_file_commands::stage_opened_urls(_app, urls);
+            }
+        });
 }
 
 #[cfg(test)]

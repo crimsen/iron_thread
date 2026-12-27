@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { setActivePinia, createPinia } from 'pinia';
+import type * as Utils from 'src/utils';
 import PatternCard from 'src/components/patterns/PatternCard.vue';
 import { usePatternStore } from 'src/stores/patternStore';
 import type { Pattern } from 'src/types/extendedPattern';
@@ -32,6 +33,12 @@ vi.mock('@tauri-apps/plugin-log', () => ({
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
   convertFileSrc: vi.fn(),
+}));
+
+// Keep the real `formatCurrency`, stub only the thumbnail heal (no real PDF render).
+vi.mock('src/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof Utils>()),
+  ensurePdfThumbnail: vi.fn(() => Promise.resolve(true)),
 }));
 
 // GenericInputs als Stub
@@ -115,8 +122,10 @@ describe('PatternCard.vue', () => {
     designer: 'Test Designer',
     price: 10.99,
     projects: [],
-    filePath: null,
+    sizes: [],
     filePaths: [],
+    newFilePaths: [],
+    mainFilePath: null,
   };
 
   beforeEach(() => {
@@ -133,6 +142,72 @@ describe('PatternCard.vue', () => {
     expect(wrapper.text()).toContain('Test Pattern');
     expect(wrapper.text()).toContain('Test Designer');
     expect(wrapper.text()).toContain('10,99');
+  });
+
+  // Regression #23: fehlende Thumbnails der Muster-PDFs werden beim Mounten geheilt.
+  it('heilt fehlende PDF-Thumbnails des Musters beim Mounten', async () => {
+    const utils = await import('src/utils');
+    mount(PatternCard, {
+      props: {
+        pattern: { ...samplePattern, filePaths: ['/data/pattern/a.pdf', '/data/pattern/b.pdf'] },
+      },
+      global: globalStubs,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(utils.ensurePdfThumbnail).toHaveBeenCalledWith('/data/pattern/a.pdf');
+    expect(utils.ensurePdfThumbnail).toHaveBeenCalledWith('/data/pattern/b.pdf');
+  });
+
+  it('rendert Bereiche als EINEN Chip und Labels einzeln, gruppiert', () => {
+    const wrapper = mount(PatternCard, {
+      props: {
+        pattern: {
+          ...samplePattern,
+          sizes: [
+            { kind: 'range', from: '110', to: '162', step: null, group: 'men' },
+            { kind: 'label', value: '50', group: 'men' },
+            { kind: 'label', value: '20', group: 'women' },
+            { kind: 'label', value: '20', group: 'kids' },
+          ],
+        },
+      },
+      global: globalStubs,
+    });
+
+    // Group headings are rendered.
+    expect(wrapper.text()).toContain('Herren');
+    expect(wrapper.text()).toContain('Damen');
+    expect(wrapper.text()).toContain('Kinder');
+    // The range collapses to one chip; labels stay individual.
+    const chips = wrapper.findAll('.stub-chip').map((c) => c.text());
+    expect(chips).toEqual(['110–162', '50', '20', '20']);
+    expect(chips).not.toContain('162-110');
+  });
+
+  it('begrenzt viele Labels auf 6 plus "+n", behält aber Bereichs-Chips', () => {
+    const wrapper = mount(PatternCard, {
+      props: {
+        pattern: {
+          ...samplePattern,
+          sizes: [
+            { kind: 'range', from: '110', to: '162', step: null, group: 'men' },
+            ...Array.from({ length: 8 }, (_, i) => ({
+              kind: 'label' as const,
+              value: `L${i}`,
+              group: 'men' as const,
+            })),
+          ],
+        },
+      },
+      global: globalStubs,
+    });
+
+    const chips = wrapper.findAll('.stub-chip').map((c) => c.text());
+    // Range chip is always kept; the 8 labels cap at 6 (+2 remainder).
+    expect(chips[0]).toBe('110–162');
+    expect(chips).toHaveLength(8); // 6 labels + range + "+n"
+    expect(chips.at(-1)).toBe('+2');
   });
 
   it('zeigt kein LoadingOverlay im Ruhezustand', () => {

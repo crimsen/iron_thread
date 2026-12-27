@@ -6,6 +6,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
+import { defineComponent } from 'vue';
 import PdfThumbnail from 'src/components/patterns/PdfThumbnail.vue';
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -49,5 +50,22 @@ describe('PdfThumbnail.vue', () => {
     });
     await wrapper.find('.pdf-thumbnail').trigger('click');
     expect(wrapper.emitted('preview')).toEqual([['/a.pdf']]);
+  });
+
+  // Regression #25: der Klick darf nicht zur Karte durchlaufen (die öffnet sonst
+  // zusätzlich den Schnittmuster-Dialog).
+  it('stoppt das Klick-Bubbling zum übergeordneten Handler', async () => {
+    const parentClick = vi.fn();
+    const Host = defineComponent({
+      components: { PdfThumbnail },
+      template: '<div class="host" @click="parentClick"><PdfThumbnail file-path="/a.pdf" /></div>',
+      setup: () => ({ parentClick }),
+    });
+    const wrapper = mount(Host, { global: { stubs } });
+
+    await wrapper.find('.pdf-thumbnail').trigger('click');
+
+    expect(parentClick).not.toHaveBeenCalled();
+    expect(wrapper.findComponent(PdfThumbnail).emitted('preview')).toEqual([['/a.pdf']]);
   });
 });

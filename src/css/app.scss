@@ -201,7 +201,8 @@ body {
   border-radius: 0 var(--it-radius-lg) var(--it-radius-lg) 0;
 
   margin: calc(0.5rem + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) 0
-    calc(0.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))) 0;
+    calc(0.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))
+    calc(0.5rem + var(--safe-area-inset-left, env(safe-area-inset-left, 0px)));
   box-shadow:
     var(--it-shadow),
     inset 0 1px 0 var(--it-highlight);
@@ -436,6 +437,10 @@ $colors: (
       flex: 1 1 auto;
       // min-height:0 lets the flex item shrink so overflow scrolling actually works.
       min-height: 0;
+      // The section carries Quasar's `column` class (flex-wrap:wrap + display:flex). Without
+      // nowrap, fields that exceed the capped card height wrap into a second column that
+      // overflow-x hides — the last fields become unreachable instead of scrolling (#16).
+      flex-wrap: nowrap;
       overflow-x: hidden;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
@@ -453,9 +458,19 @@ $colors: (
 // ------------------------------------------------------------
 // Header / page safe areas (edge-to-edge)
 // ------------------------------------------------------------
+// Quasar's own `body.q-ios-padding` derives `--q-safe-area-inset-top/bottom` from `env(...)`
+// directly, ignoring our freshly read variables. On iOS that `env()` can be stale right
+// after a rotation, so derive them from `--safe-area-inset-*` instead (same fallback).
+body.q-ios-padding {
+  --q-safe-area-inset-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --q-safe-area-inset-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+
 // Keep page content clear of the bottom navigation/gesture bar.
 .q-page-container {
   padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  padding-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  padding-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
 }
 
 // Quasar anchors `q-page-sticky` at the very screen edge (position: fixed), so it ignores
@@ -467,9 +482,19 @@ $colors: (
   bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) !important;
 }
 
+// Side insets come into play in landscape (notch/cutout/Dynamic Island on a side).
+.q-page-sticky.fixed-bottom-left {
+  left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px)) !important;
+}
+
+.q-page-sticky.fixed-bottom-right {
+  right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px)) !important;
+}
+
 .q-header.glass {
   // The top inset is applied by Quasar to the header toolbar (see the `safeArea` boot).
-  margin: 0.5rem 0.75rem 0 !important;
+  margin: 0.5rem calc(0.75rem + var(--safe-area-inset-right, env(safe-area-inset-right, 0px))) 0
+    calc(0.75rem + var(--safe-area-inset-left, env(safe-area-inset-left, 0px))) !important;
   border-radius: var(--it-radius) !important;
   box-shadow:
     var(--it-shadow),
@@ -559,6 +584,128 @@ $colors: (
 
 .q-field--outlined.q-field--focused .q-field__control {
   background: var(--it-surface-hover) !important;
+}
+
+// ------------------------------------------------------------
+// Notes editor (rich text)
+// ------------------------------------------------------------
+.notes-editor {
+  border: 1px solid var(--it-border);
+  border-radius: var(--it-radius);
+  overflow: hidden;
+}
+
+.notes-editor .q-editor__toolbar {
+  background: var(--it-surface-strong);
+  border-bottom: 1px solid var(--it-border);
+  color: var(--it-text);
+}
+
+.notes-editor .q-editor__toolbar .q-btn:hover {
+  background: var(--it-surface-hover);
+}
+
+.notes-editor .q-editor__content {
+  background: var(--it-surface);
+  color: var(--it-text);
+  caret-color: var(--it-text);
+}
+
+.notes-editor:focus-within {
+  box-shadow: var(--it-focus-ring);
+}
+
+// Shared rich-text typography: editor content and the read-only render must match.
+.notes-render,
+.notes-editor .q-editor__content {
+  color: var(--it-text);
+  line-height: 1.5;
+
+  h1 {
+    font-size: 1.375rem;
+    font-weight: 700;
+    margin: 0.5em 0 0.3em;
+  }
+  h2 {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin: 0.5em 0 0.3em;
+  }
+  h3 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 0.5em 0 0.3em;
+  }
+  p {
+    font-size: 0.9rem;
+    font-weight: 400;
+    margin: 0.3em 0;
+  }
+  ul,
+  ol {
+    margin: 0.3em 0;
+    padding-left: 1.4em;
+  }
+}
+
+// Dropdown previews: mirror the real heading/paragraph rendering in the menu.
+.notes-h {
+  display: block;
+}
+.notes-h-p {
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+.notes-h1 {
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+.notes-h2 {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.notes-h3 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+// QEditor's toolbar dropdown menu (e.g. the heading list): app-styled + scrollable.
+.q-editor__dropdown {
+  background: var(--it-surface-strong);
+  -webkit-backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  border: 1px solid var(--it-border);
+  border-radius: var(--it-radius);
+  color: var(--it-text);
+  padding: 4px;
+  max-height: 60vh;
+  overflow-y: auto;
+
+  .q-item {
+    min-height: 0;
+    padding: 6px 10px;
+    border-radius: var(--it-radius-sm);
+  }
+  .q-item:hover {
+    background: var(--it-surface-hover);
+  }
+}
+
+// Fullscreen notes dialog: maximized, padded clear of all four safe-area insets.
+.notes-fullscreen .notes-fullscreen-card {
+  padding: var(--q-safe-area-inset-top, env(safe-area-inset-top, 0px))
+    var(--q-safe-area-inset-right, env(safe-area-inset-right, 0px))
+    var(--q-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+    var(--q-safe-area-inset-left, env(safe-area-inset-left, 0px));
+  background: var(--it-bg-base);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+// Let the editor fill the available height inside the maximized dialog.
+.notes-fullscreen .notes-fullscreen-card .notes-editor {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 // ------------------------------------------------------------

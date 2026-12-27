@@ -3,12 +3,14 @@
 //! Maps frontend API calls to PatternDTO methods.
 
 use log;
+use std::collections::HashMap;
 use tauri::{AppHandle, State};
 
 use crate::dtos::pattern::PatternDTO;
+use crate::dtos::pdf_import::StagedPdf;
+use crate::entities::prelude::Pattern;
 use crate::error::MyError;
 use crate::utils::fotos::delete_files_for_pattern;
-use crate::entities::prelude::Pattern;
 use crate::DbState;
 use sea_orm::EntityTrait;
 
@@ -36,6 +38,47 @@ pub async fn save_pattern(
     log::debug!("save pattern");
     let db = &state.db;
     let mut dto = pattern_data.save(db, &app).await?;
+    dto.resolve_paths(&app);
+    Ok(dto)
+}
+
+/// Import a pattern PDF from a public URL and return its staged path plus a
+/// best-effort display-name hint.
+///
+/// The file is written to `$APPDATA/pattern`, but not linked to a pattern yet: the
+/// frontend adds it to the open dialog and the regular save persists it.
+#[tauri::command]
+pub async fn import_pattern_pdf(
+    app: AppHandle,
+    url: String,
+) -> Result<StagedPdf, String> {
+    // Never log the URL (it can carry query parameters).
+    log::debug!("import_pattern_pdf");
+    crate::dtos::pdf_import::import_from_url(&app, &url).await
+}
+
+/// Attach already-staged PDFs (e.g. from an OS handoff) to an existing pattern.
+///
+/// Additive: existing files are never deleted or modified. `display_names` (keyed by
+/// the same absolute paths as `paths`) sets the original name each PDF is shown under.
+/// Returns the updated pattern with absolute file paths.
+#[tauri::command]
+pub async fn attach_pdfs_to_pattern(
+    state: State<'_, DbState>,
+    app: AppHandle,
+    pattern_id: i32,
+    paths: Vec<String>,
+    display_names: Option<HashMap<String, String>>,
+) -> Result<PatternDTO, MyError> {
+    log::debug!("attach_pdfs_to_pattern: pattern {}", pattern_id);
+    let mut dto = PatternDTO::attach_files(
+        pattern_id,
+        paths,
+        display_names,
+        &state.db,
+        &app,
+    )
+    .await?;
     dto.resolve_paths(&app);
     Ok(dto)
 }

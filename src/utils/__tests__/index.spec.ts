@@ -17,11 +17,33 @@ vi.mock('@tauri-apps/api/path', () => ({
 vi.mock('@tauri-apps/plugin-fs', () => ({
   mkdir: vi.fn().mockResolvedValue(undefined),
   writeFile: vi.fn().mockResolvedValue(undefined),
+  exists: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn().mockResolvedValue(true),
+  convertFileSrc: vi.fn((p: string) => `asset://${p}`),
 }));
+
+// pdfjs + canvas would need a real worker/renderer; stub just enough so the real
+// `generatePdfThumbnail` writes its sidecar via the mocked FS plugin.
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: {},
+  getDocument: () => ({
+    promise: Promise.resolve({
+      getPage: () =>
+        Promise.resolve({
+          getViewport: ({ scale = 1 }: { scale?: number }) => ({
+            width: 200 * scale,
+            height: 300 * scale,
+          }),
+          render: () => ({ promise: Promise.resolve() }),
+        }),
+    }),
+  }),
+}));
+
+vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: 'worker.mjs' }));
 
 import {
   toBase64,
@@ -29,6 +51,9 @@ import {
   savePhotoToDisk,
   savePdfToDisk,
   pdfThumbnailPath,
+  ensurePdfThumbnail,
+  importPdfFromUrl,
+  takeOpenedPatternPdfs,
   shareDebugLogs,
   fromMeters,
   toMeters,
@@ -121,6 +146,114 @@ describe('pdfThumbnailPath', () => {
   });
 });
 
+describe('ensurePdfThumbnail', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // happy-dom has no 2D context; the renderer only needs a non-null context object.
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      {} as unknown as CanvasRenderingContext2D,
+    );
+  });
+
+  it('rendert das Thumbnail, wenn der Sidecar fehlt', async () => {
+    const { exists, writeFile } = await import('@tauri-apps/plugin-fs');
+    vi.mocked(exists).mockResolvedValue(false);
+
+    const result = await ensurePdfThumbnail('/data/pattern/heal-missing.pdf');
+
+    expect(exists).toHaveBeenCalledWith('/data/pattern/heal-missing.thumb.png');
+    expect(writeFile).toHaveBeenCalledWith(
+      '/data/pattern/heal-missing.thumb.png',
+      expect.any(Uint8Array),
+    );
+    expect(result).toBe(true);
+  });
+
+  it('überspringt das Rendern, wenn das Thumbnail schon existiert', async () => {
+    const { exists, writeFile } = await import('@tauri-apps/plugin-fs');
+    vi.mocked(exists).mockResolvedValue(true);
+
+    const result = await ensurePdfThumbnail('/data/pattern/heal-exists.pdf');
+
+    expect(exists).toHaveBeenCalledTimes(1);
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(result).toBe(true);
+  });
+
+  it('versucht es pro Pfad nur einmal pro Session (Loop-Guard)', async () => {
+    const { exists, writeFile } = await import('@tauri-apps/plugin-fs');
+    vi.mocked(exists).mockResolvedValue(false);
+
+    const first = await ensurePdfThumbnail('/data/pattern/heal-guard.pdf');
+    const second = await ensurePdfThumbnail('/data/pattern/heal-guard.pdf');
+
+    expect(exists).toHaveBeenCalledTimes(1);
+    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(first).toBe(true);
+    expect(second).toBe(false);
+  });
+});
+
+describe('importPdfFromUrl', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('gibt Pfad und Namens-Hinweis des Backends zurück', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    vi.mocked(invoke).mockResolvedValueOnce({
+      path: '/data/pattern/x.pdf',
+      name: 'Hose.pdf',
+    });
+
+    const result = await importPdfFromUrl('https://example.com/Hose.pdf');
+
+    expect(result).toEqual({ path: '/data/pattern/x.pdf', name: 'Hose.pdf' });
+    expect(invoke).toHaveBeenCalledWith('import_pattern_pdf', {
+      url: 'https://example.com/Hose.pdf',
+    });
+  });
+});
+
+describe('takeOpenedPatternPdfs', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('reicht Pfad und Originalnamen einer Übergabe weiter', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    vi.mocked(invoke).mockResolvedValueOnce([{ path: '/data/pattern/a.pdf', name: 'Hose.pdf' }]);
+
+    const entries = await takeOpenedPatternPdfs();
+
+    expect(entries).toEqual([{ path: '/data/pattern/a.pdf', name: 'Hose.pdf' }]);
+    expect(invoke).toHaveBeenCalledWith('take_opened_files');
+  });
+
+  it('liest den Provider-Namen einer content://-Übergabe', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'take_opened_files') {
+        return Promise.resolve([{ path: 'content://provider/1' }]);
+      }
+      if (cmd === 'plugin:native-camera|copy_content_uri_to_cache') {
+        return Promise.resolve({
+          path: '/cache/handoff-1.pdf',
+          name: 'Kleid.pdf',
+        });
+      }
+      if (cmd === 'stage_pattern_pdf') {
+        return Promise.resolve({
+          path: '/data/pattern/staged.pdf',
+          name: 'handoff-1.pdf',
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const entries = await takeOpenedPatternPdfs();
+
+    // The provider's name is preferred over the temp cache file name.
+    expect(entries).toEqual([{ path: '/data/pattern/staged.pdf', name: 'Kleid.pdf' }]);
+  });
+});
+
 describe('shareDebugLogs', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -133,7 +266,9 @@ describe('shareDebugLogs', () => {
     const path = await shareDebugLogs();
 
     expect(path).toBe('/cache/iron-thread-logs-1.tar.xz');
-    expect(invoke).toHaveBeenNthCalledWith(1, 'export_debug_logs');
+    expect(invoke).toHaveBeenNthCalledWith(1, 'export_debug_logs', {
+      userAgent: navigator.userAgent,
+    });
     expect(invoke).toHaveBeenNthCalledWith(2, 'plugin:native-camera|share_file', {
       path: '/cache/iron-thread-logs-1.tar.xz',
     });

@@ -17,13 +17,14 @@ The primary target platforms are **Android and iOS** (mobile-first). Desktop bui
 - Manage your fabric collection – name, length, width, price, producer and date of purchase
 - Categorize fabrics with a built-in, **multilingual** catalog of fabric kinds (e.g. cotton, linen, denim, silk, …) and add your own categories
 - Attach photos to fabrics **and** projects, captured with the device camera or picked from the gallery. Photo quality is configurable; supported JPEGs can be reduced when saving, and a separate preview is generated for fast display
-- Patterns: attach PDFs with an automatic first-page thumbnail
+- Patterns: attach **several PDFs** per pattern, each with its own display name and an automatic first-page thumbnail. Import a PDF from a link or hand one over from another app; record the **available sizes** per pattern and pick one size per project
 - Prices: enter the **total amount paid** and derive the **price per length unit** (or the other way round); each project shows the cost per used fabric and its total costs
-- Plan sewing projects and assign fabrics to them, including the fabric length consumed per project
+- Plan sewing projects and assign fabrics to them, including the fabric length consumed per project. Add **multi-line notes** to patterns and projects
+- **Backup and restore**: export all entries, photos and settings into a single archive and restore it later, replacing the local app data after confirmation
 - **Trash for fabrics**: fabrics that are still used by a project are only hidden and can be restored; unused hidden fabrics are removed automatically (optional)
-- Settings: theme (light/dark/system), language (German/English), length/width units (m/cm/in) and currency
-- About page plus an in-app list of every dependency with its license
-- Local SQLite database via SeaORM – core features work offline without an app account or an app backend. Android system backups and user-initiated sharing/opening can transfer data outside the app
+- Settings: theme (light/dark/system), language (German/English), length/width units (m/cm/in), currency and **screen orientation**
+- About page with the app version and a **log export** for support, plus an in-app list of every dependency with its license
+- Local SQLite database via SeaORM – core features work offline without an app account or an app backend. Importing a PDF from a link and creating a manual backup are deliberate network or file actions you start yourself; Android system backups and user-initiated sharing/opening can also transfer data outside the app
 - TypeScript types generated automatically from the Rust entities (single source of truth)
 
 ## Website, privacy and support
@@ -252,7 +253,8 @@ While developing on Android, you can copy the SQLite database between a connecte
 
 ## Dependencies & licenses
 
-The About page shows the app version, author and license; a separate page lists every
+The About page shows the app version, author and license, and lets you export logs for
+support; a separate page lists every
 used dependency (npm + Rust) with its license. The list is generated into
 `src/data/dependencies.ts`:
 

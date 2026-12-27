@@ -34,12 +34,13 @@ describe('Project Models', () => {
   });
 
   it('schema enthält Projekt-Formularfelder inkl. Fabrics und Patterns', () => {
-    expect(schema).toHaveLength(6);
+    expect(schema).toHaveLength(7);
     const keys = schema.map((f) => f.key);
     expect(keys).toContain('fabrics');
     expect(keys).toContain('fabricCosts');
     expect(keys).toContain('patterns');
     expect(keys).toContain('fotoPaths');
+    expect(keys).toContain('notes');
   });
 
   it('emptyProject hat sinnvolle Standardwerte', () => {
@@ -48,6 +49,7 @@ describe('Project Models', () => {
     expect(emptyProject.fabrics).toEqual([]);
     expect(emptyProject.patterns).toEqual([]);
     expect(emptyProject.fabricCosts).toEqual([]);
+    expect(emptyProject.notes).toBeNull();
   });
 
   it('emitCancel setzt modifyProject und showDialog zurück', () => {

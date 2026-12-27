@@ -43,3 +43,6 @@ yarn-error.log*
 /src-tauri/gen/android/keystore.properties
 *.jks
 *.keystore
+
+# Local iOS simulator helper
+/src-tauri/ios-sim-run.sh

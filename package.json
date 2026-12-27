@@ -1,6 +1,6 @@
 {
   "name": "iron-thread",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "A system to manage your fabrics.",
   "author": "Tim Gröger <tim@groeger-clan.de>",
@@ -24,6 +24,7 @@
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@tauri-apps/plugin-sql": "~2",
     "@tauri-apps/plugin-store": "~2",
+    "dompurify": "^3.5.2",
     "pdfjs-dist": "^6.5.438",
     "pinia": "^4.1.0",
     "quasar": "^2.36.0",

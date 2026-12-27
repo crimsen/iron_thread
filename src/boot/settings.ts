@@ -2,6 +2,7 @@ import { defineBoot } from '#q-app';
 import { useSettingsStore, DEFAULT_SETTINGS, applySettings } from 'src/stores/settingsStore';
 import { loadSettings } from 'src/utils/settings';
 import { applySystemBarIcons } from 'src/utils/systemBars';
+import { applyOrientation } from 'src/utils/orientation';
 
 /**
  * Load persisted settings at startup and apply theme + language before the UI shows.
@@ -28,6 +29,9 @@ export default defineBoot(async ({ app }) => {
 
   // Match the system bar icons to the theme (edge-to-edge).
   void applySystemBarIcons(theme);
+
+  // Apply the saved screen orientation (mobile only, best-effort).
+  void applyOrientation(settings.orientation);
 
   // `$i18n.locale` is a plain string in legacy API and a ref in composition API,
   // depending on the vue-i18n build — handle both without throwing.
