@@ -15,7 +15,7 @@ import type { Project } from 'src/types/extendenProject';
 const mockedInvoke = vi.mocked(invoke);
 
 const sample: Project = {
-  id: 1,
+  id: '1',
   name: 'Test Project',
   size: 2,
   fabrics: [],
@@ -43,10 +43,10 @@ describe('projectApi', () => {
 
   it('save setzt id auf -1, wenn sie keine Zahl ist', async () => {
     mockedInvoke.mockResolvedValue(sample);
-    const withoutId = { ...sample, id: undefined as unknown as number };
+    const withoutId = { ...sample, id: undefined as unknown as string };
     await projectApi.save(withoutId);
     expect(mockedInvoke).toHaveBeenCalledWith('save_project', {
-      projectData: expect.objectContaining({ id: -1 }),
+      projectData: expect.objectContaining({ id: '' }),
     });
   });
 

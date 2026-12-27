@@ -44,7 +44,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # in Cargo.lock (in the tree via tauri). `rustls-no-provider` keeps a single TLS provider:
 # it uses the `ring` provider installed process-wide in `run()` (aws-lc-rs would add a second).
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
-uuid = { version = "1.23.1", features = ["v4"] }
+uuid = { version = "1.23.1", features = ["v4", "v7"] }
 itertools = "0.15.0"
 tar = "0.4.47"
 xz-native = "1.4.0"

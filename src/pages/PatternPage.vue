@@ -108,7 +108,7 @@ const patternStore = usePatternStore();
 
 // ─── Auswahl (Master-Detail) ─────────────────────────────────
 /** ID des ausgewählten Musters; `null` = keine Auswahl. */
-const selectedId = ref<number | null>(null);
+const selectedId = ref<string | null>(null);
 
 /** Der angezeigte Datensatz wird aus dem Store abgeleitet (keine Kopie). */
 const selectedPattern = computed(() =>
@@ -136,7 +136,7 @@ const dialogMode = ref<'view' | 'edit'>('view');
 const dialogModel = ref<Pattern>();
 
 /** Öffnet den Dialog mit einer Deep Copy in der schreibgeschützten Übersicht. */
-const openDialogView = (id: number) => {
+const openDialogView = (id: string) => {
   const pattern = patternStore.patterns.find((p) => p.id === id);
   if (!pattern) return;
   dialogModel.value = JSON.parse(JSON.stringify(pattern));
@@ -155,7 +155,7 @@ const openEditDialog = () => {
  * Kartenaktivierung: unter md die Übersicht als Dialog, ab md nur auswählen.
  * Die Entscheidung fällt bei jeder Aktivierung anhand der aktuellen Breite.
  */
-const onActivate = (id: number) => {
+const onActivate = (id: string) => {
   if ($q.screen.lt.md) {
     openDialogView(id);
   } else {

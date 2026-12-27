@@ -66,7 +66,7 @@ pub async fn import_pattern_pdf(
 pub async fn attach_pdfs_to_pattern(
     state: State<'_, DbState>,
     app: AppHandle,
-    pattern_id: i32,
+    pattern_id: String,
     paths: Vec<String>,
     display_names: Option<HashMap<String, String>>,
 ) -> Result<PatternDTO, MyError> {
@@ -91,17 +91,17 @@ pub async fn attach_pdfs_to_pattern(
 pub async fn delete_pattern(
     db_state: State<'_, DbState>,
     app: AppHandle,
-    pattern_id: i32,
-) -> Result<i32, String> {
+    pattern_id: String,
+) -> Result<String, String> {
     let db = &db_state.db;
 
     // 1. Delete associated files from disk (DB cascade handles the file records)
-    delete_files_for_pattern(pattern_id, db, &app)
+    delete_files_for_pattern(pattern_id.clone(), db, &app)
         .await
         .map_err(|e| e.to_string())?;
 
     // 2. Delete the pattern itself — FK cascade removes file + pattern_x_project records
-    Pattern::delete_by_id(pattern_id)
+    Pattern::delete_by_id(pattern_id.clone())
         .exec(db)
         .await
         .map_err(|e| e.to_string())?;

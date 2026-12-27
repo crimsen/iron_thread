@@ -38,7 +38,7 @@ describe('Pattern Models', () => {
   });
 
   it('emptyPattern hat sinnvolle Standardwerte', () => {
-    expect(emptyPattern.id).toBe(-1);
+    expect(emptyPattern.id).toBe('');
     expect(emptyPattern.name).toBeNull();
     expect(emptyPattern.sizes).toEqual([]);
     expect(emptyPattern.notes).toBeNull();
@@ -56,7 +56,7 @@ describe('Pattern Models', () => {
 
   it('emitSave speichert über patternStore und schließt den Dialog', async () => {
     const { patternApi } = await import('src/api/pattern');
-    const saved: Pattern = { ...emptyPattern, id: 1, name: 'Test' };
+    const saved: Pattern = { ...emptyPattern, id: '1', name: 'Test' };
     vi.mocked(patternApi.save).mockResolvedValue(saved);
 
     const showDialog = ref(true);
@@ -68,8 +68,8 @@ describe('Pattern Models', () => {
 
   it('emitDelete löscht über patternStore', async () => {
     const { patternApi } = await import('src/api/pattern');
-    vi.mocked(patternApi.deletePattern).mockResolvedValue(1);
-    const target: Pattern = { ...emptyPattern, id: 1 };
+    vi.mocked(patternApi.deletePattern).mockResolvedValue('1');
+    const target: Pattern = { ...emptyPattern, id: '1' };
 
     await emitDelete(target);
 

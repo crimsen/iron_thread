@@ -1,6 +1,6 @@
 import type { Fabric as OF } from './fabric';
 
-export type ProjectForFabric = { project_id: number; length?: number };
+export type ProjectForFabric = { project_id: string; length?: number };
 
 export type Fabric = OF & {
   /** Absolute path of the original photo (full quality, used for sharing). */

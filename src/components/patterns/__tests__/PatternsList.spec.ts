@@ -92,7 +92,7 @@ describe('PatternsList.vue', () => {
 
   const samplePatterns: Pattern[] = [
     {
-      id: 1,
+      id: '1',
       name: 'Pattern A',
       designer: 'Des A',
       price: 10,
@@ -103,7 +103,7 @@ describe('PatternsList.vue', () => {
       mainFilePath: null,
     },
     {
-      id: 2,
+      id: '2',
       name: 'Pattern B',
       designer: 'Des B',
       price: 20,
@@ -239,7 +239,7 @@ describe('PatternsList.vue', () => {
 
     await wrapper.find('.pattern-card-stub').trigger('click');
 
-    expect(wrapper.emitted('activate')?.[0]).toEqual([1]);
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
   });
 
   it('markiert die ausgewaehlte Karte ueber selectedId', async () => {
@@ -249,7 +249,7 @@ describe('PatternsList.vue', () => {
       patterns: [...samplePatterns],
     });
 
-    await wrapper.setProps({ selectedId: 2 });
+    await wrapper.setProps({ selectedId: '2' });
     await wrapper.vm.$nextTick();
 
     const selected = wrapper.findAll('.selected-card');
@@ -320,7 +320,7 @@ describe('PatternsList.vue', () => {
 
     await wrapper.find('.stub-item').trigger('click');
 
-    expect(wrapper.emitted('activate')?.[0]).toEqual([1]);
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
   });
 
   it('markiert die ausgewaehlte Listenzeile ueber selectedId', async () => {
@@ -330,7 +330,7 @@ describe('PatternsList.vue', () => {
       patterns: [...samplePatterns],
     });
 
-    await wrapper.setProps({ selectedId: 2 });
+    await wrapper.setProps({ selectedId: '2' });
     wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
     await wrapper.vm.$nextTick();
 

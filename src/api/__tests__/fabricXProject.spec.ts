@@ -14,7 +14,7 @@ import type { FabricXProject } from 'src/types/fabricXProject';
 
 const mockedInvoke = vi.mocked(invoke);
 
-const link: FabricXProject = { fabricId: 1, projectId: 2, fabricLength: 1.5 };
+const link: FabricXProject = { fabricId: '1', projectId: '2', fabricLength: 1.5 };
 
 describe('fabricXProjectApi', () => {
   beforeEach(() => vi.clearAllMocks());

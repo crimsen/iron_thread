@@ -111,7 +111,7 @@ describe('FabricsList.vue', () => {
   };
 
   const sampleFabric: Fabric = {
-    id: 1,
+    id: '1',
     name: 'Test Fabric',
     length: 5.0,
     width: 1.5,
@@ -119,7 +119,7 @@ describe('FabricsList.vue', () => {
     totalCosts: null,
     hidden: false,
     producer: 'TestProducer',
-    kindOfFabricId: 1,
+    kindOfFabricId: '1',
     dateOfPurchase: null,
     fotoPath: null,
     newFotoPath: null,
@@ -235,13 +235,13 @@ describe('FabricsList.vue', () => {
 
     await wrapper.find('div[class*="glass"]').trigger('click');
 
-    expect(wrapper.emitted('activate')?.[0]).toEqual([1]);
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
   });
 
   it('markiert die ausgewaehlte Karte ueber selectedId', async () => {
     vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
 
-    const wrapper = mount(FabricsList, { props: { selectedId: 1 }, global: globalStubs });
+    const wrapper = mount(FabricsList, { props: { selectedId: '1' }, global: globalStubs });
     await flushPromises();
 
     expect(wrapper.find('.selected-card').exists()).toBe(true);
@@ -302,13 +302,13 @@ describe('FabricsList.vue', () => {
 
     await wrapper.find('.stub-item').trigger('click');
 
-    expect(wrapper.emitted('activate')?.[0]).toEqual([1]);
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
   });
 
   it('markiert die ausgewaehlte Listenzeile ueber selectedId', async () => {
     vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
 
-    const wrapper = mount(FabricsList, { props: { selectedId: 1 }, global: globalStubs });
+    const wrapper = mount(FabricsList, { props: { selectedId: '1' }, global: globalStubs });
     await flushPromises();
 
     wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
@@ -322,7 +322,7 @@ describe('FabricsList.vue', () => {
   it('verschiebt den Fokus mit Pfeil runter/hoch', async () => {
     vi.mocked(fabricApi.getAll).mockResolvedValue([
       sampleFabric,
-      { ...sampleFabric, id: 2, name: 'Second Fabric' },
+      { ...sampleFabric, id: '2', name: 'Second Fabric' },
     ]);
 
     const wrapper = mount(FabricsList, { global: globalStubs, attachTo: document.body });

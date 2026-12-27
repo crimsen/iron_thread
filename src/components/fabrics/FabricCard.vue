@@ -193,7 +193,7 @@ const fabricStore = useFabricStore();
 
 // ─── Props ───────────────────────────────────────────────────
 const props = defineProps<{ fabric: Fabric; readonly?: boolean; selected?: boolean }>();
-const emits = defineEmits<{ activate: [id: number] }>();
+const emits = defineEmits<{ activate: [id: string] }>();
 
 /** Meldet die Fabric an die Seite. Im `readonly`-Modus bleibt die Karte passiv. */
 const activate = () => {
@@ -203,7 +203,7 @@ const activate = () => {
 
 // ─── Reaktive Werte ──────────────────────────────────────────
 const kindOfFabric = computed(() => {
-  return kindOfFabricStore.getKindOfFabricById(props.fabric.kindOfFabricId || -1);
+  return kindOfFabricStore.getKindOfFabricById(props.fabric.kindOfFabricId || '');
 });
 
 const image = computed(() => {
@@ -216,7 +216,7 @@ const image = computed(() => {
 
 // ─── Berechnungen für Verbrauch / Restbestand ────────────────
 const usedLength = computed(() => {
-  return fabricXProjectStore.getUsageByFabricId(props.fabric.id || -1);
+  return fabricXProjectStore.getUsageByFabricId(props.fabric.id || '');
 });
 
 const remainingLength = computed(() => {

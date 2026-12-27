@@ -66,7 +66,7 @@ vi.mock('src/components/generic/LoadingOverlay.vue', () => ({
 
 const sampleProjects: Project[] = [
   {
-    id: 1,
+    id: '1',
     name: 'Projekt A',
     size: 10,
     fabrics: [],
@@ -77,7 +77,7 @@ const sampleProjects: Project[] = [
     fabricCosts: [],
   },
   {
-    id: 2,
+    id: '2',
     name: 'Projekt B',
     size: 20,
     fabrics: [],
@@ -189,14 +189,14 @@ describe('ProjectsList.vue', () => {
 
     await wrapper.find('.stub-card').trigger('click');
 
-    expect(wrapper.emitted('activate')?.[0]).toEqual([1]);
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
   });
 
   it('markiert die ausgewaehlte Karte ueber selectedId', async () => {
     mockGetAll.mockResolvedValue(sampleProjects);
     const wrapper = await mountAndWait();
 
-    await wrapper.setProps({ selectedId: 2 });
+    await wrapper.setProps({ selectedId: '2' });
     await wrapper.vm.$nextTick();
 
     const selected = wrapper.findAll('.selected-card');
@@ -252,14 +252,14 @@ describe('ProjectsList.vue', () => {
 
     await wrapper.find('.stub-item').trigger('click');
 
-    expect(wrapper.emitted('activate')?.[0]).toEqual([1]);
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
   });
 
   it('markiert die ausgewaehlte Listenzeile ueber selectedId', async () => {
     mockGetAll.mockResolvedValue(sampleProjects);
     const wrapper = await mountAndWait();
 
-    await wrapper.setProps({ selectedId: 2 });
+    await wrapper.setProps({ selectedId: '2' });
     wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
     await wrapper.vm.$nextTick();
 

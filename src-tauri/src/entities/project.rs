@@ -30,7 +30,7 @@ impl EntityName for Entity {
 #[ts(rename = "Project")]
 #[ts(export_to = "../../src/types/project.ts")]
 pub struct Model {
-    pub id: i32,
+    pub id: String,
     pub name: String,
     pub size: Option<i32>,
     pub notes: Option<String>,
@@ -50,9 +50,9 @@ pub enum PrimaryKey {
 }
 
 impl PrimaryKeyTrait for PrimaryKey {
-    type ValueType = i32;
+    type ValueType = String;
     fn auto_increment() -> bool {
-        true
+        false
     }
 }
 
@@ -67,7 +67,7 @@ impl ColumnTrait for Column {
     type EntityName = Entity;
     fn def(&self) -> ColumnDef {
         match self {
-            Self::Id => ColumnType::Integer.def(),
+            Self::Id => ColumnType::String(StringLen::None).def(),
             Self::Name => ColumnType::String(StringLen::None).def(),
             Self::Size => ColumnType::Integer.def().null(),
             Self::Notes => ColumnType::Text.def().null(),
@@ -90,15 +90,21 @@ impl RelationTrait for Relation {
 }
 
 impl Related<super::fabric_x_project::Entity> for Entity {
-    fn to() -> RelationDef { Relation::FabricXProject.def() }
+    fn to() -> RelationDef {
+        Relation::FabricXProject.def()
+    }
 }
 
 impl Related<super::file::Entity> for Entity {
-    fn to() -> RelationDef { Relation::File.def() }
+    fn to() -> RelationDef {
+        Relation::File.def()
+    }
 }
 
 impl Related<super::pattern_x_project::Entity> for Entity {
-    fn to() -> RelationDef { Relation::PatternXProject.def() }
+    fn to() -> RelationDef {
+        Relation::PatternXProject.def()
+    }
 }
 
 impl Related<super::fabric::Entity> for Entity {

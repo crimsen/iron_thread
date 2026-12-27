@@ -19,7 +19,7 @@ import type { Fabric } from 'src/types/extendedFabric';
 const mockedInvoke = vi.mocked(invoke);
 
 const sampleFabric: Fabric = {
-  id: 1,
+  id: '1',
   name: 'Baumwolle',
   length: 2,
   width: 1.5,
@@ -27,7 +27,7 @@ const sampleFabric: Fabric = {
   totalCosts: null,
   hidden: false,
   producer: 'ACME',
-  kindOfFabricId: 1,
+  kindOfFabricId: '1',
   dateOfPurchase: '2024-01-01',
   fotoPath: null,
   newFotoPath: null,
@@ -51,17 +51,17 @@ describe('fabricApi', () => {
 
   it('save setzt id auf -1, wenn sie keine Zahl ist', async () => {
     mockedInvoke.mockResolvedValue(sampleFabric);
-    const withoutId = { ...sampleFabric, id: undefined as unknown as number };
+    const withoutId = { ...sampleFabric, id: undefined as unknown as string };
     await fabricApi.save(withoutId);
     expect(mockedInvoke).toHaveBeenCalledWith('save_fabric', {
-      fabricData: expect.objectContaining({ id: -1 }),
+      fabricData: expect.objectContaining({ id: '' }),
     });
   });
 
   it('deleteFabric ruft delete_fabric auf und gibt das Ergebnis zurück', async () => {
-    mockedInvoke.mockResolvedValue({ id: 1, hidden: true });
-    await expect(fabricApi.deleteFabric(sampleFabric)).resolves.toEqual({ id: 1, hidden: true });
-    expect(mockedInvoke).toHaveBeenCalledWith('delete_fabric', { fabricId: 1 });
+    mockedInvoke.mockResolvedValue({ id: '1', hidden: true });
+    await expect(fabricApi.deleteFabric(sampleFabric)).resolves.toEqual({ id: '1', hidden: true });
+    expect(mockedInvoke).toHaveBeenCalledWith('delete_fabric', { fabricId: '1' });
   });
 
   it('getHidden ruft get_hidden_fabrics auf', async () => {
@@ -71,9 +71,9 @@ describe('fabricApi', () => {
   });
 
   it('restoreFabric ruft restore_fabric auf', async () => {
-    mockedInvoke.mockResolvedValue(1);
-    await expect(fabricApi.restoreFabric(sampleFabric)).resolves.toBe(1);
-    expect(mockedInvoke).toHaveBeenCalledWith('restore_fabric', { fabricId: 1 });
+    mockedInvoke.mockResolvedValue('1');
+    await expect(fabricApi.restoreFabric(sampleFabric)).resolves.toBe('1');
+    expect(mockedInvoke).toHaveBeenCalledWith('restore_fabric', { fabricId: '1' });
   });
 
   it('deleteFabric gibt bei Fehler undefined zurück', async () => {

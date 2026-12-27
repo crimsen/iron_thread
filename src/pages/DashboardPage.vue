@@ -485,17 +485,17 @@ const lowStockFabrics = computed<LowStockFabric[]>(() =>
 );
 
 const recentFabrics = computed<Fabric[]>(() =>
-  [...fabricStore.fabrics].sort((a, b) => b.id - a.id).slice(0, 5),
+  [...fabricStore.fabrics].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 5),
 );
 const recentPatterns = computed<Pattern[]>(() =>
-  [...patternStore.patterns].sort((a, b) => b.id - a.id).slice(0, 5),
+  [...patternStore.patterns].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 5),
 );
 const recentProjects = computed<Project[]>(() =>
-  [...projectStore.projects].sort((a, b) => b.id - a.id).slice(0, 5),
+  [...projectStore.projects].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 5),
 );
 
 const activeProjects = computed<Project[]>(() =>
-  [...projectStore.projects].sort((a, b) => b.id - a.id).slice(0, 3),
+  [...projectStore.projects].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 3),
 );
 
 /** Thumbnail source for a fabric (downscaled preview preferred, original as fallback). */

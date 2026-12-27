@@ -107,8 +107,8 @@ const { t } = useI18n();
 const patternStore = usePatternStore();
 const settings = useSettingsStore();
 
-defineProps<{ selectedId?: number | null; splitView?: boolean }>();
-const emits = defineEmits<{ activate: [id: number] }>();
+defineProps<{ selectedId?: string | null; splitView?: boolean }>();
+const emits = defineEmits<{ activate: [id: string] }>();
 
 /** Fokus-Navigation zwischen den Karten mit ↑/↓ (DOM-Reihenfolge). */
 const listRoot = ref<HTMLElement | null>(null);

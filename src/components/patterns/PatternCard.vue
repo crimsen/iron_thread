@@ -112,7 +112,7 @@ const { t } = useI18n();
 const settings = useSettingsStore();
 
 const props = defineProps<{ pattern: Pattern; readonly?: boolean; selected?: boolean }>();
-const emits = defineEmits<{ activate: [id: number] }>();
+const emits = defineEmits<{ activate: [id: string] }>();
 
 /** Meldet das Muster an die Seite. Im `readonly`-Modus bleibt die Karte passiv. */
 const activate = () => {

@@ -41,7 +41,7 @@ vi.mock('@tauri-apps/plugin-log', () => ({
 }));
 
 const sampleProject: Project = {
-  id: -1,
+  id: '',
   name: 'New Project',
   size: null,
   fabrics: [],
@@ -91,8 +91,8 @@ describe('projectStore', () => {
     it('lädt Projekte erfolgreich', async () => {
       const store = useProjectStore();
       const projects = [
-        { ...sampleProject, id: 1, name: 'Project 1' },
-        { ...sampleProject, id: 2, name: 'Project 2' },
+        { ...sampleProject, id: '1', name: 'Project 1' },
+        { ...sampleProject, id: '2', name: 'Project 2' },
       ];
       mockGetAll.mockResolvedValue(projects);
 
@@ -107,7 +107,7 @@ describe('projectStore', () => {
   describe('saveProject', () => {
     it('setzt isLoading während des Speicherns', async () => {
       const store = useProjectStore();
-      const savedProject = { ...sampleProject, id: 1 };
+      const savedProject = { ...sampleProject, id: '1' };
       mockSave.mockResolvedValue(savedProject);
 
       expect(store.isLoading).toBe(false);
@@ -121,20 +121,20 @@ describe('projectStore', () => {
 
     it('fügt neue Projekte zur Liste hinzu', async () => {
       const store = useProjectStore();
-      const savedProject = { ...sampleProject, id: 1, name: 'New Project' };
+      const savedProject = { ...sampleProject, id: '1', name: 'New Project' };
       mockSave.mockResolvedValue(savedProject);
 
       await store.saveProject(sampleProject);
 
       expect(store.projects).toHaveLength(1);
-      expect(store.projects[0]!.id).toBe(1);
+      expect(store.projects[0]!.id).toBe('1');
     });
 
     it('aktualisiert vorhandene Projekte in der Liste', async () => {
       const store = useProjectStore();
-      store.projects = [{ ...sampleProject, id: 1, name: 'Old Name' }];
+      store.projects = [{ ...sampleProject, id: '1', name: 'Old Name' }];
 
-      const updatedProject = { ...sampleProject, id: 1, name: 'Updated Name' };
+      const updatedProject = { ...sampleProject, id: '1', name: 'Updated Name' };
       mockSave.mockResolvedValue(updatedProject);
 
       await store.saveProject(updatedProject);
@@ -157,7 +157,7 @@ describe('projectStore', () => {
   describe('deleteProject', () => {
     it('setzt isLoading während des Löschens', async () => {
       const store = useProjectStore();
-      const project = { ...sampleProject, id: 1 };
+      const project = { ...sampleProject, id: '1' };
       mockDelete.mockResolvedValue(undefined);
 
       expect(store.isLoading).toBe(false);
@@ -172,22 +172,22 @@ describe('projectStore', () => {
     it('entfernt das gelöschte Projekt aus der Liste', async () => {
       const store = useProjectStore();
       store.projects = [
-        { ...sampleProject, id: 1, name: 'A' },
-        { ...sampleProject, id: 2, name: 'B' },
+        { ...sampleProject, id: '1', name: 'A' },
+        { ...sampleProject, id: '2', name: 'B' },
       ];
       mockDelete.mockResolvedValue(undefined);
 
-      await store.deleteProject({ ...sampleProject, id: 1 });
+      await store.deleteProject({ ...sampleProject, id: '1' });
 
       expect(store.projects).toHaveLength(1);
-      expect(store.projects[0]!.id).toBe(2);
+      expect(store.projects[0]!.id).toBe('2');
     });
 
     it('setzt isLoading bei Fehler zurück', async () => {
       const store = useProjectStore();
       mockDelete.mockRejectedValue('Delete Error');
 
-      await store.deleteProject({ ...sampleProject, id: 1 });
+      await store.deleteProject({ ...sampleProject, id: '1' });
 
       expect(store.isLoading).toBe(false);
       expect(store.hasError).toBe('Delete Error');
@@ -209,30 +209,30 @@ describe('projectStore', () => {
         const usage = useFabricXProject();
         const project = {
           ...sampleProject,
-          id: 1,
-          fabrics: initial ? [{ fabricId: 1, length: initial }] : [],
+          id: '1',
+          fabrics: initial ? [{ fabricId: '1', length: initial }] : [],
         };
         store.projects = create ? [] : [project];
         // Ein weiteres Projekt verbraucht denselben Stoff und muss erhalten bleiben.
-        const otherUsage = { fabricId: 1, projectId: 2, fabricLength: 1 };
+        const otherUsage = { fabricId: '1', projectId: '2', fabricLength: 1 };
         let backendUsage: FabricXProject[] = [
           otherUsage,
-          ...(initial ? [{ fabricId: 1, projectId: 1, fabricLength: initial }] : []),
+          ...(initial ? [{ fabricId: '1', projectId: '1', fabricLength: initial }] : []),
         ];
         mockGetUsage.mockImplementation(async () => backendUsage);
         await usage.loadingFabricXProject();
         expect(usage.loaded).toBe(true);
-        expect(usage.getUsageByFabricId(1)).toBe(initial + 1);
-        expect(10 - usage.getUsageByFabricId(1)).toBe(9 - initial);
+        expect(usage.getUsageByFabricId('1')).toBe(initial + 1);
+        expect(10 - usage.getUsageByFabricId('1')).toBe(9 - initial);
 
         const savedProject = {
           ...project,
-          fabrics: next ? [{ fabricId: 1, length: next }] : [],
+          fabrics: next ? [{ fabricId: '1', length: next }] : [],
         };
         const persistUsage = () => {
           backendUsage = [
             otherUsage,
-            ...(next ? [{ fabricId: 1, projectId: 1, fabricLength: next }] : []),
+            ...(next ? [{ fabricId: '1', projectId: '1', fabricLength: next }] : []),
           ];
         };
         mockSave.mockImplementation(async () => {
@@ -246,11 +246,11 @@ describe('projectStore', () => {
         if (remove) {
           await store.deleteProject(project);
         } else {
-          await store.saveProject({ ...savedProject, id: create ? -1 : 1 });
+          await store.saveProject({ ...savedProject, id: create ? '' : '1' });
         }
 
-        expect(usage.getUsageByFabricId(1)).toBe(next + 1);
-        expect(10 - usage.getUsageByFabricId(1)).toBe(9 - next);
+        expect(usage.getUsageByFabricId('1')).toBe(next + 1);
+        expect(10 - usage.getUsageByFabricId('1')).toBe(9 - next);
         expect(mockGetUsage).toHaveBeenCalledTimes(2);
         expect(store.projects).toEqual(remove ? [] : [savedProject]);
         expect(store.isLoading).toBe(false);
@@ -262,9 +262,9 @@ describe('projectStore', () => {
       async (action) => {
         const store = useProjectStore();
         const usage = useFabricXProject();
-        const project = { ...sampleProject, id: 1 };
+        const project = { ...sampleProject, id: '1' };
         store.projects = [project];
-        mockGetUsage.mockResolvedValue([{ fabricId: 1, projectId: 1, fabricLength: 2 }]);
+        mockGetUsage.mockResolvedValue([{ fabricId: '1', projectId: '1', fabricLength: 2 }]);
         await usage.loadingFabricXProject();
         mockSave.mockRejectedValue('API Error');
         mockDelete.mockRejectedValue('API Error');
@@ -276,7 +276,7 @@ describe('projectStore', () => {
         }
 
         expect(mockGetUsage).toHaveBeenCalledTimes(1);
-        expect(usage.getUsageByFabricId(1)).toBe(2);
+        expect(usage.getUsageByFabricId('1')).toBe(2);
         expect(store.projects).toEqual([project]);
         expect(store.hasError).toBe('API Error');
         expect(store.isLoading).toBe(false);

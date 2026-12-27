@@ -93,9 +93,9 @@ describe('KindOfFabricsList.vue', () => {
   };
 
   const sampleFabrics: KindOfFabric[] = [
-    { id: 1, name: 'Baumwolle', presetKey: null },
-    { id: 2, name: 'Leinen', presetKey: null },
-    { id: 3, name: 'Seide', presetKey: null },
+    { id: '1', name: 'Baumwolle', presetKey: null },
+    { id: '2', name: 'Leinen', presetKey: null },
+    { id: '3', name: 'Seide', presetKey: null },
   ];
 
   beforeEach(() => {

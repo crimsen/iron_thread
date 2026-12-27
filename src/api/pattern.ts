@@ -35,7 +35,7 @@ export const patternApi = {
     await debug(
       `patternApi.save: saving pattern id=${pattern.id}, newFilePaths=${pattern.newFilePaths?.length ?? 0}`,
     );
-    if (typeof pattern.id !== 'number') pattern.id = -1;
+    if (typeof pattern.id !== 'string') pattern.id = '';
     try {
       const result = await invoke<Pattern>('save_pattern', {
         patternData: pattern,
@@ -55,10 +55,10 @@ export const patternApi = {
    * @param pattern - The pattern to delete (only the ID is used)
    * @returns Promise resolving to the deleted pattern's ID, or undefined on error
    */
-  async deletePattern(pattern: Pattern): Promise<number | undefined> {
+  async deletePattern(pattern: Pattern): Promise<string | undefined> {
     try {
       await debug(`patternApi.deletePattern: deleting pattern id=${pattern.id}`);
-      const retVal: number = await invoke('delete_pattern', {
+      const retVal: string = await invoke('delete_pattern', {
         patternId: pattern.id,
       });
       await debug(`patternApi.deletePattern: deleted pattern id=${retVal}`);

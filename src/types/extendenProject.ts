@@ -1,12 +1,12 @@
 import type { Project as OP } from './project';
 
-export type FabricForProject = { fabricId: number; length?: number };
+export type FabricForProject = { fabricId: string; length?: number };
 
 /** A pattern assigned to a project with the chosen size (or none). */
-export type PatternForProject = { patternId: number; size?: string | null };
+export type PatternForProject = { patternId: string; size?: string | null };
 
 export type FabricCost = {
-  fabricId: number;
+  fabricId: string;
   fabricName?: string | null;
   /** Downscaled preview path of the fabric photo (for thumbnails). */
   fotoPreviewPath?: string | null;

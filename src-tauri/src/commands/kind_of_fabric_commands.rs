@@ -1,6 +1,7 @@
 use crate::DbState;
-use sea_orm::ActiveValue::NotSet;
-use sea_orm::{ActiveModelTrait, ActiveValue, EntityTrait, IntoActiveModel, ModelTrait};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue, EntityTrait, IntoActiveModel, ModelTrait,
+};
 use tauri::State;
 
 use crate::entities::kind_of_fabric;
@@ -12,16 +13,15 @@ mod tests {
     use super::*;
 
     /// Stellt sicher, dass `delete_kind_of_fabric` als Tauri-Kommando registriert werden kann
-    /// und die korrekte Signatur (i32 -> Result<i32, String>) besitzt.
+    /// und die korrekte Signatur (String -> Result<String, String>) besitzt.
     #[test]
     fn test_delete_kind_of_fabric_signature() {
         // Der Test prüft, dass die Funktion existiert, indem geprüft wird, dass sie
         // mit dem Tauri `#[command]`-Makro annotiert und als `fn`-Item auflösbar ist.
         let func = delete_kind_of_fabric;
-        let _ =
-            |state: State<'_, DbState>, id: i32| {
-                let _fut = func(state, id);
-            };
+        let _ = |state: State<'_, DbState>, id: String| {
+            let _fut = func(state, id);
+        };
     }
 }
 
@@ -46,21 +46,18 @@ pub async fn save_kind_of_fabric(
     let mut active_model: kind_of_fabric::ActiveModel =
         kind_of_fabric_data.into_active_model();
 
-    if active_model.id.is_set()
-        && (if let ActiveValue::Set(val) | ActiveValue::Unchanged(val) =
-            active_model.id
-        {
-            val
-        } else {
-            -1
-        }) > 0
-    {
+    // Eine leere `id` bedeutet "neu anlegen"; die UUID wird hier vergeben.
+    let id_is_empty = match &active_model.id {
+        ActiveValue::Set(v) | ActiveValue::Unchanged(v) => v.is_empty(),
+        ActiveValue::NotSet => true,
+    };
+    if id_is_empty {
+        log::debug!("insert new kind_of_fabric");
+        active_model.id = ActiveValue::Set(crate::utils::new_uuid());
+        active_model.insert(db).await.map_err(|e| e.to_string())
+    } else {
         log::debug!("update active model");
         active_model.update(db).await.map_err(|e| e.to_string())
-    } else {
-        log::debug!("set no model");
-        active_model.id = NotSet;
-        active_model.insert(db).await.map_err(|e| e.to_string())
     }
 }
 
@@ -72,11 +69,11 @@ pub async fn save_kind_of_fabric(
 #[tauri::command]
 pub async fn delete_kind_of_fabric(
     db_state: State<'_, DbState>,
-    kind_of_fabric_id: i32,
-) -> Result<i32, String> {
+    kind_of_fabric_id: String,
+) -> Result<String, String> {
     log::debug!("delete kind_of_fabric with id: {}", kind_of_fabric_id);
     let db = &db_state.db;
-    let kind_of_fabric = KindOfFabric::find_by_id(kind_of_fabric_id)
+    let kind_of_fabric = KindOfFabric::find_by_id(kind_of_fabric_id.clone())
         .one(db)
         .await
         .map_err(|e| e.to_string());

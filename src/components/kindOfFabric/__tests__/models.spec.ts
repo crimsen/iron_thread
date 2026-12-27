@@ -57,7 +57,7 @@ describe('KindOfFabric Models', () => {
 
   describe('emptyKindOfFabric', () => {
     it('hat eine ID von -1 und einen leeren Namen', () => {
-      expect(emptyKindOfFabric.id).toBe(-1);
+      expect(emptyKindOfFabric.id).toBe('');
       expect(emptyKindOfFabric.name).toBe('');
     });
 
@@ -69,14 +69,14 @@ describe('KindOfFabric Models', () => {
   describe('kindOfFabricName', () => {
     it('übersetzt eine Voreinstellung über i18n', () => {
       const t = (key: string) => `t:${key}`;
-      expect(kindOfFabricName({ id: 1, name: 'Baumwollwebware', presetKey: 'cotton' }, t)).toBe(
+      expect(kindOfFabricName({ id: '1', name: 'Baumwollwebware', presetKey: 'cotton' }, t)).toBe(
         't:kindOfFabrics.presets.cotton',
       );
     });
 
     it('gibt bei eigenen Stoffarten den gespeicherten Namen zurück', () => {
       const t = (key: string) => `t:${key}`;
-      expect(kindOfFabricName({ id: 2, name: 'Mein Stoff', presetKey: null }, t)).toBe(
+      expect(kindOfFabricName({ id: '2', name: 'Mein Stoff', presetKey: null }, t)).toBe(
         'Mein Stoff',
       );
     });
@@ -97,11 +97,11 @@ describe('KindOfFabric Models', () => {
   describe('emitSave', () => {
     it('ruft store.saveKindOfFabric auf und schließt den Dialog', async () => {
       const { kindOfFabricApi } = await import('src/api/kindOfFabric');
-      const saved: KindOfFabric = { id: 1, name: 'Baumwolle', presetKey: null };
+      const saved: KindOfFabric = { id: '1', name: 'Baumwolle', presetKey: null };
       vi.mocked(kindOfFabricApi.save).mockResolvedValue(saved);
 
       const showDialog = ref(true);
-      await emitSave({ id: -1, name: 'Baumwolle', presetKey: null }, showDialog);
+      await emitSave({ id: '', name: 'Baumwolle', presetKey: null }, showDialog);
 
       expect(kindOfFabricApi.save).toHaveBeenCalledOnce();
       expect(showDialog.value).toBe(false);
@@ -109,16 +109,16 @@ describe('KindOfFabric Models', () => {
 
     it('funktioniert auch ohne showDialog-Ref', async () => {
       // Sollte keinen Fehler werfen
-      await expect(emitSave({ id: -1, name: 'Test', presetKey: null })).resolves.toBeUndefined();
+      await expect(emitSave({ id: '', name: 'Test', presetKey: null })).resolves.toBeUndefined();
     });
   });
 
   describe('emitDelete', () => {
     it('ruft store.deleteKindOfFabric auf', async () => {
       const { kindOfFabricApi } = await import('src/api/kindOfFabric');
-      vi.mocked(kindOfFabricApi.deleteKindOfFabric).mockResolvedValue(1);
+      vi.mocked(kindOfFabricApi.deleteKindOfFabric).mockResolvedValue('1');
 
-      const toDelete: KindOfFabric = { id: 1, name: 'Baumwolle', presetKey: null };
+      const toDelete: KindOfFabric = { id: '1', name: 'Baumwolle', presetKey: null };
       await emitDelete(toDelete);
 
       expect(kindOfFabricApi.deleteKindOfFabric).toHaveBeenCalledWith(toDelete);

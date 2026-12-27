@@ -14,7 +14,7 @@ export const schema: FieldConfigProject[] = [
 ];
 
 export const emptyProject: Project = {
-  id: -1,
+  id: '',
   name: '',
   size: null,
   fabrics: [],

@@ -5,7 +5,6 @@
 //! - File (photo) management via the unified `file` table
 //! - Project assignment via `fabric_x_project` junction
 
-
 use migration::OnConflict;
 use sea_orm::{
     prelude::Date,
@@ -24,7 +23,10 @@ use crate::entities::{
 };
 use crate::{
     entities::fabric,
-    utils::fotos::{create_file_record, create_image_preview, remove_file_from_disk, resolve_path},
+    utils::fotos::{
+        create_file_record, create_image_preview, remove_file_from_disk,
+        resolve_path,
+    },
 };
 use crate::{
     entities::fabric::{ActiveModel, Model},
@@ -33,10 +35,10 @@ use crate::{
 use itertools::izip;
 
 #[serde_as]
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Copy)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectArrayWithLength {
-    pub project_id: i32,
+    pub project_id: String,
     #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
     #[serde(default)]
     pub length: Option<f32>,
@@ -46,7 +48,7 @@ pub struct ProjectArrayWithLength {
 #[derive(Debug, Deserialize, Serialize, Clone, FromQueryResult, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct FabricDTO {
-    pub id: i32,
+    pub id: String,
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     pub name: Option<String>,
@@ -72,7 +74,7 @@ pub struct FabricDTO {
     pub producer: Option<String>,
     #[serde_as(as = "PickFirst<(_,NoneAsEmptyString)>")]
     #[serde(default)]
-    pub kind_of_fabric_id: Option<i32>,
+    pub kind_of_fabric_id: Option<String>,
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     pub date_of_purchase: Option<Date>,
@@ -98,17 +100,23 @@ pub struct FabricDTO {
 impl From<FabricDTO> for ActiveModel {
     fn from(value: FabricDTO) -> Self {
         Self {
-            id: if value.id < 0 { NotSet } else { Set(value.id) },
+            id: if value.id.is_empty() {
+                NotSet
+            } else {
+                Set(value.id)
+            },
             name: Set(value.name),
             length: Set(value.length),
             width: Set(value.width),
             costs: Set(value.costs),
             total_costs: Set(value.total_costs),
             producer: Set(value.producer),
-            kind_of_fabric_id: Set(value.kind_of_fabric_id),
+            kind_of_fabric_id: Set(value
+                .kind_of_fabric_id
+                .filter(|s| !s.is_empty())),
             date_of_purchase: Set(value.date_of_purchase),
             hidden: Set(value.hidden),
-            }
+        }
     }
 }
 
@@ -132,7 +140,7 @@ impl From<Model> for FabricDTO {
 
 impl FabricDTO {
     /// Find a fabric by ID, including its associated file path and project assignments.
-    pub async fn find_by_id(db: &DbConn, id: i32) -> Result<Self, MyError> {
+    pub async fn find_by_id(db: &DbConn, id: String) -> Result<Self, MyError> {
         // Verwende manuelle Konvertierung (From<Model>) statt into_model::<FabricDTO>(),
         // da FabricDTO Nicht-DB-Felder wie foto_path, projects und file_data enthält
         // und die fabric-Tabelle keine Spalte "foto_path" besitzt.
@@ -142,7 +150,7 @@ impl FabricDTO {
             .ok_or_else(|| MyError::Validation("fabric not found".into()))?;
         let mut fabric_base = FabricDTO::from(model);
         let fabric_file: Option<file::Model> = File::find()
-            .filter(file::Column::FabricId.eq(fabric_base.id))
+            .filter(file::Column::FabricId.eq(fabric_base.id.clone()))
             .one(db)
             .await?;
         if let Some(fabric_file) = fabric_file {
@@ -155,7 +163,9 @@ impl FabricDTO {
             fabric_base.foto_path = Some(fabric_file.path);
         }
         let projects = FabricXProject::find()
-            .filter(fabric_x_project::Column::FabricId.eq(fabric_base.id))
+            .filter(
+                fabric_x_project::Column::FabricId.eq(fabric_base.id.clone()),
+            )
             .all(db)
             .await?;
         fabric_base.projects = projects
@@ -189,7 +199,10 @@ impl FabricDTO {
     }
 
     /// Find all fabrics with the given hidden flag, including file paths and projects.
-    async fn find_by_hidden(db: &DbConn, hidden: bool) -> Result<Vec<Self>, MyError> {
+    async fn find_by_hidden(
+        db: &DbConn,
+        hidden: bool,
+    ) -> Result<Vec<Self>, MyError> {
         let fabrics: Vec<Model> = Fabric::find()
             .filter(fabric::Column::Hidden.eq(hidden))
             .all(db)
@@ -204,13 +217,13 @@ impl FabricDTO {
         {
             let mut fabric: FabricDTO = FabricDTO::from(fabric.clone());
             fabric.foto_path = files.first().map(|f| f.path.clone());
-            fabric.foto_preview_path = files
-                .first()
-                .map(|f| f.preview_path.clone().unwrap_or_else(|| f.path.clone()));
+            fabric.foto_preview_path = files.first().map(|f| {
+                f.preview_path.clone().unwrap_or_else(|| f.path.clone())
+            });
             fabric.projects = _fabric_x_project
                 .iter()
                 .map(|project| ProjectArrayWithLength {
-                    project_id: project.project_id,
+                    project_id: project.project_id.clone(),
                     length: project.fabric_length,
                 })
                 .collect();
@@ -231,8 +244,12 @@ impl FabricDTO {
                 self.costs = Some(total / length);
             }
         }
-        let active_model: fabric::ActiveModel = self.clone().into();
-        let saved_model = if active_model.id == NotSet {
+        let mut active_model: fabric::ActiveModel = self.clone().into();
+        let is_new = active_model.id == NotSet;
+        if is_new {
+            active_model.id = Set(crate::utils::new_uuid());
+        }
+        let saved_model = if is_new {
             active_model.insert(db).await?
         } else {
             active_model.update(db).await?
@@ -244,7 +261,7 @@ impl FabricDTO {
 
             // Remove previously linked photo file(s) from disk and DB.
             let existing: Vec<file::Model> = File::find()
-                .filter(file::Column::FabricId.eq(Some(final_id)))
+                .filter(file::Column::FabricId.eq(Some(final_id.clone())))
                 .all(db)
                 .await?;
             for old in &existing {
@@ -257,18 +274,20 @@ impl FabricDTO {
             }
 
             // Register the new original + preview and link it to the fabric.
-            let file_model = create_file_record(&new_path, preview.as_deref(), db, app).await?;
+            let file_model =
+                create_file_record(&new_path, preview.as_deref(), db, app)
+                    .await?;
             let mut file_active: file::ActiveModel = file_model.into();
-            file_active.fabric_id = Set(Some(final_id));
+            file_active.fabric_id = Set(Some(final_id.clone()));
             file_active.is_main = Set(true);
             file_active.update(db).await?;
         }
-        if self.id >= 0 {
+        if !self.id.is_empty() {
             let current_relations = FabricXProject::find()
-                .filter(fabric_x_project::Column::FabricId.eq(self.id))
+                .filter(fabric_x_project::Column::FabricId.eq(self.id.clone()))
                 .all(db)
                 .await?;
-            let to_delete_relations: Vec<i32> = current_relations
+            let to_delete_relations: Vec<String> = current_relations
                 .iter()
                 .filter_map(|f| {
                     if !self
@@ -276,10 +295,10 @@ impl FabricDTO {
                         .projects
                         .into_iter()
                         .map(|_f| _f.project_id)
-                        .collect::<Vec<i32>>()
+                        .collect::<Vec<String>>()
                         .contains(&f.project_id)
                     {
-                        Some(f.project_id)
+                        Some(f.project_id.clone())
                     } else {
                         None
                     }
@@ -287,7 +306,9 @@ impl FabricDTO {
                 .collect();
             if !to_delete_relations.is_empty() {
                 FabricXProject::delete_many()
-                    .filter(fabric_x_project::Column::FabricId.eq(self.id))
+                    .filter(
+                        fabric_x_project::Column::FabricId.eq(self.id.clone()),
+                    )
                     .filter(
                         fabric_x_project::Column::ProjectId
                             .is_in(to_delete_relations),
@@ -299,7 +320,7 @@ impl FabricDTO {
 
         for p in self.projects {
             let model = fabric_x_project::ActiveModel {
-                fabric_id: Set(final_id),
+                fabric_id: Set(final_id.clone()),
                 project_id: Set(p.project_id),
                 fabric_length: Set(p.length),
             };
@@ -329,7 +350,7 @@ mod tests {
     #[test]
     fn test_fabric_dto_roundtrip() {
         let dto = FabricDTO {
-            id: 1,
+            id: "1".to_string(),
             name: Some(String::from("Test Fabric")),
             length: Some(5.0),
             width: Some(1.5),
@@ -337,11 +358,11 @@ mod tests {
             total_costs: Some(25.0),
             foto_path: Some(String::from("/path/to/foto.png")),
             producer: Some(String::from("TestProducer")),
-            kind_of_fabric_id: Some(1),
+            kind_of_fabric_id: Some("1".to_string()),
             date_of_purchase: None,
             hidden: false,
             projects: vec![ProjectArrayWithLength {
-                project_id: 10,
+                project_id: "10".to_string(),
                 length: Some(2.5),
             }],
             new_foto_path: None,
@@ -369,15 +390,15 @@ mod tests {
         assert_eq!(deserialized.producer, dto.producer);
         assert_eq!(deserialized.kind_of_fabric_id, dto.kind_of_fabric_id);
         assert_eq!(deserialized.projects.len(), 1);
-        assert_eq!(deserialized.projects[0].project_id, 10);
+        assert_eq!(deserialized.projects[0].project_id, "10");
         assert_eq!(deserialized.projects[0].length, Some(2.5));
-}
+    }
 
     /// Testet, dass ein FabricDTO mit leeren/Null-Feldern korrekt serialisiert wird.
     #[test]
     fn test_fabric_dto_empty_fields() {
         let dto = FabricDTO {
-            id: -1,
+            id: String::new(),
             name: None,
             length: None,
             width: None,
@@ -411,28 +432,28 @@ mod tests {
     #[test]
     fn test_from_model_conversion() {
         let model = Model {
-            id: 42,
+            id: "42".to_string(),
             name: Some(String::from("Model Fabric")),
             length: Some(3.5),
             width: Some(1.2),
             costs: Some(9.99),
             total_costs: Some(34.97),
             producer: Some(String::from("ModelProducer")),
-            kind_of_fabric_id: Some(2),
+            kind_of_fabric_id: Some("2".to_string()),
             date_of_purchase: None,
             hidden: false,
         };
 
         let dto = FabricDTO::from(model);
 
-        assert_eq!(dto.id, 42);
+        assert_eq!(dto.id, "42");
         assert_eq!(dto.name.as_deref(), Some("Model Fabric"));
         // LENGTH muss korrekt übernommen werden (war vor dem Fix nicht der Fall!)
         assert_eq!(dto.length, Some(3.5));
         assert_eq!(dto.width, Some(1.2));
         assert_eq!(dto.costs, Some(9.99));
         assert_eq!(dto.producer.as_deref(), Some("ModelProducer"));
-        assert_eq!(dto.kind_of_fabric_id, Some(2));
+        assert_eq!(dto.kind_of_fabric_id, Some("2".to_string()));
         assert!(dto.foto_path.is_none());
         assert!(dto.projects.is_empty());
     }
@@ -441,26 +462,27 @@ mod tests {
     #[test]
     fn test_to_active_model_conversion() {
         let dto_new = FabricDTO {
-            id: -1,
+            id: String::new(),
             name: Some(String::from("New Fabric")),
             length: Some(2.0),
             ..Default::default()
         };
         let active_new: fabric::ActiveModel = dto_new.into();
         let is_not_set = matches!(active_new.id, sea_orm::ActiveValue::NotSet);
-        assert!(is_not_set, "id < 0 sollte NotSet sein");
+        assert!(is_not_set, "leere id sollte NotSet sein");
 
+        let existing_id = "01930000-0000-7000-8000-000000000005".to_string();
         let dto_existing = FabricDTO {
-            id: 5,
+            id: existing_id.clone(),
             name: Some(String::from("Existing Fabric")),
             length: Some(3.0),
             ..Default::default()
         };
         let active_existing: fabric::ActiveModel = dto_existing.into();
         if let sea_orm::ActiveValue::Set(v) = active_existing.id {
-            assert_eq!(v, 5, "id >= 0 sollte Set(5) sein");
+            assert_eq!(v, existing_id, "gesetzte id sollte Set(...) sein");
         } else {
-            panic!("ActiveValue sollte Set(5) sein");
+            panic!("ActiveValue sollte Set(...) sein");
         }
     }
 
@@ -468,16 +490,18 @@ mod tests {
     #[test]
     fn test_foto_path_serialization() {
         let dto = FabricDTO {
-            id: 1,
+            id: "1".to_string(),
             foto_path: Some(String::from("/data/iron-thread/fabric/abc.png")),
             ..Default::default()
         };
 
         let json = serde_json::to_string(&dto).expect("serialize");
-        assert!(json.contains("\"fotoPath\":\"/data/iron-thread/fabric/abc.png\""));
+        assert!(
+            json.contains("\"fotoPath\":\"/data/iron-thread/fabric/abc.png\"")
+        );
 
         let dto_no_foto = FabricDTO {
-            id: 2,
+            id: "2".to_string(),
             foto_path: None,
             ..Default::default()
         };
@@ -486,12 +510,11 @@ mod tests {
         assert!(json_no_foto.contains("\"fotoPath\":\"\""));
 
         let dto_empty = FabricDTO {
-            id: 3,
+            id: "3".to_string(),
             foto_path: Some(String::new()),
             ..Default::default()
         };
-        let json_empty =
-            serde_json::to_string(&dto_empty).expect("serialize");
+        let json_empty = serde_json::to_string(&dto_empty).expect("serialize");
         assert!(json_empty.contains("\"fotoPath\":\"\""));
     }
 }

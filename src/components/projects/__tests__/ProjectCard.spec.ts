@@ -26,7 +26,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 const sampleProject: Project = {
-  id: 1,
+  id: '1',
   name: 'Test Projekt',
   size: 15,
   fabrics: [],
@@ -91,13 +91,13 @@ describe('ProjectCard.vue', () => {
 
   it('emittiert activate mit der Projekt-ID beim Kartenklick', async () => {
     const wrapper = mount(ProjectCard, {
-      props: { project: { ...sampleProject, id: 7 }, readonly: false },
+      props: { project: { ...sampleProject, id: '7' }, readonly: false },
       global: globalStubs,
     });
 
     await wrapper.find('.stub-card').trigger('click');
 
-    expect(wrapper.emitted('activate')?.[0]).toEqual([7]);
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['7']);
   });
 
   it('emittiert KEIN activate bei readonly=true', async () => {
@@ -113,7 +113,7 @@ describe('ProjectCard.vue', () => {
 
   it('emittiert activate bei Enter und Space (Tastatur)', async () => {
     const wrapper = mount(ProjectCard, {
-      props: { project: { ...sampleProject, id: 9 }, readonly: false },
+      props: { project: { ...sampleProject, id: '9' }, readonly: false },
       global: globalStubs,
     });
 
@@ -121,7 +121,7 @@ describe('ProjectCard.vue', () => {
     await card.trigger('keydown', { key: 'Enter' });
     await card.trigger('keydown', { key: ' ' });
 
-    expect(wrapper.emitted('activate')).toEqual([[9], [9]]);
+    expect(wrapper.emitted('activate')).toEqual([['9'], ['9']]);
   });
 
   it('ist fokussierbar und als Button ausgezeichnet', () => {

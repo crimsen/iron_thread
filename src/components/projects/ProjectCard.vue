@@ -82,7 +82,7 @@ const { t } = useI18n();
 const settings = useSettingsStore();
 
 const props = defineProps<{ project: Project; readonly?: boolean; selected?: boolean }>();
-const emits = defineEmits<{ activate: [id: number] }>();
+const emits = defineEmits<{ activate: [id: string] }>();
 
 /** Meldet das Projekt an die Seite. Im `readonly`-Modus bleibt die Karte passiv. */
 const activate = () => {

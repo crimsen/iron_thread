@@ -33,10 +33,10 @@ use crate::{
 };
 
 /// A reference to a project assigned to a pattern.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Copy)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectForPattern {
-    pub project_id: i32,
+    pub project_id: String,
 }
 
 /// A size specification for a pattern: either a numeric range or a named label.
@@ -95,14 +95,14 @@ fn collect_display_names(
 /// request clears the column (`None`). Only listed paths are touched.
 async fn apply_display_names<C>(
     names: &HashMap<String, String>,
-    pattern_id: i32,
+    pattern_id: String,
     db: &C,
 ) -> Result<(), MyError>
 where
     C: ConnectionTrait,
 {
     let rows: Vec<file::Model> = File::find()
-        .filter(file::Column::PatternId.eq(pattern_id))
+        .filter(file::Column::PatternId.eq(pattern_id.clone()))
         .all(db)
         .await?;
     for f in &rows {
@@ -122,7 +122,7 @@ where
 #[derive(Debug, Deserialize, Serialize, Clone, Default, FromQueryResult)]
 #[serde(rename_all = "camelCase")]
 pub struct PatternDTO {
-    pub id: i32,
+    pub id: String,
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     pub name: Option<String>,
@@ -165,7 +165,11 @@ pub struct PatternDTO {
 impl From<PatternDTO> for ActiveModel {
     fn from(value: PatternDTO) -> Self {
         Self {
-            id: if value.id < 0 { NotSet } else { Set(value.id) },
+            id: if value.id.is_empty() {
+                NotSet
+            } else {
+                Set(value.id)
+            },
             name: Set(value.name),
             designer: Set(value.designer),
             price: Set(value.price),
@@ -195,9 +199,9 @@ impl From<Model> for PatternDTO {
 
 impl PatternDTO {
     /// Find a pattern by ID, including its file paths and project assignments.
-    pub async fn find_by_id(db: &DbConn, id: i32) -> Result<Self, MyError> {
+    pub async fn find_by_id(db: &DbConn, id: String) -> Result<Self, MyError> {
         log::debug!("PatternDTO::find_by_id: looking up pattern {}", id);
-        let model = Pattern::find_by_id(id)
+        let model = Pattern::find_by_id(id.clone())
             .one(db)
             .await?
             .ok_or_else(|| MyError::Validation("pattern not found".into()))?;
@@ -205,7 +209,7 @@ impl PatternDTO {
 
         // Load associated PDF files, main PDF first
         let files: Vec<file::Model> = File::find()
-            .filter(file::Column::PatternId.eq(pattern_base.id))
+            .filter(file::Column::PatternId.eq(pattern_base.id.clone()))
             .order_by_desc(file::Column::IsMain)
             .all(db)
             .await?;
@@ -220,13 +224,16 @@ impl PatternDTO {
 
         // Load associated projects
         let relations: Vec<pattern_x_project::Model> = PatternXProject::find()
-            .filter(pattern_x_project::Column::PatternId.eq(pattern_base.id))
+            .filter(
+                pattern_x_project::Column::PatternId
+                    .eq(pattern_base.id.clone()),
+            )
             .all(db)
             .await?;
         pattern_base.projects = relations
             .into_iter()
             .map(|rel| ProjectForPattern {
-                project_id: rel.project_id,
+                project_id: rel.project_id.clone(),
             })
             .collect();
         Ok(pattern_base)
@@ -274,7 +281,7 @@ impl PatternDTO {
             dto.projects = projects
                 .iter()
                 .map(|rel| ProjectForPattern {
-                    project_id: rel.project_id,
+                    project_id: rel.project_id.clone(),
                 })
                 .collect();
             result.push(dto);
@@ -298,10 +305,14 @@ impl PatternDTO {
             self.new_file_paths.len()
         );
 
-        let active_model: pattern::ActiveModel = self.clone().into();
+        let mut active_model: pattern::ActiveModel = self.clone().into();
 
         // 1. Insert or update the pattern itself
-        let saved_model = if active_model.id == NotSet {
+        let is_new = active_model.id == NotSet;
+        if is_new {
+            active_model.id = Set(crate::utils::new_uuid());
+        }
+        let saved_model = if is_new {
             log::debug!("PatternDTO::save: inserting new pattern");
             active_model.insert(db).await?
         } else {
@@ -340,7 +351,7 @@ impl PatternDTO {
 
             // Link the file to the pattern via pattern_id
             let mut file_active = file_model.into_active_model();
-            file_active.pattern_id = Set(Some(final_id));
+            file_active.pattern_id = Set(Some(final_id.clone()));
             let saved_file = file_active.update(db).await?;
             new_paths.push(saved_file.path);
         }
@@ -348,9 +359,9 @@ impl PatternDTO {
         // 2b. Delete-diff: remove DB files not in the keep-set (existing paths ∪
         //     newly added paths). Runs for existing patterns even when all files
         //     were removed, and for brand-new patterns that brought files.
-        if self.id >= 0 || !new_paths.is_empty() {
+        if !self.id.is_empty() || !new_paths.is_empty() {
             let db_files: Vec<file::Model> = File::find()
-                .filter(file::Column::PatternId.eq(final_id))
+                .filter(file::Column::PatternId.eq(final_id.clone()))
                 .all(db)
                 .await?;
             let mut keep_paths: Vec<String> = self
@@ -379,7 +390,7 @@ impl PatternDTO {
         // 2c. Main flag: main = explicit main_file_path, else the first kept file
         //     by id. Set is_main on the match, false on the rest.
         let pattern_files: Vec<file::Model> = File::find()
-            .filter(file::Column::PatternId.eq(final_id))
+            .filter(file::Column::PatternId.eq(final_id.clone()))
             .order_by_asc(file::Column::Id)
             .all(db)
             .await?;
@@ -391,8 +402,8 @@ impl PatternDTO {
             let main_id = main_rel
                 .as_ref()
                 .and_then(|mp| pattern_files.iter().find(|f| &f.path == mp))
-                .map(|f| f.id)
-                .unwrap_or(pattern_files[0].id);
+                .map(|f| f.id.clone())
+                .unwrap_or(pattern_files[0].id.clone());
 
             for f in &pattern_files {
                 let mut active: file::ActiveModel = f.clone().into();
@@ -413,16 +424,18 @@ impl PatternDTO {
                 .iter()
                 .map(|(p, n)| (relativize_path(app, p), n.clone()))
                 .collect();
-            apply_display_names(&names, final_id, db).await?;
+            apply_display_names(&names, final_id.clone(), db).await?;
         }
 
         // 3. Sync project assignments if updating existing pattern
-        if self.id >= 0 {
+        if !self.id.is_empty() {
             let current_relations = PatternXProject::find()
-                .filter(pattern_x_project::Column::PatternId.eq(self.id))
+                .filter(
+                    pattern_x_project::Column::PatternId.eq(self.id.clone()),
+                )
                 .all(db)
                 .await?;
-            let to_delete_relations: Vec<i32> = current_relations
+            let to_delete_relations: Vec<String> = current_relations
                 .iter()
                 .filter_map(|p| {
                     if !self
@@ -431,7 +444,7 @@ impl PatternDTO {
                         .iter()
                         .any(|proj| proj.project_id == p.project_id)
                     {
-                        Some(p.project_id)
+                        Some(p.project_id.clone())
                     } else {
                         None
                     }
@@ -443,7 +456,10 @@ impl PatternDTO {
                     to_delete_relations.len()
                 );
                 PatternXProject::delete_many()
-                    .filter(pattern_x_project::Column::PatternId.eq(self.id))
+                    .filter(
+                        pattern_x_project::Column::PatternId
+                            .eq(self.id.clone()),
+                    )
                     .filter(
                         pattern_x_project::Column::ProjectId
                             .is_in(to_delete_relations),
@@ -461,8 +477,8 @@ impl PatternDTO {
                 p.project_id
             );
             let model = pattern_x_project::ActiveModel {
-                pattern_id: Set(final_id),
-                project_id: Set(p.project_id),
+                pattern_id: Set(final_id.clone()),
+                project_id: Set(p.project_id.clone()),
                 size: NotSet,
             };
             PatternXProject::insert(model)
@@ -489,7 +505,7 @@ impl PatternDTO {
     /// reuse {@link PatternDTO::save}: its delete-diff would drop files the caller did
     /// not list.
     pub async fn attach_files(
-        pattern_id: i32,
+        pattern_id: String,
         paths: Vec<String>,
         display_names: Option<HashMap<String, String>>,
         db: &DbConn,
@@ -502,14 +518,14 @@ impl PatternDTO {
         );
 
         let txn = db.begin().await?;
-        Pattern::find_by_id(pattern_id)
+        Pattern::find_by_id(pattern_id.clone())
             .one(&txn)
             .await?
             .ok_or_else(|| MyError::Validation("pattern not found".into()))?;
 
         // When a main PDF already exists, new files must not take the flag.
         let has_main = File::find()
-            .filter(file::Column::PatternId.eq(pattern_id))
+            .filter(file::Column::PatternId.eq(pattern_id.clone()))
             .filter(file::Column::IsMain.eq(true))
             .one(&txn)
             .await?
@@ -527,7 +543,7 @@ impl PatternDTO {
 
             // Link the record to the pattern; keep the existing files untouched.
             let mut active = file_model.into_active_model();
-            active.pattern_id = Set(Some(pattern_id));
+            active.pattern_id = Set(Some(pattern_id.clone()));
             active.is_main = Set(!has_main && index == 0);
             active.update(&txn).await?;
         }
@@ -538,7 +554,7 @@ impl PatternDTO {
                 .iter()
                 .map(|(p, n)| (relativize_path(app, p), n.clone()))
                 .collect();
-            apply_display_names(&names, pattern_id, &txn).await?;
+            apply_display_names(&names, pattern_id.clone(), &txn).await?;
         }
         txn.commit().await?;
 
@@ -554,11 +570,13 @@ mod tests {
     fn test_pattern_dto_roundtrip() {
         // Verify that serialization/deserialization works correctly
         let dto = PatternDTO {
-            id: 1,
+            id: "1".to_string(),
             name: Some(String::from("Test Pattern")),
             designer: Some(String::from("Test Designer")),
             price: Some(12.50),
-            projects: vec![ProjectForPattern { project_id: 1 }],
+            projects: vec![ProjectForPattern {
+                project_id: "1".to_string(),
+            }],
             file_paths: vec![String::from("/path/to/test.pdf")],
             new_file_paths: vec![],
             main_file_path: None,
@@ -571,7 +589,7 @@ mod tests {
         let json = serde_json::to_string(&dto).expect("serialize");
         assert!(json.contains("\"name\":\"Test Pattern\""));
         assert!(json.contains("\"price\":12.5"));
-        assert!(json.contains("\"projectId\":1"));
+        assert!(json.contains("\"projectId\":\"1\""));
 
         // Deserialize back
         let deserialized: PatternDTO =
@@ -588,7 +606,7 @@ mod tests {
     fn test_pattern_dto_empty_fields() {
         // Verify that optional fields can be null/missing
         let dto = PatternDTO {
-            id: -1,
+            id: String::new(),
             name: None,
             designer: None,
             price: None,
@@ -619,7 +637,7 @@ mod tests {
         // Deserialize a client payload carrying the keep-list, new files and the
         // chosen main file.
         let json = r#"{
-            "id": 7,
+            "id": "7",
             "filePaths": ["/a/existing.pdf", "/b/other.pdf"],
             "newFilePaths": ["/c/new.pdf"],
             "mainFilePath": "/c/new.pdf"
@@ -634,7 +652,7 @@ mod tests {
         assert_eq!(dto.main_file_path.as_deref(), Some("/c/new.pdf"));
 
         // `mainFilePath: null` and missing transient fields are accepted.
-        let json_min = r#"{ "id": 7, "filePaths": [] }"#;
+        let json_min = r#"{ "id": "7", "filePaths": [] }"#;
         let dto_min: PatternDTO =
             serde_json::from_str(json_min).expect("deserialize min");
         assert!(dto_min.file_paths.is_empty());
@@ -646,7 +664,7 @@ mod tests {
     fn test_pattern_dto_sizes_notes_payload() {
         // A client payload carrying size specs (ranges + labels) and HTML notes.
         let json = r#"{
-            "id": 3,
+            "id": "3",
             "sizes": [
                 {"kind":"range","from":"56","to":"104","step":6},
                 {"kind":"range","from":"32","to":"50","step":2,"group":"women"},
@@ -685,7 +703,7 @@ mod tests {
         assert_eq!(dto.notes.as_deref(), Some("<p>x</p>"));
 
         // `sizes` defaults to an empty vec when absent.
-        let json_min = r#"{ "id": 3 }"#;
+        let json_min = r#"{ "id": "3" }"#;
         let dto_min: PatternDTO =
             serde_json::from_str(json_min).expect("deserialize min");
         assert!(dto_min.sizes.is_empty());
@@ -696,16 +714,16 @@ mod tests {
     fn test_pattern_dto_notes_null_and_absent_are_none() {
         // `notes` must accept null, missing and "" uniformly as None.
         let with_null: PatternDTO =
-            serde_json::from_str(r#"{ "id": 1, "notes": null }"#)
+            serde_json::from_str(r#"{ "id": "1", "notes": null }"#)
                 .expect("null notes");
         assert!(with_null.notes.is_none());
 
         let absent: PatternDTO =
-            serde_json::from_str(r#"{ "id": 1 }"#).expect("absent notes");
+            serde_json::from_str(r#"{ "id": "1" }"#).expect("absent notes");
         assert!(absent.notes.is_none());
 
         let empty: PatternDTO =
-            serde_json::from_str(r#"{ "id": 1, "notes": "" }"#)
+            serde_json::from_str(r#"{ "id": "1", "notes": "" }"#)
                 .expect("empty notes");
         assert!(empty.notes.is_none());
     }
@@ -715,7 +733,7 @@ mod tests {
         // A pattern saved with a blank note must persist `notes = NULL`.
         for blank in [Some(""), Some("   "), None] {
             let dto = PatternDTO {
-                id: 1,
+                id: "1".to_string(),
                 notes: blank.map(String::from),
                 ..Default::default()
             };
@@ -732,7 +750,7 @@ mod tests {
     #[test]
     fn test_pattern_from_model_invalid_sizes_is_empty() {
         let model = Model {
-            id: 5,
+            id: "5".to_string(),
             name: None,
             designer: None,
             price: None,
@@ -746,7 +764,7 @@ mod tests {
     fn test_pattern_unknown_group_is_dropped() {
         // Only kids|women|men are valid; anything else becomes None.
         let model = Model {
-            id: 7,
+            id: "7".to_string(),
             name: None,
             designer: None,
             price: None,
@@ -778,7 +796,7 @@ mod tests {
     fn test_pattern_dto_sizes_roundtrip_json() {
         // ActiveModel stores size specs as JSON and the DTO reads them back.
         let dto = PatternDTO {
-            id: -1,
+            id: String::new(),
             sizes: vec![
                 SizeSpec::Range {
                     from: "56".into(),
@@ -798,7 +816,7 @@ mod tests {
             panic!("sizes not set")
         };
         let model = Model {
-            id: 6,
+            id: "6".to_string(),
             name: None,
             designer: None,
             price: None,
@@ -812,7 +830,7 @@ mod tests {
     fn test_pattern_dto_display_names_payload() {
         // Client payload: names keyed by the same absolute paths as file_paths.
         let json = r#"{
-            "id": 3,
+            "id": "3",
             "filePaths": ["/a/existing.pdf", "/a/other.pdf"],
             "newFilePaths": ["/a/new.pdf"],
             "displayNames": {
@@ -830,7 +848,7 @@ mod tests {
 
         // Absent `displayNames` stays None (nothing to apply).
         let dto_min: PatternDTO =
-            serde_json::from_str(r#"{ "id": 3 }"#).expect("min");
+            serde_json::from_str(r#"{ "id": "3" }"#).expect("min");
         assert!(dto_min.display_names.is_none());
     }
 
@@ -838,21 +856,21 @@ mod tests {
     fn test_collect_display_names_skips_files_without_a_name() {
         let files = vec![
             file::Model {
-                id: 1,
+                id: "1".to_string(),
                 path: "pattern/a.pdf".into(),
                 preview_path: None,
                 display_name: Some("Hose".into()),
-                pattern_id: Some(1),
+                pattern_id: Some("1".to_string()),
                 fabric_id: None,
                 project_id: None,
                 is_main: true,
             },
             file::Model {
-                id: 2,
+                id: "2".to_string(),
                 path: "pattern/b.pdf".into(),
                 preview_path: None,
                 display_name: None,
-                pattern_id: Some(1),
+                pattern_id: Some("1".to_string()),
                 fabric_id: None,
                 project_id: None,
                 is_main: false,
@@ -880,24 +898,24 @@ mod tests {
             .expect("connect sqlite::memory:");
         db.execute_unprepared(
             "CREATE TABLE file (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT NOT NULL PRIMARY KEY,
                 path TEXT NOT NULL,
                 preview_path TEXT,
                 display_name TEXT,
-                pattern_id INTEGER,
-                fabric_id INTEGER,
-                project_id INTEGER,
+                pattern_id TEXT,
+                fabric_id TEXT,
+                project_id TEXT,
                 is_main BOOLEAN NOT NULL DEFAULT 0
             )",
         )
         .await
         .expect("create file table");
         db.execute_unprepared(
-            "INSERT INTO file (path, display_name, pattern_id, is_main)
+            "INSERT INTO file (id, path, display_name, pattern_id, is_main)
              VALUES
-               ('pattern/kept.pdf', NULL, 1, 1),
-               ('pattern/new.pdf', NULL, 1, 0),
-               ('pattern/other.pdf', 'Alt', 2, 0)",
+               ('1', 'pattern/kept.pdf', NULL, '1', 1),
+               ('2', 'pattern/new.pdf', NULL, '1', 0),
+               ('3', 'pattern/other.pdf', 'Alt', '2', 0)",
         )
         .await
         .expect("seed files");
@@ -909,11 +927,21 @@ mod tests {
         ]
         .into_iter()
         .collect();
-        apply_display_names(&names, 1, &db).await.expect("apply");
+        apply_display_names(&names, "1".to_string(), &db)
+            .await
+            .expect("apply");
 
-        let kept = File::find_by_id(1).one(&db).await.unwrap().unwrap();
+        let kept = File::find_by_id("1".to_string())
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(kept.display_name.as_deref(), Some("Hose"));
-        let new = File::find_by_id(2).one(&db).await.unwrap().unwrap();
+        let new = File::find_by_id("2".to_string())
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(new.display_name.as_deref(), Some("Kleid"));
 
         // A blank request clears the stored name; unlisted rows keep theirs.
@@ -921,10 +949,20 @@ mod tests {
             [("pattern/kept.pdf".to_string(), "   ".to_string())]
                 .into_iter()
                 .collect();
-        apply_display_names(&clear, 1, &db).await.expect("clear");
-        let kept = File::find_by_id(1).one(&db).await.unwrap().unwrap();
+        apply_display_names(&clear, "1".to_string(), &db)
+            .await
+            .expect("clear");
+        let kept = File::find_by_id("1".to_string())
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(kept.display_name.is_none());
-        let other = File::find_by_id(3).one(&db).await.unwrap().unwrap();
+        let other = File::find_by_id("3".to_string())
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(other.display_name.as_deref(), Some("Alt"));
     }
 }

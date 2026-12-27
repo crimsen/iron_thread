@@ -156,8 +156,8 @@ const kindOfFabricStore = useKindOfFabricStore();
 const fabricXProjectStore = useFabricXProject();
 const settings = useSettingsStore();
 
-defineProps<{ selectedId?: number | null; splitView?: boolean }>();
-const emits = defineEmits<{ activate: [id: number] }>();
+defineProps<{ selectedId?: string | null; splitView?: boolean }>();
+const emits = defineEmits<{ activate: [id: string] }>();
 
 /** Fokus-Navigation zwischen den Karten mit ↑/↓ (DOM-Reihenfolge). */
 const listRoot = ref<HTMLElement | null>(null);
@@ -179,7 +179,7 @@ const viewOptions = computed(() => [
 
 /** Metazeile der Listenzeile: Stoffart · Länge. */
 const fabricMeta = (fabric: Fabric): string => {
-  const kind = kindOfFabricStore.getKindOfFabricById(fabric.kindOfFabricId || -1);
+  const kind = kindOfFabricStore.getKindOfFabricById(fabric.kindOfFabricId || '');
   const parts = [
     kind ? kindOfFabricName(kind, t) : '',
     formatLength(fabric.length, settings.lengthUnit),

@@ -35,7 +35,7 @@ impl EntityName for Entity {
 #[ts(rename = "Pattern")]
 #[ts(export_to = "../../src/types/pattern.ts")]
 pub struct Model {
-    pub id: i32,
+    pub id: String,
     pub name: Option<String>,
     pub designer: Option<String>,
     pub price: Option<f32>,
@@ -59,9 +59,9 @@ pub enum PrimaryKey {
 }
 
 impl PrimaryKeyTrait for PrimaryKey {
-    type ValueType = i32;
+    type ValueType = String;
     fn auto_increment() -> bool {
-        true
+        false
     }
 }
 
@@ -75,7 +75,7 @@ impl ColumnTrait for Column {
     type EntityName = Entity;
     fn def(&self) -> ColumnDef {
         match self {
-            Self::Id => ColumnType::Integer.def(),
+            Self::Id => ColumnType::String(StringLen::None).def(),
             Self::Name => ColumnType::String(StringLen::None).def().null(),
             Self::Designer => ColumnType::String(StringLen::None).def().null(),
             Self::Price => ColumnType::Float.def().null(),

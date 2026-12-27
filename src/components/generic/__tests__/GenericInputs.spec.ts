@@ -79,7 +79,7 @@ const projectSchema: FieldConfigProject[] = [
 const patternSchema: FieldConfigPattern[] = [{ key: 'name', label: 'Name', type: 'text' }];
 
 const patternModelValue = {
-  id: -1,
+  id: '',
   name: 'Test',
   designer: null,
   price: null,
@@ -92,7 +92,7 @@ const patternModelValue = {
 
 /** Leeres Fabric-Objekt (wie `emptyFabric` in models.ts). */
 const emptyFabric = {
-  id: -1,
+  id: '',
   name: null,
   length: null,
   width: null,
@@ -107,14 +107,14 @@ const emptyFabric = {
 
 /** Beispiel-Fabric mit vorhandenen Daten (Edit-Modus). */
 const existingFabric = {
-  id: 42,
+  id: '42',
   name: 'Cotton Twill',
   length: 5.0,
   width: 1.5,
   costs: 12.99,
   fotoPath: '/path/to/photo.jpg',
   producer: 'FabricCo',
-  kindOfFabricId: 1,
+  kindOfFabricId: '1',
   dateOfPurchase: '2024-01-15',
   newFotoPath: null,
   projects: [],
@@ -569,7 +569,7 @@ describe('GenericInputs.vue', () => {
     it('rendert im Bearbeiten-Modus kein Textfeld und kein [object Object]', () => {
       const wrapper = mount(GenericInputs, {
         props: {
-          modelValue: { fabricCosts: [{ fabricId: 1, cost: 5 }] },
+          modelValue: { fabricCosts: [{ fabricId: '1', cost: 5 }] },
           schema: costsSchema,
         },
         global: globalStubs,
@@ -584,7 +584,7 @@ describe('GenericInputs.vue', () => {
           modelValue: {
             fabricCosts: [
               {
-                fabricId: 1,
+                fabricId: '1',
                 fabricName: 'Extrem langer Stoffname ohne Ende',
                 lengthUsed: 2,
                 cost: 5,
@@ -606,7 +606,7 @@ describe('GenericInputs.vue', () => {
     it('lässt die Länge in Zeile 2 weg, wenn sie unbekannt ist', () => {
       const wrapper = mount(GenericInputs, {
         props: {
-          modelValue: { fabricCosts: [{ fabricId: 1, fabricName: 'Leinen', cost: 5 }] },
+          modelValue: { fabricCosts: [{ fabricId: '1', fabricName: 'Leinen', cost: 5 }] },
           schema: costsSchema,
           readonly: true,
         },

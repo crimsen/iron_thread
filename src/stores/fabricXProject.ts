@@ -5,7 +5,7 @@ import type { FabricXProject } from 'src/types/fabricXProject';
 
 export const useFabricXProject = defineStore('fabricXProjectStore', {
   state: () => ({
-    fabricXProjects: new Map<{ fabricId: number; projectId: number }, number | null>(),
+    fabricXProjects: new Map<{ fabricId: string; projectId: string }, number | null>(),
     isLoading: false,
     /** Whether the usage data was loaded at least once (avoids redundant reloads). */
     loaded: false,
@@ -23,7 +23,7 @@ export const useFabricXProject = defineStore('fabricXProjectStore', {
      */
     getUsageByFabricId:
       (state) =>
-      (fabricId: number): number => {
+      (fabricId: string): number => {
         let totalUsed = 0;
         state.fabricXProjects.forEach((fabricLength, key) => {
           if (key.fabricId === fabricId && fabricLength !== null) {

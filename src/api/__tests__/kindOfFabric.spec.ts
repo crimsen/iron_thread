@@ -14,7 +14,7 @@ import type { KindOfFabric } from 'src/types/kindOfFabric';
 
 const mockedInvoke = vi.mocked(invoke);
 
-const sample: KindOfFabric = { id: 1, name: 'Baumwolle', presetKey: null };
+const sample: KindOfFabric = { id: '1', name: 'Baumwolle', presetKey: null };
 
 describe('kindOfFabricApi', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -35,10 +35,10 @@ describe('kindOfFabricApi', () => {
 
   it('save setzt id auf -1, wenn sie keine Zahl ist', async () => {
     mockedInvoke.mockResolvedValue(sample);
-    const withoutId = { ...sample, id: undefined as unknown as number };
+    const withoutId = { ...sample, id: undefined as unknown as string };
     await kindOfFabricApi.save(withoutId);
     expect(mockedInvoke).toHaveBeenCalledWith('save_kind_of_fabric', {
-      kindOfFabricData: expect.objectContaining({ id: -1 }),
+      kindOfFabricData: expect.objectContaining({ id: '' }),
     });
   });
 

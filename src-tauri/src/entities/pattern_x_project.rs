@@ -27,8 +27,8 @@ impl EntityName for Entity {
 #[ts(rename = "PatternXProject")]
 #[ts(export_to = "../../src/types/patternXProject.ts")]
 pub struct Model {
-    pub pattern_id: i32,
-    pub project_id: i32,
+    pub pattern_id: String,
+    pub project_id: String,
     pub size: Option<String>,
 }
 
@@ -46,7 +46,7 @@ pub enum PrimaryKey {
 }
 
 impl PrimaryKeyTrait for PrimaryKey {
-    type ValueType = (i32, i32);
+    type ValueType = (String, String);
     fn auto_increment() -> bool {
         false
     }
@@ -62,8 +62,8 @@ impl ColumnTrait for Column {
     type EntityName = Entity;
     fn def(&self) -> ColumnDef {
         match self {
-            Self::PatternId => ColumnType::Integer.def(),
-            Self::ProjectId => ColumnType::Integer.def(),
+            Self::PatternId => ColumnType::String(StringLen::None).def(),
+            Self::ProjectId => ColumnType::String(StringLen::None).def(),
             Self::Size => ColumnType::Text.def().null(),
         }
     }

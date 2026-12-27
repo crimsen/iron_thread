@@ -330,6 +330,7 @@ where
     C: ConnectionTrait,
 {
     let mut model = file::ActiveModel::new();
+    model.id = Set(crate::utils::new_uuid());
     model.path = Set(relativize_path(app, path));
     model.preview_path = Set(preview_path.map(|p| relativize_path(app, p)));
     Ok(model.insert(db).await?)
@@ -340,12 +341,12 @@ where
 /// DB records are cascade-deleted with the pattern; the physical files must be
 /// removed manually to avoid orphans.
 pub async fn delete_files_for_pattern(
-    pattern_id: i32,
+    pattern_id: String,
     db: &DbConn,
     app: &AppHandle,
 ) -> Result<usize, MyError> {
     let files: Vec<file::Model> = File::find()
-        .filter(file::Column::PatternId.eq(Some(pattern_id)))
+        .filter(file::Column::PatternId.eq(Some(pattern_id.clone())))
         .all(db)
         .await?;
 

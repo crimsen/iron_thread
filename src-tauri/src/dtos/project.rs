@@ -34,10 +34,10 @@ use crate::{
 
 /// A fabric linked to a project with optional used length.
 #[serde_as]
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Copy)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FabricsArrayWithLength {
-    pub fabric_id: i32,
+    pub fabric_id: String,
     #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
     #[serde(default)]
     pub length: Option<f32>,
@@ -48,7 +48,7 @@ pub struct FabricsArrayWithLength {
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FabricCostDTO {
-    pub fabric_id: i32,
+    pub fabric_id: String,
     pub fabric_name: Option<String>,
     /// Downscaled preview path of the fabric photo (for thumbnails).
     pub foto_preview_path: Option<String>,
@@ -64,7 +64,7 @@ pub struct FabricCostDTO {
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PatternForProject {
-    pub pattern_id: i32,
+    pub pattern_id: String,
     pub size: Option<String>,
 }
 
@@ -72,7 +72,7 @@ pub struct PatternForProject {
 #[derive(Debug, Clone, Deserialize, Serialize, Default, FromQueryResult)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDTO {
-    pub id: i32,
+    pub id: String,
     pub name: String,
     #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
     #[serde(default)]
@@ -111,7 +111,11 @@ pub struct ProjectDTO {
 impl From<ProjectDTO> for ActiveModel {
     fn from(value: ProjectDTO) -> Self {
         Self {
-            id: if value.id < 0 { NotSet } else { Set(value.id) },
+            id: if value.id.is_empty() {
+                NotSet
+            } else {
+                Set(value.id)
+            },
             name: Set(value.name),
             size: Set(value.size),
             notes: Set(value.notes.filter(|s| !s.trim().is_empty())),
@@ -142,7 +146,7 @@ impl ProjectDTO {
             _ => None,
         };
         FabricCostDTO {
-            fabric_id: fabric_model.id,
+            fabric_id: fabric_model.id.clone(),
             fabric_name: fabric_model.name.clone(),
             foto_preview_path: None,
             price_per_unit: fabric_model.costs,
@@ -152,7 +156,7 @@ impl ProjectDTO {
     }
 
     /// Find a project by ID with photos, fabrics (incl. costs), and patterns.
-    pub async fn find_by_id(db: &DbConn, id: i32) -> Result<Self, MyError> {
+    pub async fn find_by_id(db: &DbConn, id: String) -> Result<Self, MyError> {
         let mut project_base = Project::find_by_id(id)
             .into_model::<ProjectDTO>()
             .one(db)
@@ -161,7 +165,7 @@ impl ProjectDTO {
 
         // Load photos (project_id set in file table)
         let project_files: Vec<file::Model> = File::find()
-            .filter(file::Column::ProjectId.eq(project_base.id))
+            .filter(file::Column::ProjectId.eq(project_base.id.clone()))
             .all(db)
             .await?;
         for f in &project_files {
@@ -174,17 +178,21 @@ impl ProjectDTO {
         // Load fabrics + calculate costs
         let fxp_relations: Vec<fabric_x_project::Model> =
             FabricXProject::find()
-                .filter(fabric_x_project::Column::ProjectId.eq(project_base.id))
+                .filter(
+                    fabric_x_project::Column::ProjectId
+                        .eq(project_base.id.clone()),
+                )
                 .all(db)
                 .await?;
         let mut total: f32 = 0.0;
         for rel in &fxp_relations {
-            let fab_opt =
-                crate::entities::prelude::Fabric::find_by_id(rel.fabric_id)
-                    .one(db)
-                    .await?;
+            let fab_opt = crate::entities::prelude::Fabric::find_by_id(
+                rel.fabric_id.clone(),
+            )
+            .one(db)
+            .await?;
             project_base.fabrics.push(FabricsArrayWithLength {
-                fabric_id: rel.fabric_id,
+                fabric_id: rel.fabric_id.clone(),
                 length: rel.fabric_length,
             });
             if let Some(fab_model) = fab_opt {
@@ -192,7 +200,9 @@ impl ProjectDTO {
                     Self::calculate_fabric_cost(&fab_model, rel.fabric_length);
                 // Attach the fabric's preview image for the cost list.
                 let fab_file = File::find()
-                    .filter(file::Column::FabricId.eq(Some(fab_model.id)))
+                    .filter(
+                        file::Column::FabricId.eq(Some(fab_model.id.clone())),
+                    )
                     .one(db)
                     .await?;
                 cost_dto.foto_preview_path =
@@ -207,7 +217,10 @@ impl ProjectDTO {
 
         // Load patterns
         let pxp_relations = PatternXProject::find()
-            .filter(pattern_x_project::Column::ProjectId.eq(project_base.id))
+            .filter(
+                pattern_x_project::Column::ProjectId
+                    .eq(project_base.id.clone()),
+            )
             .all(db)
             .await?;
         project_base.patterns = pxp_relations
@@ -245,7 +258,7 @@ impl ProjectDTO {
         let projects: Vec<Model> = Project::find().all(db).await?;
         let mut result: Vec<Self> = vec![];
         for project in &projects {
-            result.push(Self::find_by_id(db, project.id).await?);
+            result.push(Self::find_by_id(db, project.id.clone()).await?);
         }
         Ok(result)
     }
@@ -256,10 +269,14 @@ impl ProjectDTO {
         db: &DbConn,
         app: &AppHandle,
     ) -> Result<Self, MyError> {
-        let active_model: project::ActiveModel = self.clone().into();
+        let mut active_model: project::ActiveModel = self.clone().into();
         log::debug!("save project");
 
-        let saved_project = if active_model.id == NotSet {
+        let is_new = active_model.id == NotSet;
+        if is_new {
+            active_model.id = Set(crate::utils::new_uuid());
+        }
+        let saved_project = if is_new {
             active_model.insert(db).await?
         } else {
             active_model.update(db).await?
@@ -274,7 +291,7 @@ impl ProjectDTO {
                 create_file_record(&path, preview.as_deref(), db, app).await?;
             // Link file to project: set project_id on the file record
             let mut file_active: file::ActiveModel = file_model.into();
-            file_active.project_id = Set(Some(final_id));
+            file_active.project_id = Set(Some(final_id.clone()));
             // First photo is main, rest are not
             file_active.is_main = Set(new_photo_paths.is_empty());
             let saved_file = file_active.update(db).await?;
@@ -284,9 +301,9 @@ impl ProjectDTO {
         // Remove files that are in the DB but no longer referenced in foto_paths.
         // Run for existing projects (id >= 0) even when all photos were removed,
         // and for brand-new projects that brought photos.
-        if self.id >= 0 || !new_photo_paths.is_empty() {
+        if !self.id.is_empty() || !new_photo_paths.is_empty() {
             let db_files: Vec<file::Model> = File::find()
-                .filter(file::Column::ProjectId.eq(final_id))
+                .filter(file::Column::ProjectId.eq(final_id.clone()))
                 .all(db)
                 .await?;
             // Collect all paths that should be kept (relative, comparable to the DB).
@@ -316,12 +333,12 @@ impl ProjectDTO {
         }
 
         // Sync fabrics (fabric_x_project)
-        if self.id >= 0 {
+        if !self.id.is_empty() {
             let current_relations = FabricXProject::find()
-                .filter(fabric_x_project::Column::ProjectId.eq(self.id))
+                .filter(fabric_x_project::Column::ProjectId.eq(self.id.clone()))
                 .all(db)
                 .await?;
-            let to_delete: Vec<i32> = current_relations
+            let to_delete: Vec<String> = current_relations
                 .iter()
                 .filter_map(|f| {
                     if !self
@@ -329,7 +346,7 @@ impl ProjectDTO {
                         .iter()
                         .any(|nf| nf.fabric_id == f.fabric_id)
                     {
-                        Some(f.fabric_id)
+                        Some(f.fabric_id.clone())
                     } else {
                         None
                     }
@@ -337,7 +354,9 @@ impl ProjectDTO {
                 .collect();
             if !to_delete.is_empty() {
                 FabricXProject::delete_many()
-                    .filter(fabric_x_project::Column::ProjectId.eq(self.id))
+                    .filter(
+                        fabric_x_project::Column::ProjectId.eq(self.id.clone()),
+                    )
                     .filter(fabric_x_project::Column::FabricId.is_in(to_delete))
                     .exec(db)
                     .await?;
@@ -345,8 +364,8 @@ impl ProjectDTO {
         }
         for f in &self.fabrics {
             let model = fabric_x_project::ActiveModel {
-                fabric_id: Set(f.fabric_id),
-                project_id: Set(final_id),
+                fabric_id: Set(f.fabric_id.clone()),
+                project_id: Set(final_id.clone()),
                 fabric_length: Set(f.length),
             };
             FabricXProject::insert(model)
@@ -363,12 +382,14 @@ impl ProjectDTO {
         }
 
         // Sync patterns (pattern_x_project)
-        if self.id >= 0 {
+        if !self.id.is_empty() {
             let current_patterns = PatternXProject::find()
-                .filter(pattern_x_project::Column::ProjectId.eq(self.id))
+                .filter(
+                    pattern_x_project::Column::ProjectId.eq(self.id.clone()),
+                )
                 .all(db)
                 .await?;
-            let to_delete_patterns: Vec<i32> = current_patterns
+            let to_delete_patterns: Vec<String> = current_patterns
                 .iter()
                 .filter_map(|p| {
                     if !self
@@ -376,7 +397,7 @@ impl ProjectDTO {
                         .iter()
                         .any(|np| np.pattern_id == p.pattern_id)
                     {
-                        Some(p.pattern_id)
+                        Some(p.pattern_id.clone())
                     } else {
                         None
                     }
@@ -384,7 +405,10 @@ impl ProjectDTO {
                 .collect();
             if !to_delete_patterns.is_empty() {
                 PatternXProject::delete_many()
-                    .filter(pattern_x_project::Column::ProjectId.eq(self.id))
+                    .filter(
+                        pattern_x_project::Column::ProjectId
+                            .eq(self.id.clone()),
+                    )
                     .filter(
                         pattern_x_project::Column::PatternId
                             .is_in(to_delete_patterns),
@@ -395,8 +419,8 @@ impl ProjectDTO {
         }
         for p in &self.patterns {
             let model = pattern_x_project::ActiveModel {
-                pattern_id: Set(p.pattern_id),
-                project_id: Set(final_id),
+                pattern_id: Set(p.pattern_id.clone()),
+                project_id: Set(final_id.clone()),
                 size: Set(p.size.clone()),
             };
             PatternXProject::insert(model)
@@ -425,7 +449,7 @@ mod tests {
     #[test]
     fn test_project_dto_deserialize_single_new_foto_path() {
         let json = r#"{
-            "id": 1,
+            "id": "1",
             "name": "Test Project",
             "size": 42,
             "fabrics": [],
@@ -439,7 +463,7 @@ mod tests {
         let project: ProjectDTO = serde_json::from_str(json)
             .expect("ProjectDTO should deserialize from valid JSON");
 
-        assert_eq!(project.id, 1);
+        assert_eq!(project.id, "1");
         assert_eq!(project.name, "Test Project");
         assert_eq!(project.size, Some(42));
         assert_eq!(project.new_foto_paths, vec!["/data/app/project/abc.jpg"]);
@@ -449,7 +473,7 @@ mod tests {
     #[test]
     fn test_project_dto_deserialize_multiple_new_foto_paths() {
         let json = r#"{
-            "id": -1,
+            "id": "",
             "name": "Multi Photo Project",
             "size": null,
             "fabrics": [],
@@ -463,7 +487,7 @@ mod tests {
         let project: ProjectDTO = serde_json::from_str(json)
             .expect("ProjectDTO should deserialize with multiple paths");
 
-        assert_eq!(project.id, -1);
+        assert_eq!(project.id, "");
         assert_eq!(project.new_foto_paths, vec!["/a.jpg", "/b.jpg"]);
     }
 
@@ -471,7 +495,7 @@ mod tests {
     #[test]
     fn test_project_dto_empty_new_foto_paths() {
         let json = r#"{
-            "id": 0,
+            "id": "0",
             "name": "No Photos",
             "size": null,
             "fabrics": [],
@@ -492,7 +516,7 @@ mod tests {
     #[test]
     fn test_project_dto_missing_new_foto_paths_defaults_to_empty() {
         let json = r#"{
-            "id": 5,
+            "id": "5",
             "name": "Default Test",
             "size": null,
             "fabrics": [],
@@ -516,9 +540,9 @@ mod tests {
     #[test]
     fn test_project_dto_patterns_with_size() {
         let json = r#"{
-            "id": 1,
+            "id": "1",
             "name": "Sizes",
-            "patterns": [{"patternId": 7, "size": "M"}, {"patternId": 9}]
+            "patterns": [{"patternId": "7", "size": "M"}, {"patternId": "9"}]
         }"#;
         let project: ProjectDTO =
             serde_json::from_str(json).expect("deserialize");
@@ -527,11 +551,11 @@ mod tests {
             project.patterns,
             vec![
                 PatternForProject {
-                    pattern_id: 7,
+                    pattern_id: "7".to_string(),
                     size: Some("M".into())
                 },
                 PatternForProject {
-                    pattern_id: 9,
+                    pattern_id: "9".to_string(),
                     size: None
                 },
             ]
@@ -540,7 +564,7 @@ mod tests {
         let serialized =
             serde_json::to_string(&project.patterns).expect("serialize");
         assert!(
-            serialized.contains(r#""patternId":7,"size":"M""#),
+            serialized.contains(r#""patternId":"7","size":"M""#),
             "got: {serialized}"
         );
     }
@@ -550,18 +574,19 @@ mod tests {
     #[test]
     fn test_project_dto_notes_null_absent_empty_are_none() {
         for json in [
-            r#"{ "id": 1, "name": "P", "notes": null }"#,
-            r#"{ "id": 1, "name": "P" }"#,
-            r#"{ "id": 1, "name": "P", "notes": "" }"#,
+            r#"{ "id": "1", "name": "P", "notes": null }"#,
+            r#"{ "id": "1", "name": "P" }"#,
+            r#"{ "id": "1", "name": "P", "notes": "" }"#,
         ] {
-            let dto: ProjectDTO = serde_json::from_str(json).expect("deserialize");
+            let dto: ProjectDTO =
+                serde_json::from_str(json).expect("deserialize");
             assert!(dto.notes.is_none(), "expected None for {json}");
         }
 
         // A blank note persists NULL.
         for blank in [Some(""), Some("   "), None] {
             let dto = ProjectDTO {
-                id: 1,
+                id: "1".to_string(),
                 name: "P".to_string(),
                 notes: blank.map(String::from),
                 ..Default::default()
@@ -579,7 +604,7 @@ mod tests {
     #[test]
     fn test_project_dto_roundtrip_photo_paths() {
         let project = ProjectDTO {
-            id: 10,
+            id: "10".to_string(),
             name: "Roundtrip".to_string(),
             size: Some(100),
             notes: None,
@@ -622,20 +647,19 @@ mod tests {
             ActiveModel as PxpActive, Column as PxpColumn, Entity as Pxp,
         };
         use sea_orm::{
-            ActiveValue::NotSet, ConnectionTrait, ConnectOptions, Database,
+            ActiveValue::NotSet, ConnectOptions, ConnectionTrait, Database,
             DatabaseBackend, EntityTrait, Statement,
         };
 
-        let mut opt =
-            ConnectOptions::new("sqlite::memory:".to_owned());
+        let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
         opt.max_connections(1);
         let db = Database::connect(opt).await.expect("connect");
 
         // Minimal schema: the junction alone is enough for this invariant.
         db.execute_unprepared(
             "CREATE TABLE pattern_x_project (
-                pattern_id INTEGER NOT NULL,
-                project_id INTEGER NOT NULL,
+                pattern_id TEXT NOT NULL,
+                project_id TEXT NOT NULL,
                 size TEXT,
                 PRIMARY KEY (pattern_id, project_id)
             )",
@@ -645,8 +669,8 @@ mod tests {
 
         // 1. Project save: upsert the link with the chosen size.
         Pxp::insert(PxpActive {
-            pattern_id: Set(7),
-            project_id: Set(1),
+            pattern_id: Set("7".to_string()),
+            project_id: Set("1".to_string()),
             size: Set(Some("women:50".to_string())),
         })
         .on_conflict(
@@ -661,8 +685,8 @@ mod tests {
         // 2. Pattern save: re-link with `size: NotSet` + `do_nothing` — a no-op
         //    conflict must preserve the existing row and its chosen size.
         Pxp::insert(PxpActive {
-            pattern_id: Set(7),
-            project_id: Set(1),
+            pattern_id: Set("7".to_string()),
+            project_id: Set("1".to_string()),
             size: NotSet,
         })
         .on_conflict(
@@ -677,7 +701,7 @@ mod tests {
         let stored: Option<String> = db
             .query_all_raw(Statement::from_string(
                 DatabaseBackend::Sqlite,
-                "SELECT size FROM pattern_x_project WHERE pattern_id = 7 AND project_id = 1",
+                "SELECT size FROM pattern_x_project WHERE pattern_id = '7' AND project_id = '1'",
             ))
             .await
             .expect("select")

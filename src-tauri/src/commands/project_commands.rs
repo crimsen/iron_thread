@@ -2,11 +2,13 @@ use log;
 use tauri::{AppHandle, State};
 
 use crate::dtos::project::ProjectDTO;
-use crate::error::MyError;
-use crate::DbState;
-use crate::entities::prelude::{File, Project};
 use crate::entities::file;
-use crate::utils::fotos::{relativize_path, remove_file_from_disk, resolve_path};
+use crate::entities::prelude::{File, Project};
+use crate::error::MyError;
+use crate::utils::fotos::{
+    relativize_path, remove_file_from_disk, resolve_path,
+};
+use crate::DbState;
 use sea_orm::{ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
 
 #[tauri::command]
@@ -78,14 +80,14 @@ pub async fn delete_project_photo(
 pub async fn delete_project(
     state: State<'_, DbState>,
     app: AppHandle,
-    project_id: i32,
+    project_id: String,
 ) -> Result<(), MyError> {
     log::debug!("delete_project: deleting project {}", project_id);
     let db = &state.db;
 
     // Find and delete associated files from disk
     let project_files: Vec<file::Model> = File::find()
-        .filter(file::Column::ProjectId.eq(project_id))
+        .filter(file::Column::ProjectId.eq(project_id.clone()))
         .all(db)
         .await?;
     for f in &project_files {
@@ -97,10 +99,12 @@ pub async fn delete_project(
     }
 
     // Cascade delete handles fabric_x_project & pattern_x_project
-    let project = Project::find_by_id(project_id)
+    let project = Project::find_by_id(project_id.clone())
         .one(db)
         .await?
-        .ok_or_else(|| MyError::Validation(format!("project {} not found", project_id)))?;
+        .ok_or_else(|| {
+            MyError::Validation(format!("project {} not found", project_id))
+        })?;
     project.delete(db).await?;
 
     log::debug!("delete_project: project {} deleted", project_id);

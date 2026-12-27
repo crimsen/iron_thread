@@ -14,7 +14,7 @@ vi.mock('src/api/fabric', () => ({
   fabricApi: {
     getAll: vi.fn().mockResolvedValue([
       {
-        id: 1,
+        id: '1',
         name: 'Baumwolle',
         length: 1,
         width: 1,
@@ -22,14 +22,14 @@ vi.mock('src/api/fabric', () => ({
         totalCosts: null,
         hidden: false,
         producer: null,
-        kindOfFabricId: 1,
+        kindOfFabricId: '1',
         dateOfPurchase: null,
         fotoPath: null,
         newFotoPath: null,
         projects: [],
       },
       {
-        id: 2,
+        id: '2',
         name: 'Leinen',
         length: 1,
         width: 1,
@@ -37,7 +37,7 @@ vi.mock('src/api/fabric', () => ({
         totalCosts: null,
         hidden: false,
         producer: null,
-        kindOfFabricId: 1,
+        kindOfFabricId: '1',
         dateOfPurchase: null,
         fotoPath: null,
         newFotoPath: null,
@@ -75,7 +75,7 @@ describe('FabricSelect.vue', () => {
 
   it('lädt Stoffe und blendet verbotene Stoffe aus', async () => {
     const wrapper = mount(FabricSelect, {
-      props: { modelValue: [], forbiddenToShow: [2] },
+      props: { modelValue: [], forbiddenToShow: ['2'] },
       global: { stubs },
     });
     await flushPromises();

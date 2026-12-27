@@ -44,7 +44,7 @@ describe('Project Models', () => {
   });
 
   it('emptyProject hat sinnvolle Standardwerte', () => {
-    expect(emptyProject.id).toBe(-1);
+    expect(emptyProject.id).toBe('');
     expect(emptyProject.name).toBe('');
     expect(emptyProject.fabrics).toEqual([]);
     expect(emptyProject.patterns).toEqual([]);
@@ -62,7 +62,7 @@ describe('Project Models', () => {
 
   it('emitSave speichert über projectStore und schließt den Dialog', async () => {
     const { projectApi } = await import('src/api/project');
-    const saved: Project = { ...emptyProject, id: 1 };
+    const saved: Project = { ...emptyProject, id: '1' };
     vi.mocked(projectApi.save).mockResolvedValue(saved);
 
     const showDialog = ref(true);
@@ -74,8 +74,8 @@ describe('Project Models', () => {
 
   it('emitDelete löscht über projectStore', async () => {
     const { projectApi } = await import('src/api/project');
-    vi.mocked(projectApi.deleteProject).mockResolvedValue(1);
-    const target: Project = { ...emptyProject, id: 1 };
+    vi.mocked(projectApi.deleteProject).mockResolvedValue(undefined);
+    const target: Project = { ...emptyProject, id: '1' };
 
     await emitDelete(target);
 

@@ -16,7 +16,7 @@ const stubs = {
 };
 
 const project: Project = {
-  id: 1,
+  id: '1',
   name: 'Sommerkleid',
   size: 2,
   fabrics: [],

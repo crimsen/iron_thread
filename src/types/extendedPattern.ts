@@ -4,7 +4,7 @@ import type { Pattern as OP } from './pattern';
 import type { SizeSpec } from 'src/components/patterns/sizes';
 
 /** A reference to a project assigned to a pattern. */
-export type ProjectForPattern = { project_id: number };
+export type ProjectForPattern = { project_id: string };
 
 /**
  * Extended Pattern type used in the frontend.

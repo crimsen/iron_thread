@@ -32,13 +32,13 @@ impl EntityName for Entity {
 #[ts(rename = "File")]
 #[ts(export_to = "../../src/types/file.ts")]
 pub struct Model {
-    pub id: i32,
+    pub id: String,
     pub path: String,
     pub preview_path: Option<String>,
     pub display_name: Option<String>,
-    pub pattern_id: Option<i32>,
-    pub fabric_id: Option<i32>,
-    pub project_id: Option<i32>,
+    pub pattern_id: Option<String>,
+    pub fabric_id: Option<String>,
+    pub project_id: Option<String>,
     pub is_main: bool,
 }
 
@@ -60,9 +60,9 @@ pub enum PrimaryKey {
 }
 
 impl PrimaryKeyTrait for PrimaryKey {
-    type ValueType = i32;
+    type ValueType = String;
     fn auto_increment() -> bool {
-        true
+        false
     }
 }
 
@@ -77,13 +77,15 @@ impl ColumnTrait for Column {
     type EntityName = Entity;
     fn def(&self) -> ColumnDef {
         match self {
-            Self::Id => ColumnType::Integer.def(),
+            Self::Id => ColumnType::String(StringLen::None).def(),
             Self::Path => ColumnType::String(StringLen::None).def(),
-            Self::PreviewPath => ColumnType::String(StringLen::None).def().null(),
+            Self::PreviewPath => {
+                ColumnType::String(StringLen::None).def().null()
+            }
             Self::DisplayName => ColumnType::Text.def().null(),
-            Self::PatternId => ColumnType::Integer.def().null(),
-            Self::FabricId => ColumnType::Integer.def().null(),
-            Self::ProjectId => ColumnType::Integer.def().null(),
+            Self::PatternId => ColumnType::String(StringLen::None).def().null(),
+            Self::FabricId => ColumnType::String(StringLen::None).def().null(),
+            Self::ProjectId => ColumnType::String(StringLen::None).def().null(),
             Self::IsMain => ColumnType::Boolean.def(),
         }
     }
@@ -109,15 +111,21 @@ impl RelationTrait for Relation {
 }
 
 impl Related<super::fabric::Entity> for Entity {
-    fn to() -> RelationDef { Relation::Fabric.def() }
+    fn to() -> RelationDef {
+        Relation::Fabric.def()
+    }
 }
 
 impl Related<super::project::Entity> for Entity {
-    fn to() -> RelationDef { Relation::Project.def() }
+    fn to() -> RelationDef {
+        Relation::Project.def()
+    }
 }
 
 impl Related<super::pattern::Entity> for Entity {
-    fn to() -> RelationDef { Relation::Pattern.def() }
+    fn to() -> RelationDef {
+        Relation::Pattern.def()
+    }
 }
 
 impl ActiveModelBehavior for ActiveModel {}

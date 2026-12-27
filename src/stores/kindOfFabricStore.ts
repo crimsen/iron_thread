@@ -25,7 +25,7 @@ export const useKindOfFabricStore = defineStore('kindOfFabricStore', {
      * @returns The matching KindOfFabric or undefined
      */
     getKindOfFabricById: (state) => {
-      return (id: number): KindOfFabric | undefined => {
+      return (id: string): KindOfFabric | undefined => {
         const retVal = state.kindOfFabrics.find((k: KindOfFabric) => {
           return k.id == id;
         });

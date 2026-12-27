@@ -98,7 +98,7 @@ describe('PatternCard.vue', () => {
   };
 
   const samplePattern: Pattern = {
-    id: 1,
+    id: '1',
     name: 'Test Pattern',
     designer: 'Test Designer',
     price: 10.99,
@@ -251,13 +251,13 @@ describe('PatternCard.vue', () => {
 
   it('emittiert activate mit der Pattern-ID beim Kartenklick', async () => {
     const wrapper = mount(PatternCard, {
-      props: { pattern: { ...samplePattern, id: 7 }, readonly: false },
+      props: { pattern: { ...samplePattern, id: '7' }, readonly: false },
       global: globalStubs,
     });
 
     await wrapper.find('.stub-card').trigger('click');
 
-    expect(wrapper.emitted('activate')?.[0]).toEqual([7]);
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['7']);
   });
 
   it('emittiert KEIN activate bei readonly=true', async () => {
@@ -273,7 +273,7 @@ describe('PatternCard.vue', () => {
 
   it('emittiert activate bei Enter und Space (Tastatur)', async () => {
     const wrapper = mount(PatternCard, {
-      props: { pattern: { ...samplePattern, id: 9 }, readonly: false },
+      props: { pattern: { ...samplePattern, id: '9' }, readonly: false },
       global: globalStubs,
     });
 
@@ -281,7 +281,7 @@ describe('PatternCard.vue', () => {
     await card.trigger('keydown', { key: 'Enter' });
     await card.trigger('keydown', { key: ' ' });
 
-    expect(wrapper.emitted('activate')).toEqual([[9], [9]]);
+    expect(wrapper.emitted('activate')).toEqual([['9'], ['9']]);
   });
 
   it('ist fokussierbar und als Button ausgezeichnet', () => {
@@ -336,7 +336,7 @@ describe('PatternCard.vue', () => {
   it('emittiert KEIN activate, wenn eine Kind-Aktion per Tastatur bedient wird', async () => {
     const wrapper = mount(PatternCard, {
       props: {
-        pattern: { ...samplePattern, id: 5, filePaths: ['/data/pattern/a.pdf'] },
+        pattern: { ...samplePattern, id: '5', filePaths: ['/data/pattern/a.pdf'] },
         readonly: false,
       },
       global: globalStubs,

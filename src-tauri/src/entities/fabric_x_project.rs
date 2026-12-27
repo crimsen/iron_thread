@@ -26,8 +26,8 @@ impl EntityName for Entity {
 #[ts(rename = "FabricXProject")]
 #[ts(export_to = "../../src/types/fabricXProject.ts")]
 pub struct Model {
-    pub fabric_id: i32,
-    pub project_id: i32,
+    pub fabric_id: String,
+    pub project_id: String,
     pub fabric_length: Option<f32>,
 }
 
@@ -45,7 +45,7 @@ pub enum PrimaryKey {
 }
 
 impl PrimaryKeyTrait for PrimaryKey {
-    type ValueType = (i32, i32);
+    type ValueType = (String, String);
     fn auto_increment() -> bool {
         false
     }
@@ -61,8 +61,8 @@ impl ColumnTrait for Column {
     type EntityName = Entity;
     fn def(&self) -> ColumnDef {
         match self {
-            Self::FabricId => ColumnType::Integer.def(),
-            Self::ProjectId => ColumnType::Integer.def(),
+            Self::FabricId => ColumnType::String(StringLen::None).def(),
+            Self::ProjectId => ColumnType::String(StringLen::None).def(),
             Self::FabricLength => ColumnType::Float.def().null(),
         }
     }

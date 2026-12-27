@@ -2454,7 +2454,7 @@ mod tests {
                     None => "NULL".into(),
                 };
                 db.execute_unprepared(&format!(
-                    "INSERT INTO file (path, preview_path, is_main) VALUES ('{p}', {preview}, 0)"
+                    "INSERT INTO file (id, path, preview_path, is_main) VALUES ('{p}', '{p}', {preview}, 0)"
                 ))
                 .await
                 .unwrap();
@@ -2728,7 +2728,7 @@ mod tests {
                 use migration::MigratorTrait;
                 migration::Migrator::up(db, None).await.unwrap();
                 db.execute_unprepared(
-                    "INSERT INTO kind_of_fabric (name) VALUES ('LiveCotton')",
+                    "INSERT INTO kind_of_fabric (id, name) VALUES ('k-live-1', 'LiveCotton')",
                 )
                 .await
                 .unwrap();
@@ -2746,7 +2746,7 @@ mod tests {
                     .await
                     .unwrap();
                 db.execute_unprepared(
-                    "INSERT INTO kind_of_fabric (name) VALUES ('StagedSilk'), ('StagedWool')",
+                    "INSERT INTO kind_of_fabric (id, name) VALUES ('k-silk', 'StagedSilk'), ('k-wool', 'StagedWool')",
                 )
                 .await
                 .unwrap();
@@ -2830,7 +2830,7 @@ mod tests {
                     .await
                     .unwrap();
                 db.execute_unprepared(
-                    "INSERT INTO kind_of_fabric (name) VALUES ('ShouldNotLand')",
+                    "INSERT INTO kind_of_fabric (id, name) VALUES ('k-should', 'ShouldNotLand')",
                 )
                 .await
                 .unwrap();

@@ -12,6 +12,8 @@ path = "src/lib.rs"
 
 [dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+# UUIDv7 für die PK-Migration (m20261228_000001).
+uuid = { version = "1", features = ["v7"] }
 
 [dependencies.sea-orm-migration]
 version = "2"

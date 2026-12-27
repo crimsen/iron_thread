@@ -27,7 +27,7 @@ impl EntityName for Entity {
 #[ts(rename = "KindOfFabric")]
 #[ts(export_to = "../../src/types/kindOfFabric.ts")]
 pub struct Model {
-    pub id: i32,
+    pub id: String,
     pub name: String,
     /// i18n slug for seeded preset fabric types (NULL for user-created ones).
     pub preset_key: Option<String>,
@@ -46,9 +46,9 @@ pub enum PrimaryKey {
 }
 
 impl PrimaryKeyTrait for PrimaryKey {
-    type ValueType = i32;
+    type ValueType = String;
     fn auto_increment() -> bool {
-        true
+        false
     }
 }
 
@@ -61,7 +61,7 @@ impl ColumnTrait for Column {
     type EntityName = Entity;
     fn def(&self) -> ColumnDef {
         match self {
-            Self::Id => ColumnType::Integer.def(),
+            Self::Id => ColumnType::String(StringLen::None).def(),
             Self::Name => ColumnType::String(StringLen::None).def().unique(),
             Self::PresetKey => ColumnType::String(StringLen::None).def().null(),
         }

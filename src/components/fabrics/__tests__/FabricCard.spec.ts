@@ -31,7 +31,7 @@ vi.mock('@tauri-apps/plugin-log', () => ({
 
 describe('FabricCard.vue', () => {
   const createFabric = (overrides: Partial<Fabric> = {}): Fabric => ({
-    id: 1,
+    id: '1',
     name: 'Test Fabric',
     length: 5.0,
     width: 1.5,
@@ -39,7 +39,7 @@ describe('FabricCard.vue', () => {
     totalCosts: null,
     hidden: false,
     producer: 'TestProducer',
-    kindOfFabricId: 1,
+    kindOfFabricId: '1',
     dateOfPurchase: null,
     fotoPath: null,
     projects: [],
@@ -85,7 +85,7 @@ describe('FabricCard.vue', () => {
     // FabricXProject-Store initialisieren
     const fabricXProjectStore = useFabricXProject();
     // Standard-Testdaten: fabricId=1 hat 1.5m Verbrauch
-    fabricXProjectStore.fabricXProjects.set({ fabricId: 1, projectId: 10 }, 1.5);
+    fabricXProjectStore.fabricXProjects.set({ fabricId: '1', projectId: '10' }, 1.5);
   });
 
   // ─── Grundlegende Rendering-Tests ──────────────────────────
@@ -111,7 +111,7 @@ describe('FabricCard.vue', () => {
   });
 
   it('zeigt Gesamtlaenge, Verbrauch und Restbestand korrekt an', () => {
-    const fabric = createFabric({ id: 1, length: 5.0 });
+    const fabric = createFabric({ id: '1', length: 5.0 });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
       global: globalStubs,
@@ -125,7 +125,7 @@ describe('FabricCard.vue', () => {
   });
 
   it('zeigt 0.0 verbraucht an, wenn keine fabricXProject-Eintraege existieren', () => {
-    const fabric = createFabric({ id: 2, length: 5.0 });
+    const fabric = createFabric({ id: '2', length: 5.0 });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
       global: globalStubs,
@@ -140,10 +140,10 @@ describe('FabricCard.vue', () => {
   // ─── Low-Stock-Tests ────────────────────────────────────────
 
   it('zeigt Warn-Icon bei isLowStock (Rest < 10 %)', () => {
-    const fabric = createFabric({ id: 1, length: 10.0 });
+    const fabric = createFabric({ id: '1', length: 10.0 });
     // Setze Verbrauch auf 9.5m → Rest = 0.5m → 5% < 10%
     const fabricXProjectStore = useFabricXProject();
-    fabricXProjectStore.fabricXProjects.set({ fabricId: 1, projectId: 10 }, 9.5);
+    fabricXProjectStore.fabricXProjects.set({ fabricId: '1', projectId: '10' }, 9.5);
 
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
@@ -155,10 +155,10 @@ describe('FabricCard.vue', () => {
   });
 
   it('zeigt Warn-Icon bei isLowStock (Rest < 0.5 m)', () => {
-    const fabric = createFabric({ id: 1, length: 3.0 });
+    const fabric = createFabric({ id: '1', length: 3.0 });
     // Setze Verbrauch auf 2.6m → Rest = 0.4m < 0.5m
     const fabricXProjectStore = useFabricXProject();
-    fabricXProjectStore.fabricXProjects.set({ fabricId: 1, projectId: 10 }, 2.6);
+    fabricXProjectStore.fabricXProjects.set({ fabricId: '1', projectId: '10' }, 2.6);
 
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
@@ -169,7 +169,7 @@ describe('FabricCard.vue', () => {
   });
 
   it('zeigt KEIN Warn-Icon bei ausreichendem Bestand', () => {
-    const fabric = createFabric({ id: 1, length: 10.0 });
+    const fabric = createFabric({ id: '1', length: 10.0 });
     // Nur 1.5m verbraucht → Rest = 8.5m → 85% → kein Low Stock
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
@@ -180,9 +180,9 @@ describe('FabricCard.vue', () => {
   });
 
   it('zeigt korrektes CSS bei Low Stock', () => {
-    const fabric = createFabric({ id: 1, length: 2.0 });
+    const fabric = createFabric({ id: '1', length: 2.0 });
     const fabricXProjectStore = useFabricXProject();
-    fabricXProjectStore.fabricXProjects.set({ fabricId: 1, projectId: 10 }, 1.8);
+    fabricXProjectStore.fabricXProjects.set({ fabricId: '1', projectId: '10' }, 1.8);
 
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
@@ -193,7 +193,7 @@ describe('FabricCard.vue', () => {
   });
 
   it('zeigt KEIN Low-Stock-CSS bei ausreichendem Bestand', () => {
-    const fabric = createFabric({ id: 1, length: 10.0 });
+    const fabric = createFabric({ id: '1', length: 10.0 });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
       global: globalStubs,
@@ -203,9 +203,9 @@ describe('FabricCard.vue', () => {
   });
 
   it('zeigt "Bestand knapp"-Chip bei niedrigem Bestand', () => {
-    const fabric = createFabric({ id: 1, length: 2.0 });
+    const fabric = createFabric({ id: '1', length: 2.0 });
     const fabricXProjectStore = useFabricXProject();
-    fabricXProjectStore.fabricXProjects.set({ fabricId: 1, projectId: 10 }, 1.8);
+    fabricXProjectStore.fabricXProjects.set({ fabricId: '1', projectId: '10' }, 1.8);
 
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
@@ -239,7 +239,7 @@ describe('FabricCard.vue', () => {
   });
 
   it('zeigt Project(s)-Chip wenn Projekte vorhanden sind', () => {
-    const fabric = createFabric({ projects: [{ id: 1 } as unknown as Fabric['projects'][0]] });
+    const fabric = createFabric({ projects: [{ id: '1' } as unknown as Fabric['projects'][0]] });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
       global: globalStubs,
@@ -283,7 +283,7 @@ describe('FabricCard.vue', () => {
   // ─── Aktivierung (activate) ──────────────────────────────────
 
   it('emittiert activate mit der Fabric-ID beim Kartenklick', async () => {
-    const fabric = createFabric({ id: 7 });
+    const fabric = createFabric({ id: '7' });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: false },
       global: globalStubs,
@@ -291,11 +291,11 @@ describe('FabricCard.vue', () => {
 
     await wrapper.find('div[class*="glass"]').trigger('click');
 
-    expect(wrapper.emitted('activate')?.[0]).toEqual([7]);
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['7']);
   });
 
   it('emittiert KEIN activate bei readonly=true', async () => {
-    const fabric = createFabric({ id: 1 });
+    const fabric = createFabric({ id: '1' });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
       global: globalStubs,
@@ -307,7 +307,7 @@ describe('FabricCard.vue', () => {
   });
 
   it('emittiert activate bei Enter und Space (Tastatur)', async () => {
-    const fabric = createFabric({ id: 9 });
+    const fabric = createFabric({ id: '9' });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: false },
       global: globalStubs,
@@ -317,11 +317,11 @@ describe('FabricCard.vue', () => {
     await card.trigger('keydown', { key: 'Enter' });
     await card.trigger('keydown', { key: ' ' });
 
-    expect(wrapper.emitted('activate')).toEqual([[9], [9]]);
+    expect(wrapper.emitted('activate')).toEqual([['9'], ['9']]);
   });
 
   it('ist fokussierbar und als Button ausgezeichnet', () => {
-    const fabric = createFabric({ id: 1 });
+    const fabric = createFabric({ id: '1' });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: false },
       global: globalStubs,
@@ -335,7 +335,7 @@ describe('FabricCard.vue', () => {
   // ─── Auswahl-Markierung ─────────────────────────────────────
 
   it('markiert die ausgewaehlte Karte', () => {
-    const fabric = createFabric({ id: 1 });
+    const fabric = createFabric({ id: '1' });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: false, selected: true },
       global: globalStubs,
@@ -345,7 +345,7 @@ describe('FabricCard.vue', () => {
   });
 
   it('markiert eine nicht ausgewaehlte Karte nicht', () => {
-    const fabric = createFabric({ id: 1 });
+    const fabric = createFabric({ id: '1' });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: false, selected: false },
       global: globalStubs,
@@ -357,7 +357,7 @@ describe('FabricCard.vue', () => {
   // ─── Loading-Overlay Tests ──────────────────────────────────
 
   it('zeigt LoadingOverlay beim Loeschen (isDeleting=true)', () => {
-    const fabric = createFabric({ id: 1 });
+    const fabric = createFabric({ id: '1' });
     const wrapper = mount(FabricCard, {
       props: { fabric, readonly: true },
       global: {

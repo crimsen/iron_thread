@@ -92,10 +92,10 @@ const visible = computed(() => openedFiles.pending.length > 0 && !openedFiles.ha
 /** Received-but-unassigned staged paths. */
 const pending = computed(() => openedFiles.pending);
 
-const selectedId = ref<number | null>(null);
+const selectedId = ref<string | null>(null);
 const attaching = ref(false);
 /** Existing patterns as `name · size` options (loaded while the dialog is open). */
-const patternOptions = ref<Array<{ label: string; value: number }>>([]);
+const patternOptions = ref<Array<{ label: string; value: string }>>([]);
 const loadingPatterns = ref(false);
 const hasPatterns = ref(false);
 

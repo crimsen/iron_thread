@@ -22,7 +22,7 @@ export const schema: FieldConfigPattern[] = [
 
 /** An empty Pattern object used as a template for creating new patterns. */
 export const emptyPattern: Pattern = {
-  id: -1,
+  id: '',
   name: null,
   designer: null,
   sizes: [],

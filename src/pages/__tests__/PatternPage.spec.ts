@@ -48,7 +48,7 @@ vi.mock('src/components/patterns/PatternsList.vue', () => ({
     props: ['selectedId', 'splitView'],
     emits: ['activate'],
     template:
-      '<div class="patterns-list-stub"><button class="activate-btn" @click="$emit(\'activate\', 1)">PatternsList</button></div>',
+      '<div class="patterns-list-stub"><button class="activate-btn" @click="$emit(\'activate\', \'1\')">PatternsList</button></div>',
   },
 }));
 
@@ -67,7 +67,7 @@ import { patternApi } from 'src/api/pattern';
 
 describe('PatternPage.vue', () => {
   const samplePattern: Pattern = {
-    id: 1,
+    id: '1',
     name: 'Test Pattern',
     designer: 'Test Designer',
     price: 10.99,

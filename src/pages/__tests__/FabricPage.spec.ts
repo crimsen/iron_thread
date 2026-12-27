@@ -59,7 +59,7 @@ import { fabricApi } from 'src/api/fabric';
 
 describe('FabricPage.vue', () => {
   const sampleFabric: Fabric = {
-    id: 1,
+    id: '1',
     name: 'Test Fabric',
     length: 5.0,
     width: 1.5,
@@ -67,7 +67,7 @@ describe('FabricPage.vue', () => {
     totalCosts: null,
     hidden: false,
     producer: 'TestProducer',
-    kindOfFabricId: 1,
+    kindOfFabricId: '1',
     dateOfPurchase: null,
     fotoPath: null,
     newFotoPath: null,
@@ -97,7 +97,7 @@ describe('FabricPage.vue', () => {
         props: ['selectedId', 'splitView'],
         emits: ['activate'],
         template:
-          '<div class="fabrics-list-stub"><button class="activate-btn" @click="$emit(\'activate\', 1)">FabricsList</button></div>',
+          '<div class="fabrics-list-stub"><button class="activate-btn" @click="$emit(\'activate\', \'1\')">FabricsList</button></div>',
       },
     },
     directives: {

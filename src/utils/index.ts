@@ -268,7 +268,7 @@ export const takeOpenedPatternPdfs = async (): Promise<StagedPdf[]> => {
  * @throws Backend error as string on failure.
  */
 export const attachPdfsToPattern = async (
-  patternId: number,
+  patternId: string,
   files: StagedPdf[],
 ): Promise<Pattern> => {
   await Promise.all(files.map((file) => generatePdfThumbnail(file.path)));

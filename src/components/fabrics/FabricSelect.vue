@@ -124,10 +124,10 @@ function filterFn(value: string, update: (callback: () => void) => void) {
     filterText.value = value;
   });
 }
-const model = defineModel<Array<{ fabricId: number; length?: number | undefined }> | null>();
+const model = defineModel<Array<{ fabricId: string; length?: number | undefined }> | null>();
 const overwriteModel = computed({
   get: () => model.value?.map(({ fabricId }) => fabricId),
-  set: (val: Array<number>) => {
+  set: (val: Array<string>) => {
     const retVal = model.value?.filter((m) => val.includes(m.fabricId)) || [];
     const notIncluded = val.filter((v) => {
       if (retVal.findIndex((r) => r.fabricId == v) >= 0) return false;
@@ -141,7 +141,7 @@ const overwriteModel = computed({
 });
 const props = defineProps<{
   readonly?: boolean;
-  forbiddenToShow?: Array<number | null>;
+  forbiddenToShow?: Array<string | null>;
 }>();
 
 const fabricStore = useFabricStore();

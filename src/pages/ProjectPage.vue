@@ -129,7 +129,7 @@ const projectStore = useProjectStore();
 
 // ─── Auswahl (Master-Detail) ─────────────────────────────────
 /** ID des ausgewählten Projekts; `null` = keine Auswahl. */
-const selectedId = ref<number | null>(null);
+const selectedId = ref<string | null>(null);
 
 /** Der angezeigte Datensatz wird aus dem Store abgeleitet (keine Kopie). */
 const selectedProject = computed(() =>
@@ -157,7 +157,7 @@ const dialogMode = ref<'view' | 'edit'>('view');
 const dialogModel = ref<Project>();
 
 /** Öffnet den Dialog mit einer Deep Copy in der schreibgeschützten Übersicht. */
-const openDialogView = (id: number) => {
+const openDialogView = (id: string) => {
   const project = projectStore.projects.find((p) => p.id === id);
   if (!project) return;
   dialogModel.value = JSON.parse(JSON.stringify(project));
@@ -176,7 +176,7 @@ const openEditDialog = () => {
  * Kartenaktivierung: unter md die Übersicht als Dialog, ab md nur auswählen.
  * Die Entscheidung fällt bei jeder Aktivierung anhand der aktuellen Breite.
  */
-const onActivate = (id: number) => {
+const onActivate = (id: string) => {
   if ($q.screen.lt.md) {
     openDialogView(id);
   } else {

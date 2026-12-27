@@ -59,7 +59,7 @@ vi.mock('src/components/projects/ProjectsList.vue', () => ({
     props: ['selectedId', 'splitView'],
     emits: ['activate'],
     template:
-      '<div class="projects-list-stub"><button class="activate-btn" @click="$emit(\'activate\', 1)">ProjectsList</button></div>',
+      '<div class="projects-list-stub"><button class="activate-btn" @click="$emit(\'activate\', \'1\')">ProjectsList</button></div>',
   },
 }));
 
@@ -76,7 +76,7 @@ vi.mock('src/components/generic/GenericInputs.vue', () => ({
 
 describe('ProjectPage.vue', () => {
   const sampleProject: Project = {
-    id: 1,
+    id: '1',
     name: 'Test Projekt',
     size: 15,
     fabrics: [],

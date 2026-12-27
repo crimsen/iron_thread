@@ -16,7 +16,7 @@ export const schema: FieldConfigFabric[] = [
 ];
 
 export const emptyFabric: Fabric = {
-  id: -1,
+  id: '',
   name: null,
   length: null,
   width: null,
