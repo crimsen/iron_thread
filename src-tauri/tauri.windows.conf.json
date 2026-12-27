@@ -1,0 +1,13 @@
+{
+  "bundle": {
+    "fileAssociations": [],
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine"
+      },
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      }
+    }
+  }
+}
