@@ -49,6 +49,11 @@ itertools = "0.15.0"
 tar = "0.4.47"
 xz-native = "1.4.0"
 
+# Native "Save as" dialog for the desktop backup export. Desktop-only: mobile keeps
+# the existing cache + share-sheet flow and must not pull in rfd/GTK.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-dialog = "2"
+
 # On-device testing uses `cargo tauri android dev`, which builds the dev profile. Without
 # this, the `image` decode/resize runs at opt-level 0 and photo processing takes ~20x
 # longer than in release. Optimizing dependencies keeps dev builds usable; the app crate

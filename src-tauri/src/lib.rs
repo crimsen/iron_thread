@@ -22,7 +22,7 @@ pub fn run() {
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_native_camera::init())
         .plugin(tauri_plugin_fs::init())
@@ -52,7 +52,11 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_system_bars::init())
         .plugin(tauri_plugin_orientation::init())
-        .plugin(tauri_plugin_os::init())
+        .plugin(tauri_plugin_os::init());
+    // Native save dialog for the desktop backup export (desktop-only dependency).
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
+    builder
         .setup(|app| {
             // Recover an interrupted/finished restore BEFORE migrations run: a confirmed
             // journal must swap the live data in (or roll back) before `mode=rwc` opens
