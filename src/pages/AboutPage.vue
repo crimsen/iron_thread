@@ -94,6 +94,8 @@ import { getVersion } from '@tauri-apps/api/app';
 import { Notify } from 'quasar';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { shareDebugLogs } from 'src/utils';
+import { isNativeDesktop } from 'src/utils/nativeDesktop';
+import { saveDebugLogsToFile } from 'src/utils/desktopDiagnostics';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -107,10 +109,20 @@ const openExternal = async (url: string) => {
   }
 };
 
-/** Export the log files as a `.tar.xz` and open the share sheet (for bug reports). */
+/** Export the log files: save to a chosen file on desktop, else open the share sheet. */
 const exportLogs = async () => {
-  const path = await shareDebugLogs();
-  if (!path) Notify.create({ type: 'negative', message: t('about.exportLogsFailed') });
+  try {
+    if (isNativeDesktop()) {
+      const path = await saveDebugLogsToFile();
+      // A cancelled save dialog (`null`) shows no toast.
+      if (path) Notify.create({ type: 'positive', message: t('fileActions.saved') });
+      return;
+    }
+    const path = await shareDebugLogs();
+    if (!path) Notify.create({ type: 'negative', message: t('about.exportLogsFailed') });
+  } catch {
+    Notify.create({ type: 'negative', message: t('about.exportLogsFailed') });
+  }
 };
 
 /** App version, read from the Tauri bundle (falls back in non-Tauri contexts). */
