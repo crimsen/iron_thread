@@ -457,6 +457,34 @@ $colors: (
   }
 }
 
+// Formularfelder: auf dem Handy gestapelt, ab md zweispaltig, damit zusammengehörige
+// Felder nebeneinander stehen. Breite Felder (Fotos, Listen, Notizen) nehmen die volle Zeile.
+.dialog-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: $breakpoint-md-min) {
+  .dialog-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+    row-gap: 8px;
+  }
+
+  .dialog-field--wide {
+    grid-column: 1 / -1;
+  }
+
+  // Breiterer Dialog auf dem Desktop, damit zwei Spalten passen, ohne den Viewport zu füllen.
+  .q-dialog .q-card.glass {
+    width: min(760px, calc(100vw - 64px));
+    min-width: 0;
+    max-width: 760px;
+  }
+}
+
 // ------------------------------------------------------------
 // Header / page safe areas (edge-to-edge)
 // ------------------------------------------------------------

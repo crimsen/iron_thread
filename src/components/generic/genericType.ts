@@ -13,6 +13,8 @@ export type FieldConfigFabric = {
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;
+  /** Feld nimmt im zweispaltigen Dialog die volle Zeile ein (Fotos, Listen, Notizen). */
+  wide?: boolean;
 };
 
 /** Field configuration for Project input forms. */
@@ -31,6 +33,8 @@ export type FieldConfigProject = {
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;
+  /** Feld nimmt im zweispaltigen Dialog die volle Zeile ein (Fotos, Listen, Notizen). */
+  wide?: boolean;
 };
 
 /** Field configuration for Pattern input forms. */
@@ -41,6 +45,8 @@ export type FieldConfigPattern = {
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;
+  /** Feld nimmt im zweispaltigen Dialog die volle Zeile ein (Fotos, Listen, Notizen). */
+  wide?: boolean;
 };
 
 /** Field configuration for KindOfFabric input forms. */
@@ -51,4 +57,6 @@ export type FieldConfigKindOfFabric = {
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;
+  /** Feld nimmt im zweispaltigen Dialog die volle Zeile ein (Fotos, Listen, Notizen). */
+  wide?: boolean;
 };

@@ -12,13 +12,17 @@
     <q-card class="glass border-radius-all">
       <q-toolbar v-if="title">{{ title }}</q-toolbar>
       <!--
-      Dialog-Inhaltsbereich: Vertikales Layout (column) mit Abstand zwischen den Feldern.
-      Jedes Feld wird in eine volle Breite (`class="dialog-field"`) gesetzt, damit es
-      nicht horizontal über den Card-Rahmen hinausragt und keine horizontale
+      Dialog-Inhaltsbereich: Die Feldanordnung (gestapelt, ab md zweispaltig) kommt aus
+      `.dialog-fields` in app.scss. Jedes Feld wird in eine volle Breite (`class="dialog-field"`)
+      gesetzt, damit es nicht horizontal über den Card-Rahmen hinausragt und keine horizontale
       Scrollleiste entsteht.
     -->
-      <q-card-section class="column q-gutter-y-sm dialog-fields">
-        <div v-for="field in schema" :key="field.key" class="dialog-field">
+      <q-card-section class="dialog-fields">
+        <div
+          v-for="field in schema"
+          :key="field.key"
+          :class="['dialog-field', { 'dialog-field--wide': field.wide }]"
+        >
           <!-- Photo/image upload for fabrics and projects -->
           <div v-if="field.type == 'fotoPath'" class="column items-center">
             <GenericPhoto

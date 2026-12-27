@@ -4,13 +4,13 @@ import type { Ref } from 'vue';
 import { useProjectStore } from 'src/stores/projectStore';
 
 export const schema: FieldConfigProject[] = [
-  { key: 'fotoPaths', label: 'fields.fotoPaths', type: 'MultipleFotos' },
+  { key: 'fotoPaths', label: 'fields.fotoPaths', type: 'MultipleFotos', wide: true },
   { key: 'name', label: 'fields.name', type: 'text' },
   { key: 'size', label: 'fields.size', type: 'number' },
-  { key: 'fabrics', label: 'fields.fabrics', type: 'ModifyFabrics' },
-  { key: 'fabricCosts', label: 'fields.fabricCosts', type: 'FabricCosts' },
-  { key: 'patterns', label: 'fields.patterns', type: 'ProjectPatterns' },
-  { key: 'notes', label: 'fields.notes', type: 'notes' },
+  { key: 'fabrics', label: 'fields.fabrics', type: 'ModifyFabrics', wide: true },
+  { key: 'fabricCosts', label: 'fields.fabricCosts', type: 'FabricCosts', wide: true },
+  { key: 'patterns', label: 'fields.patterns', type: 'ProjectPatterns', wide: true },
+  { key: 'notes', label: 'fields.notes', type: 'notes', wide: true },
 ];
 
 export const emptyProject: Project = {
