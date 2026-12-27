@@ -4,7 +4,12 @@
     Zeigt alle Projekte als Karten im Raster an. Zeigt während des initialen
     Ladens ein LoadingOverlay und bei leerem Bestand einen Empty-State.
   -->
-  <div class="column" style="position: relative; min-height: 200px">
+  <div
+    ref="listRoot"
+    class="column"
+    style="position: relative; min-height: 200px"
+    @keydown="onListKeydown"
+  >
     <LoadingOverlay
       :loading="projectStore.isLoading && projectStore.projects.length === 0"
       :label="t('projects.loading')"
@@ -12,6 +17,19 @@
     />
 
     <div v-if="!projectStore.isLoading || projectStore.projects.length > 0" class="column">
+      <!-- Listenkopf: Ansicht-Umschalter -->
+      <div class="row items-center justify-end q-px-sm">
+        <q-btn-toggle
+          v-model="view"
+          dense
+          flat
+          no-caps
+          toggle-color="primary"
+          :options="viewOptions"
+          :aria-label="t('list.view.label')"
+        />
+      </div>
+
       <!-- Leerzustand -->
       <div v-if="projectStore.projects.length === 0" class="empty-state text-center q-pa-xl">
         <q-icon name="folder_open" size="3.5rem" color="grey-5" />
@@ -19,15 +37,48 @@
         <div class="text-muted q-mt-xs">{{ t('projects.emptyHint') }}</div>
       </div>
 
-      <!-- Projekt-Karten im Raster -->
-      <div v-else class="row q-col-gutter-sm q-pa-sm">
+      <!-- Projekt-Karten im Raster. Im Split-View (Detailpanel offen) schmaler:
+           1 Spalte ab md, 2 ab lg. -->
+      <div v-else-if="settings.projectView === 'grid'" class="row q-col-gutter-sm q-pa-sm">
         <div
-          v-for="(project, index) in projectStore.projects"
-          :key="`project-${index}`"
-          class="col-xs-12 col-sm-6 col-md-4 col-lg-3"
+          v-for="project in projectStore.projects"
+          :key="project.id"
+          :class="splitView ? 'col-12 col-lg-6' : 'col-xs-12 col-sm-6 col-md-4 col-lg-3'"
         >
-          <ProjectCard :project="project" />
+          <ProjectCard
+            :project="project"
+            :selected="project.id === selectedId"
+            @activate="emits('activate', $event)"
+          />
         </div>
+      </div>
+
+      <!-- Kompakte Liste (Ansicht „Liste"): gleiche Aktivierung/Auswahl wie die Karte. -->
+      <div v-else class="q-pa-sm">
+        <q-list class="glass border-radius-all">
+          <q-item
+            v-for="project in projectStore.projects"
+            :key="project.id"
+            clickable
+            v-ripple
+            tabindex="0"
+            role="button"
+            data-focusable-card
+            :class="{ 'selected-card': project.id === selectedId }"
+            @click="emits('activate', project.id)"
+          >
+            <q-item-section avatar>
+              <q-avatar rounded size="40px">
+                <q-img v-if="thumb(project)" :src="thumb(project)" fit="cover" />
+                <q-icon v-else name="folder_open" size="20px" />
+              </q-avatar>
+            </q-item-section>
+            <q-item-section>
+              <q-item-label>{{ project.name }}</q-item-label>
+              <q-item-label caption>{{ project.size }}</q-item-label>
+            </q-item-section>
+          </q-item>
+        </q-list>
       </div>
     </div>
   </div>
@@ -43,11 +94,45 @@
 import { useProjectStore } from 'src/stores/projectStore';
 import ProjectCard from './ProjectCard.vue';
 import LoadingOverlay from 'src/components/generic/LoadingOverlay.vue';
-import { onBeforeMount } from 'vue';
+import { computed, onBeforeMount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import { applySettings, settingsState, useSettingsStore } from 'src/stores/settingsStore';
+import type { ViewMode } from 'src/stores/settingsStore';
+import { saveSettings } from 'src/utils/settings';
+import { moveCardFocus } from 'src/utils/shortcuts';
+import type { Project } from 'src/types/extendenProject';
 
 const { t } = useI18n();
 const projectStore = useProjectStore();
+const settings = useSettingsStore();
+
+defineProps<{ selectedId?: number | null; splitView?: boolean }>();
+const emits = defineEmits<{ activate: [id: number] }>();
+
+/** Fokus-Navigation zwischen den Karten mit ↑/↓ (DOM-Reihenfolge). */
+const listRoot = ref<HTMLElement | null>(null);
+const onListKeydown = (event: KeyboardEvent) => moveCardFocus(event, listRoot.value);
+
+/** Ansicht-Umschalter: liest/schreibt die gemerkte Einstellung und persistiert sie. */
+const view = computed<ViewMode>({
+  get: () => settings.projectView,
+  set: (mode) => {
+    applySettings({ projectView: mode });
+    void saveSettings({ ...settingsState });
+  },
+});
+
+const viewOptions = computed(() => [
+  { value: 'grid', icon: 'grid_view', label: t('list.view.grid') },
+  { value: 'list', icon: 'view_list', label: t('list.view.list') },
+]);
+
+/** Erstes Projektfoto (Vorschau bevorzugt) für die Listenzeile. */
+const thumb = (project: Project): string | undefined => {
+  const paths = project.fotoPreviewPaths?.length ? project.fotoPreviewPaths : project.fotoPaths;
+  return paths && paths.length > 0 ? convertFileSrc(paths[0]!) : undefined;
+};
 
 onBeforeMount(async () => {
   await projectStore.loadProjects();
@@ -62,5 +147,10 @@ onBeforeMount(async () => {
 }
 .text-muted {
   color: var(--it-text-muted);
+}
+/* Ausgewählte Listenzeile: gleiche Markierung wie die Karte, zeilentauglich. */
+.selected-card {
+  border-left: 3px solid var(--it-nav-active-text);
+  box-shadow: var(--it-focus-ring);
 }
 </style>
