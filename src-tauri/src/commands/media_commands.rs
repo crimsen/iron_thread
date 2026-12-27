@@ -5,8 +5,14 @@
 //! original directly inside the canonical `$APPDATA/{fabric,project,pattern}`
 //! directories is accepted — never an arbitrary path, a symlink escaping those
 //! directories, a derived preview/thumbnail or a file with a non-media extension.
-//! The copy is streamed from an opened handle and published atomically without
-//! overwriting an existing destination.
+//!
+//! The original is opened and inspected **before** the (async) save dialog and the
+//! copy streams from that pinned handle, so the path is never reopened after the user
+//! picked a destination. The copy is published atomically without overwriting an
+//! existing destination.
+//!
+//! Independent of the debug log export: it shares only the desktop save helpers in
+//! [`crate::utils::desktop_files`].
 
 use tauri::{AppHandle, State};
 
@@ -24,7 +30,6 @@ use tauri::Manager;
 
 #[cfg(desktop)]
 use crate::entities::{file, prelude::File as FileEntity};
-#[cfg(desktop)]
 use crate::error::MyError;
 #[cfg(desktop)]
 use crate::utils::desktop_files::{
@@ -40,6 +45,11 @@ const MANAGED_SUBDIRS: [&str; 3] = ["fabric", "project", "pattern"];
 /// Max length of a sanitized suggested file name.
 #[cfg(desktop)]
 const MAX_NAME_CHARS: usize = 200;
+
+/// Characters Windows forbids in a file name; the picker default must stay usable.
+#[cfg(desktop)]
+const WINDOWS_INVALID_CHARS: [char; 9] =
+    ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 
 /// Copy a managed original to a user-chosen destination.
 ///
@@ -71,8 +81,12 @@ async fn save_media_copy_impl(
         .canonicalize()
         .map_err(|e| MyError::Validation(format!("no app data dir: {e}")))?;
 
-    let original = canonical_managed_original(&base, Path::new(source))?;
-    let source_name = original
+    let canonical = canonical_managed_original(&base, Path::new(source))?;
+    // Pin the original *before* the (async) save dialog: the copy streams from this
+    // handle, so the path is never reopened once the user picked a destination.
+    let original = open_original(&canonical)?;
+
+    let source_name = canonical
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -83,7 +97,7 @@ async fn save_media_copy_impl(
     let default_name =
         match suggested_name.map(str::trim).filter(|s| !s.is_empty()) {
             Some(name) => sanitize_file_name(name, &source_name),
-            None => match lookup_display_name(db, app, &original).await {
+            None => match lookup_display_name(db, app, &canonical).await {
                 Some(name) => sanitize_file_name(&name, &source_name),
                 None => source_name,
             },
@@ -92,7 +106,15 @@ async fn save_media_copy_impl(
     let Some(dest) = pick_save_path(app, default_name).await else {
         return Ok(None);
     };
-    copy_original(&original, &dest)?;
+
+    // Stream off the async runtime so a large copy cannot block other commands.
+    let dest_for_copy = dest.clone();
+    tokio::task::spawn_blocking(move || {
+        copy_original(original, &dest_for_copy)
+    })
+    .await
+    .map_err(|e| MyError::Validation(format!("copy task failed: {e}")))??;
+
     Ok(Some(dest.to_string_lossy().into_owned()))
 }
 
@@ -164,6 +186,41 @@ fn canonical_managed_original(
     Ok(canonical)
 }
 
+/// Open the validated original and pin it for the copy.
+///
+/// `lstat`s the canonical path first: a symlink swapped in at that path is rejected,
+/// and a non-regular file (FIFO/socket/dir) is rejected *before* opening, so a
+/// blocking open can never happen. The opened handle is re-checked to be a regular
+/// file and (Unix) the same inode we inspected, so a swap between the check and the
+/// open is rejected.
+///
+/// shortcut: no `O_NOFOLLOW`/`O_NONBLOCK` — std does not expose them and `libc` is not
+/// a direct dependency yet; the lstat + inode check covers the same race on Unix.
+#[cfg(desktop)]
+fn open_original(canonical: &Path) -> Result<File, MyError> {
+    let inspected = std::fs::symlink_metadata(canonical)
+        .map_err(|_| MyError::Validation("source file not found".into()))?;
+    if inspected.file_type().is_symlink() || !inspected.is_file() {
+        return Err(MyError::Validation("source is not a regular file".into()));
+    }
+
+    let file = File::open(canonical)?;
+    let opened = file.metadata()?;
+    if !opened.is_file() {
+        return Err(MyError::Validation("source is not a regular file".into()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (opened.dev(), opened.ino()) != (inspected.dev(), inspected.ino()) {
+            return Err(MyError::Validation(
+                "source changed while opening".into(),
+            ));
+        }
+    }
+    Ok(file)
+}
+
 /// Whether `name` is a derived sidecar (preview/thumbnail) rather than an original.
 #[cfg(desktop)]
 fn is_derived_media(name: &str) -> bool {
@@ -184,30 +241,63 @@ fn is_supported_media(ext: &str) -> bool {
         || image::ImageFormat::from_extension(ext.as_str()).is_some()
 }
 
-/// Reduce a proposed name to a safe basename: drop any path separators, control
-/// characters and leading dots, cap the length and append the source extension when
-/// the result has none. Falls back to `source_name` when nothing usable remains.
+/// Whether `stem` is a Windows reserved device name (case-insensitive).
+#[cfg(desktop)]
+fn is_reserved_stem(stem: &str) -> bool {
+    let upper = stem.to_ascii_uppercase();
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    let bytes = upper.as_bytes();
+    bytes.len() == 4
+        && (upper.starts_with("COM") || upper.starts_with("LPT"))
+        && matches!(bytes[3], b'1'..=b'9')
+}
+
+/// Reduce a proposed name to a safe basename for the save dialog.
+///
+/// Drops path separators, control characters, Windows-invalid characters and
+/// leading/trailing dots, avoids reserved device names, caps the length and forces
+/// the original's extension (the copy keeps the original's content). Falls back to
+/// `source_name` when nothing usable remains.
 #[cfg(desktop)]
 fn sanitize_file_name(raw: &str, source_name: &str) -> String {
     let segment = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
-    let cleaned: String = segment.chars().filter(|c| !c.is_control()).collect();
+    let cleaned: String = segment
+        .chars()
+        .filter(|c| !c.is_control() && !WINDOWS_INVALID_CHARS.contains(c))
+        .collect();
     let cleaned = cleaned.trim().trim_start_matches('.');
     let cleaned: String = cleaned.chars().take(MAX_NAME_CHARS).collect();
-    if cleaned.is_empty() {
+
+    // The copy keeps the original's content, so it keeps the original's extension.
+    let ext = Path::new(source_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+
+    let stem = match Path::new(&cleaned).extension() {
+        Some(_) => Path::new(&cleaned)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(cleaned.as_str())
+            .to_string(),
+        None => cleaned,
+    };
+    // Windows: a name must not end in a dot or space.
+    let stem = stem.trim_end_matches(['.', ' ']);
+    if stem.is_empty() {
         return source_name.to_string();
     }
-    if Path::new(&cleaned).extension().is_none() {
-        let ext = Path::new(source_name)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or_default();
-        if ext.is_empty() {
-            cleaned
-        } else {
-            format!("{cleaned}.{ext}")
-        }
+    let stem = if is_reserved_stem(stem) {
+        format!("_{stem}")
     } else {
-        cleaned
+        stem.to_string()
+    };
+    if ext.is_empty() {
+        stem
+    } else {
+        format!("{stem}.{ext}")
     }
 }
 
@@ -232,10 +322,14 @@ async fn lookup_display_name(
         .filter(|n| !n.trim().is_empty())
 }
 
-/// Stream `source` into a fresh temp file next to `dest`, then publish it without
-/// overwriting. Only the temp file this call created is removed on failure.
+/// Stream the pinned `source` handle into a fresh temp file next to `dest`, then
+/// publish it without overwriting.
+///
+/// The original path is never reopened. `tmp` is owned from the moment it is
+/// reserved, so cleanup only ever removes our own temp; the destination handle is
+/// dropped before any cleanup (Windows refuses to delete an open file).
 #[cfg(desktop)]
-fn copy_original(source: &Path, dest: &Path) -> Result<(), MyError> {
+fn copy_original(mut source: File, dest: &Path) -> Result<(), MyError> {
     let parent = dest
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -249,16 +343,19 @@ fn copy_original(source: &Path, dest: &Path) -> Result<(), MyError> {
         ".iron-thread-media-{}.partial",
         uuid::Uuid::new_v4()
     ));
+    // Reserve exclusively: we own `tmp` from here on, so cleanup is safe.
     let mut out = reserve_exclusive(&tmp)?;
-    let mut input = File::open(source)?;
-    if let Err(e) = std::io::copy(&mut input, &mut out) {
+    if let Err(e) = std::io::copy(&mut source, &mut out) {
+        drop(out);
         remove_file_quiet(&tmp);
         return Err(e.into());
     }
     if let Err(e) = out.sync_all() {
+        drop(out);
         remove_file_quiet(&tmp);
         return Err(e.into());
     }
+    // Close the destination before publishing (Windows sharing).
     drop(out);
     publish_no_overwrite(&tmp, dest)
 }
@@ -362,6 +459,47 @@ mod tests {
     }
 
     #[test]
+    fn open_original_returns_a_readable_handle() {
+        let dir = test_dir();
+        let path = dir.join("abc.jpg");
+        fs::write(&path, b"photo-bytes").unwrap();
+
+        let mut file = open_original(&path).unwrap();
+
+        let mut buf = Vec::new();
+        std::io::Read::read_to_end(&mut file, &mut buf).unwrap();
+        assert_eq!(buf, b"photo-bytes");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn open_original_rejects_a_directory_and_a_missing_file() {
+        let dir = test_dir();
+        let sub = dir.join("subdir");
+        fs::create_dir_all(&sub).unwrap();
+
+        assert!(open_original(&sub).is_err(), "directory must be rejected");
+        assert!(
+            open_original(&dir.join("missing.jpg")).is_err(),
+            "missing file must be rejected"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_original_rejects_a_symlink() {
+        let dir = test_dir();
+        let target = dir.join("real.jpg");
+        fs::write(&target, b"x").unwrap();
+        let link = dir.join("link.jpg");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        assert!(open_original(&link).is_err(), "symlink must be rejected");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn sanitize_file_name_strips_paths_and_keeps_media_extension() {
         assert_eq!(
             sanitize_file_name("Schnittmuster.pdf", "abc.pdf"),
@@ -386,6 +524,19 @@ mod tests {
     }
 
     #[test]
+    fn sanitize_file_name_makes_a_windows_usable_default() {
+        // A wrong suffix is replaced by the original's extension.
+        assert_eq!(sanitize_file_name("report.txt", "abc.pdf"), "report.pdf");
+        // Windows-invalid characters are dropped.
+        assert_eq!(sanitize_file_name("a:b*c?.jpg", "abc.jpg"), "abc.jpg");
+        // Reserved device names are prefixed.
+        assert_eq!(sanitize_file_name("CON", "abc.pdf"), "_CON.pdf");
+        assert_eq!(sanitize_file_name("com1.txt", "abc.pdf"), "_com1.pdf");
+        // No trailing dot/space.
+        assert_eq!(sanitize_file_name("name.", "abc.jpg"), "name.jpg");
+    }
+
+    #[test]
     fn is_supported_media_accepts_images_and_pdf() {
         for ext in ["jpg", "JPEG", "png", "webp", "heic", "pdf"] {
             assert!(is_supported_media(ext), "{ext} should be supported");
@@ -402,7 +553,7 @@ mod tests {
         fs::write(&source, b"photo-bytes").unwrap();
         let dest = dir.join("copy.jpg");
 
-        copy_original(&source, &dest).unwrap();
+        copy_original(File::open(&source).unwrap(), &dest).unwrap();
 
         assert_eq!(fs::read(&dest).unwrap(), b"photo-bytes");
         assert_eq!(fs::read(&source).unwrap(), b"photo-bytes");
@@ -418,7 +569,8 @@ mod tests {
         let dest = dir.join("copy.jpg");
         fs::write(&dest, b"existing").unwrap();
 
-        let err = copy_original(&source, &dest).unwrap_err();
+        let err =
+            copy_original(File::open(&source).unwrap(), &dest).unwrap_err();
 
         assert!(
             err.to_string().contains("already exists"),
@@ -429,6 +581,37 @@ mod tests {
             b"existing",
             "destination must stay untouched"
         );
+        assert!(partials(&dir).is_empty(), "no temp file may remain");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_original_cleans_up_its_temp_when_the_copy_fails() {
+        let dir = test_dir();
+        let sub = dir.join("subdir");
+        fs::create_dir_all(&sub).unwrap();
+        // Reading a directory handle fails, exercising the cleanup path.
+        let source = File::open(&sub).unwrap();
+        let dest = dir.join("copy.jpg");
+
+        let err = copy_original(source, &dest).unwrap_err();
+
+        assert!(
+            matches!(err, MyError::IOError(_)),
+            "unexpected error: {err}"
+        );
+        assert!(!dest.exists(), "destination must not be created");
+        assert!(partials(&dir).is_empty(), "temp must be cleaned up");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn source_open_failure_leaves_no_temp() {
+        let dir = test_dir();
+        // The original is opened before the destination is touched, so a failure
+        // here can never leave a partial file behind.
+        assert!(open_original(&dir.join("missing.jpg")).is_err());
         assert!(partials(&dir).is_empty(), "no temp file may remain");
         fs::remove_dir_all(&dir).ok();
     }
