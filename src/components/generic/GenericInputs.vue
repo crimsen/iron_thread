@@ -34,8 +34,10 @@
           <div v-else-if="field.type == 'filePath'" class="column items-center" style="width: 100%">
             <GenericFile
               v-model="modelCopy[field.key]"
+              v-model:names="modelCopy.displayNames"
               :readonly="readonly"
               :initial-new-paths="initialNewPaths"
+              :initial-names="initialNames"
               @update:paths="(paths) => ((modelCopy as any).newFilePaths = paths)"
               @update:main="(p) => ((modelCopy as any).mainFilePath = p)"
               @update:processing="setFieldProcessing"
@@ -558,8 +560,10 @@ const props = defineProps<{
   loadingLabel?: string;
   /** Read-only overview: fields are not editable, footer shows "Edit" + "Close". */
   readonly?: boolean;
-  /** PDF paths received from an OS handoff, forwarded to the pattern's file field. */
+  /** PDFs received from an OS handoff, forwarded to the pattern's file field. */
   initialNewPaths?: string[];
+  /** Original names for those handed-over PDFs (absolute path → name). */
+  initialNames?: Record<string, string>;
 }>();
 
 /**

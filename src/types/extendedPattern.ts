@@ -33,4 +33,10 @@ export type Pattern = Omit<OP, 'sizes' | 'notes'> & {
    * the main PDF is returned first; not persisted as its own column.
    */
   mainFilePath?: string | null;
+  /**
+   * Display names for the pattern's PDFs, keyed by absolute file path. Set by the
+   * backend; the PDF row falls back to the stored file name when a name is missing
+   * or blank.
+   */
+  displayNames?: Record<string, string> | null;
 };

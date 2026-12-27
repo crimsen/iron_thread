@@ -32,6 +32,7 @@ export const emptyPattern: Pattern = {
   filePaths: [],
   newFilePaths: [],
   mainFilePath: null,
+  displayNames: {},
 };
 
 /**

@@ -20,7 +20,9 @@ vi.mock('src/utils', () => ({
     p && /\.pdf$/i.test(p) ? p.replace(/\.pdf$/i, '.thumb.png') : null,
   ),
   shareFile: vi.fn(() => Promise.resolve()),
-  importPdfFromUrl: vi.fn(() => Promise.resolve('/data/pattern/imported.pdf')),
+  importPdfFromUrl: vi.fn(() =>
+    Promise.resolve({ path: '/data/pattern/imported.pdf', name: 'imported.pdf' }),
+  ),
 }));
 
 // `$q.notify` aus Quasar ersetzen (kein Quasar-Plugin in Vitest installiert).
@@ -96,6 +98,47 @@ describe('GenericFile.vue', () => {
     expect(wrapper.text()).toContain('b.pdf');
   });
 
+  it('zeigt den Anzeigenamen statt des Dateinamens', () => {
+    const wrapper = mount(GenericFile, {
+      props: {
+        modelValue: ['/data/pattern/a.pdf'],
+        names: { '/data/pattern/a.pdf': 'Hose' },
+      },
+      global: { stubs },
+    });
+    expect(wrapper.text()).toContain('Hose');
+    expect(wrapper.text()).not.toContain('a.pdf');
+  });
+
+  it('fällt bei leerem Anzeigenamen auf den Dateinamen zurück', () => {
+    const wrapper = mount(GenericFile, {
+      props: {
+        modelValue: ['/data/pattern/a.pdf'],
+        names: { '/data/pattern/a.pdf': '   ' },
+      },
+      global: { stubs },
+    });
+    expect(wrapper.text()).toContain('a.pdf');
+  });
+
+  it('benennt eine Zeile inline um und emittiert die neuen Namen', async () => {
+    const wrapper = mount(GenericFile, {
+      props: { modelValue: ['/data/pattern/a.pdf'] },
+      global: { stubs },
+    });
+
+    await wrapper.find('.stub-btn[data-icon="edit"]').trigger('click');
+    const renameInput = wrapper
+      .findAllComponents({ name: 'QInput' })
+      .find((c) => c.classes().includes('rename-input'))!;
+    await renameInput.vm.$emit('update:modelValue', 'Hose');
+    await renameInput.trigger('keyup', { key: 'Enter' });
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.emitted('update:names')?.at(-1)).toEqual([{ '/data/pattern/a.pdf': 'Hose' }]);
+    expect(wrapper.text()).toContain('Hose');
+  });
+
   it('schreibt zwei ausgewählte PDFs und emittiert ihre Pfade als newFilePaths', async () => {
     const wrapper = mount(GenericFile, {
       props: { modelValue: [] },
@@ -110,6 +153,10 @@ describe('GenericFile.vue', () => {
 
     const paths = wrapper.emitted('update:paths');
     expect(paths?.at(-1)).toEqual([['/data/pattern/a.pdf', '/data/pattern/b.pdf']]);
+    // Each picked file defaults to its original name.
+    expect(wrapper.emitted('update:names')?.at(-1)).toEqual([
+      { '/data/pattern/a.pdf': 'a.pdf', '/data/pattern/b.pdf': 'b.pdf' },
+    ]);
     expect(wrapper.findAll('.stub-item')).toHaveLength(2);
   });
 
@@ -213,6 +260,10 @@ describe('GenericFile.vue', () => {
       expect(utils.importPdfFromUrl).toHaveBeenCalledWith('https://example.com/pattern.pdf');
       expect(utils.generatePdfThumbnail).toHaveBeenCalledWith('/data/pattern/imported.pdf');
       expect(wrapper.emitted('update:paths')?.at(-1)).toEqual([['/data/pattern/imported.pdf']]);
+      // The backend-provided name becomes the row's display name.
+      expect(wrapper.emitted('update:names')?.at(-1)).toEqual([
+        { '/data/pattern/imported.pdf': 'imported.pdf' },
+      ]);
       expect(wrapper.findAll('.stub-item')).toHaveLength(1);
     });
 
@@ -253,5 +304,24 @@ describe('GenericFile.vue', () => {
     expect(wrapper.emitted('update:paths')?.at(-1)).toEqual([['/data/pattern/handoff.pdf']]);
     expect(wrapper.findAll('.stub-item')).toHaveLength(1);
     expect(wrapper.text()).toContain('handoff.pdf');
+  });
+
+  it('übernimmt den Originalnamen einer OS-Übergabe als Anzeigenamen', async () => {
+    const wrapper = mount(GenericFile, {
+      props: {
+        modelValue: [],
+        initialNewPaths: ['/data/pattern/handoff.pdf'],
+        initialNames: { '/data/pattern/handoff.pdf': 'Hose 38' },
+      },
+      global: { stubs },
+    });
+    await flush();
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.emitted('update:names')?.at(-1)).toEqual([
+      { '/data/pattern/handoff.pdf': 'Hose 38' },
+    ]);
+    expect(wrapper.text()).toContain('Hose 38');
+    expect(wrapper.text()).not.toContain('handoff.pdf');
   });
 });

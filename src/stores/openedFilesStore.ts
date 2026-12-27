@@ -1,4 +1,5 @@
 import { reactive } from 'vue';
+import type { StagedPdf } from 'src/utils';
 
 /**
  * PDFs received from an OS handoff (browser "open with", file manager, share) that
@@ -8,8 +9,8 @@ import { reactive } from 'vue';
  * file and tests without an active Pinia instance — mirroring `settingsStore`.
  */
 export interface OpenedFiles {
-  /** Absolute staged paths still waiting to be assigned. */
-  pending: string[];
+  /** Staged PDFs (path + original name hint) still waiting to be assigned. */
+  pending: StagedPdf[];
   /** Set once the user chose "New pattern", so the choice dialog stops showing. */
   handoff: boolean;
 }
@@ -19,10 +20,11 @@ export const openedFilesState = reactive<OpenedFiles>({ pending: [], handoff: fa
 /** Access the store (drop-in accessor). */
 export const useOpenedFilesStore = (): OpenedFiles => openedFilesState;
 
-/** Queue staged paths, ignoring entries already present. */
-export const addOpenedFiles = (paths: string[]): void => {
-  for (const path of paths) {
-    if (!openedFilesState.pending.includes(path)) openedFilesState.pending.push(path);
+/** Queue staged PDFs, ignoring entries already present (by path). */
+export const addOpenedFiles = (files: StagedPdf[]): void => {
+  for (const file of files) {
+    if (!openedFilesState.pending.some((p) => p.path === file.path))
+      openedFilesState.pending.push(file);
   }
 };
 

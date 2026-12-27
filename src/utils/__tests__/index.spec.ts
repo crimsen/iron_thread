@@ -29,6 +29,8 @@ import {
   savePhotoToDisk,
   savePdfToDisk,
   pdfThumbnailPath,
+  importPdfFromUrl,
+  takeOpenedPatternPdfs,
   shareDebugLogs,
   fromMeters,
   toMeters,
@@ -118,6 +120,66 @@ describe('pdfThumbnailPath', () => {
   it('gibt null für Nicht-PDFs oder leere Werte zurück', () => {
     expect(pdfThumbnailPath('/data/pattern/a.txt')).toBeNull();
     expect(pdfThumbnailPath(null)).toBeNull();
+  });
+});
+
+describe('importPdfFromUrl', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('gibt Pfad und Namens-Hinweis des Backends zurück', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    vi.mocked(invoke).mockResolvedValueOnce({
+      path: '/data/pattern/x.pdf',
+      name: 'Hose.pdf',
+    });
+
+    const result = await importPdfFromUrl('https://example.com/Hose.pdf');
+
+    expect(result).toEqual({ path: '/data/pattern/x.pdf', name: 'Hose.pdf' });
+    expect(invoke).toHaveBeenCalledWith('import_pattern_pdf', {
+      url: 'https://example.com/Hose.pdf',
+    });
+  });
+});
+
+describe('takeOpenedPatternPdfs', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('reicht Pfad und Originalnamen einer Übergabe weiter', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    vi.mocked(invoke).mockResolvedValueOnce([{ path: '/data/pattern/a.pdf', name: 'Hose.pdf' }]);
+
+    const entries = await takeOpenedPatternPdfs();
+
+    expect(entries).toEqual([{ path: '/data/pattern/a.pdf', name: 'Hose.pdf' }]);
+    expect(invoke).toHaveBeenCalledWith('take_opened_files');
+  });
+
+  it('liest den Provider-Namen einer content://-Übergabe', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'take_opened_files') {
+        return Promise.resolve([{ path: 'content://provider/1' }]);
+      }
+      if (cmd === 'plugin:native-camera|copy_content_uri_to_cache') {
+        return Promise.resolve({
+          path: '/cache/handoff-1.pdf',
+          name: 'Kleid.pdf',
+        });
+      }
+      if (cmd === 'stage_pattern_pdf') {
+        return Promise.resolve({
+          path: '/data/pattern/staged.pdf',
+          name: 'handoff-1.pdf',
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const entries = await takeOpenedPatternPdfs();
+
+    // The provider's name is preferred over the temp cache file name.
+    expect(entries).toEqual([{ path: '/data/pattern/staged.pdf', name: 'Kleid.pdf' }]);
   });
 });
 

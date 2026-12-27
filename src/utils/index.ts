@@ -145,62 +145,76 @@ export const pdfThumbnailPath = (pdfPath: string | null): string | null =>
   pdfPath && /\.pdf$/i.test(pdfPath) ? pdfPath.replace(/\.pdf$/i, '.thumb.png') : null;
 
 /**
+ * A staged PDF plus the original file name it was derived from (a best-effort hint
+ * for the UI's display name). The stored file itself stays `<uuid>.pdf`.
+ */
+export interface StagedPdf {
+  path: string;
+  name?: string | null;
+}
+
+/**
  * Download a PDF from a public URL via the backend (`import_pattern_pdf`) and store it
  * under `$APPDATA/pattern`. The backend validates the URL, enforces a size limit and
  * verifies the content type; its thumbnail is rendered afterwards by
  * {@link generatePdfThumbnail}, exactly like a picked file.
- * @returns The absolute path of the stored PDF.
+ * @returns The staged path plus a best-effort display-name hint (the response's
+ *   `Content-Disposition` file name, else the last URL segment).
  * @throws A stable backend error code (`invalid_url`, `download_failed`, `not_pdf`,
  *   `too_large`, `save_failed`) — the caller maps it to a friendly message.
  */
-export const importPdfFromUrl = async (url: string): Promise<string> => {
+export const importPdfFromUrl = async (url: string): Promise<StagedPdf> => {
   const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<string>('import_pattern_pdf', { url });
+  return invoke<StagedPdf>('import_pattern_pdf', { url });
 };
 
 /**
  * Copy a `content://` URI handed over by Android (browser, file manager, share) into
- * the app cache and return the local path.
+ * the app cache and return the local path plus the provider's display name.
  *
  * Rust cannot read `content://` URIs, and the native plugin call must not be made from
  * the backend's run-loop task (its response only arrives in the command context), so
  * the copy happens here.
  */
-const copyContentUriToCache = async (uri: string): Promise<string> => {
+const copyContentUriToCache = async (uri: string): Promise<StagedPdf> => {
   const { invoke } = await import('@tauri-apps/api/core');
-  const { path } = await invoke<{ path: string }>(
-    'plugin:native-camera|copy_content_uri_to_cache',
-    {
-      uri,
-    },
-  );
-  return path;
+  return await invoke<StagedPdf>('plugin:native-camera|copy_content_uri_to_cache', {
+    uri,
+  });
 };
 
 /** Validate and stage a local PDF into `$APPDATA/pattern`; returns the stored path. */
-const stagePatternPdf = async (path: string): Promise<string> => {
+const stagePatternPdf = async (path: string): Promise<StagedPdf> => {
   const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<string>('stage_pattern_pdf', { path });
+  return invoke<StagedPdf>('stage_pattern_pdf', { path });
 };
 
 /**
- * Drain the PDFs the OS handed over and return ready-to-use staged paths.
+ * Drain the PDFs the OS handed over and return ready-to-use staged entries
+ * (path + original name hint).
  *
  * A `file://` handoff arrives already staged by the backend; an Android `content://`
- * URI is first copied into the app cache (native step) and then staged. A URI that
- * cannot be read (e.g. the sender granted no read access) is skipped.
+ * URI is first copied into the app cache (native step, which yields the provider's
+ * display name) and then staged. A URI that cannot be read (e.g. the sender granted
+ * no read access) is skipped.
  */
-export const takeOpenedPatternPdfs = async (): Promise<string[]> => {
+export const takeOpenedPatternPdfs = async (): Promise<StagedPdf[]> => {
   const { invoke } = await import('@tauri-apps/api/core');
-  const entries = await invoke<string[]>('take_opened_files');
-  const staged: string[] = [];
+  const entries = await invoke<StagedPdf[]>('take_opened_files');
+  const staged: StagedPdf[] = [];
   for (const entry of entries) {
-    if (!entry.startsWith('content://')) {
+    if (!entry.path.startsWith('content://')) {
       staged.push(entry);
       continue;
     }
     try {
-      staged.push(await stagePatternPdf(await copyContentUriToCache(entry)));
+      const copied = await copyContentUriToCache(entry.path);
+      const stored = await stagePatternPdf(copied.path);
+      staged.push({
+        path: stored.path,
+        // Prefer the provider's name over the temp cache file name.
+        name: copied.name ?? stored.name ?? null,
+      });
     } catch (e) {
       console.warn('takeOpenedPatternPdfs: could not read a handed-over file', e);
     }
@@ -211,14 +225,24 @@ export const takeOpenedPatternPdfs = async (): Promise<string[]> => {
 /**
  * Attach already-staged PDFs (e.g. from an OS handoff) to an existing pattern.
  * Renders each first-page thumbnail like a picked file, so the pattern gets a
- * preview, then persists the link through the backend.
+ * preview, then persists the link through the backend. The handed-over original
+ * names are stored as display names.
  * @returns The updated pattern.
  * @throws Backend error as string on failure.
  */
-export const attachPdfsToPattern = async (patternId: number, paths: string[]): Promise<Pattern> => {
-  await Promise.all(paths.map((path) => generatePdfThumbnail(path)));
+export const attachPdfsToPattern = async (
+  patternId: number,
+  files: StagedPdf[],
+): Promise<Pattern> => {
+  await Promise.all(files.map((file) => generatePdfThumbnail(file.path)));
+  const displayNames: Record<string, string> = {};
+  for (const file of files) if (file.name) displayNames[file.path] = file.name;
   const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<Pattern>('attach_pdfs_to_pattern', { patternId, paths });
+  return invoke<Pattern>('attach_pdfs_to_pattern', {
+    patternId,
+    paths: files.map((file) => file.path),
+    displayNames,
+  });
 };
 
 /**

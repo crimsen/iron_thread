@@ -14,9 +14,9 @@ received PDF(s) to a new pattern or to an existing one, then clears the entry.
 
       <!-- Received files, shown by name (never the raw path) -->
       <q-card-section class="q-pt-none column q-gutter-y-xs">
-        <div v-for="path in pending" :key="path" class="row items-center q-gutter-sm">
+        <div v-for="entry in pending" :key="entry.path" class="row items-center q-gutter-sm">
           <q-icon name="picture_as_pdf" color="red" />
-          <div class="ellipsis">{{ baseName(path) }}</div>
+          <div class="ellipsis">{{ entry.name || baseName(entry.path) }}</div>
         </div>
       </q-card-section>
 

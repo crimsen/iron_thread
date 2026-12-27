@@ -152,6 +152,7 @@ export default {
     mainPdf: 'Haupt-PDF',
     setAsMain: 'Als Haupt-PDF festlegen',
     deletePdf: 'PDF entfernen',
+    renamePdf: 'PDF-Name ändern',
     pdfsEmpty: 'Noch kein PDF hinzugefügt',
     importUrlLabel: 'PDF aus Link importieren',
     importUrlPlaceholder: 'Öffentlichen Link einfügen (https:// …)',

@@ -16,6 +16,7 @@ for adding new patterns via a dialog.
         :loading="saving"
         :loading-label="t('common.saving')"
         :initial-new-paths="handoffPaths"
+        :initial-names="handoffNames"
         @save="save"
         @cancel="cancel"
         :title="t('patterns.new')"
@@ -56,6 +57,9 @@ const saving = ref(false);
 /** PDF paths carried from a pending OS handoff into the add dialog. */
 const handoffPaths = ref<string[]>([]);
 
+/** Original names for those handed-over PDFs (absolute path → name). */
+const handoffNames = ref<Record<string, string>>({});
+
 const openedFiles = useOpenedFilesStore();
 
 /**
@@ -66,12 +70,16 @@ const openedFiles = useOpenedFilesStore();
 const openAddPatternDialog = () => {
   fab.value = { ...emptyPattern };
   handoffPaths.value = [];
+  handoffNames.value = {};
   showAddPatternDialog.value = true;
 };
 
 /** Open the add dialog prefilled with the PDFs received from an OS handoff. */
 const openFromHandoff = () => {
-  handoffPaths.value = [...openedFiles.pending];
+  handoffPaths.value = openedFiles.pending.map((entry) => entry.path);
+  handoffNames.value = Object.fromEntries(
+    openedFiles.pending.filter((entry) => entry.name).map((entry) => [entry.path, entry.name!]),
+  );
   clearOpenedFiles();
   fab.value = { ...emptyPattern };
   showAddPatternDialog.value = true;
@@ -99,6 +107,7 @@ const save = async (pattern: Pattern) => {
   } finally {
     saving.value = false;
     handoffPaths.value = [];
+    handoffNames.value = {};
     clearOpenedFiles();
   }
 };
@@ -107,6 +116,7 @@ const save = async (pattern: Pattern) => {
 const cancel = () => {
   emitCancel(undefined, showAddPatternDialog);
   handoffPaths.value = [];
+  handoffNames.value = {};
   clearOpenedFiles();
 };
 </script>

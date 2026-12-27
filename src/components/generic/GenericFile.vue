@@ -16,7 +16,19 @@
 
         <!-- Tapping the row opens the in-app preview (see openPreview) -->
         <q-item-section @click="openPreview(item.path)">
-          <q-item-label lines="1">{{ baseName(item.path) }}</q-item-label>
+          <!-- Inline rename: Enter/blur/confirm saves, Escape cancels. -->
+          <q-input
+            v-if="renamingPath === item.path"
+            v-model="renameDraft"
+            class="rename-input"
+            dense
+            autofocus
+            @click.stop
+            @keyup.enter="commitRename"
+            @keyup.escape="cancelRename"
+            @blur="commitRename"
+          />
+          <q-item-label v-else lines="1">{{ displayName(item.path) }}</q-item-label>
         </q-item-section>
 
         <!-- Hand the PDF to the system (viewer/share sheet) -->
@@ -38,6 +50,17 @@
               <q-tooltip>
                 {{ item.path === mainPath ? t('patterns.mainPdf') : t('patterns.setAsMain') }}
               </q-tooltip>
+            </q-btn>
+            <q-btn
+              v-if="!readonly"
+              flat
+              dense
+              round
+              size="sm"
+              icon="edit"
+              @click.stop="startRename(item.path)"
+            >
+              <q-tooltip>{{ t('patterns.renamePdf') }}</q-tooltip>
             </q-btn>
             <q-btn
               v-if="!readonly"
@@ -119,6 +142,8 @@
  *   Deleting a row filters it.
  * - `newPaths` holds PDFs added in this dialog session (already written to disk).
  * - `mainPath` holds the chosen main PDF path (existing or new).
+ * - `names` holds the display name per absolute path (the stored file stays
+ *   `<uuid>.pdf`); a missing/blank name falls back to the file name.
  *
  * A picked PDF is written to disk and its thumbnail rendered **at selection time**
  * (a spinner is shown), so saving only writes the DB record and stays fast.
@@ -129,6 +154,7 @@
  *
  * @emits update:paths - The newly written PDF paths (already on disk)
  * @emits update:main - The chosen main PDF path, or null
+ * @emits update:names - The display names, keyed by absolute path
  * @emits update:processing - Whether PDFs are currently being written/rendered
  */
 import { computed, ref, watch } from 'vue';
@@ -150,10 +176,17 @@ const $q = useQuasar();
 /** Existing absolute PDF paths (the keep-list). */
 const modelValue = defineModel<string[]>({ required: true });
 
+/** Display names, keyed by absolute path (the `update:names` model). */
+const names = defineModel<Record<string, string> | null>('names', {
+  default: () => ({}),
+});
+
 const props = defineProps<{
   readonly?: boolean;
   /** PDF paths received from an OS handoff, seeded into `newPaths` once on open. */
   initialNewPaths?: string[] | undefined;
+  /** Original names for the handed-over paths (absolute path → name). */
+  initialNames?: Record<string, string> | undefined;
 }>();
 
 const emit = defineEmits<{
@@ -177,6 +210,10 @@ const showPreview = ref(false);
 const previewPath = ref<string | null>(null);
 /** URL bound to the "import from link" field. */
 const importUrl = ref('');
+/** Path of the row whose name is currently being edited, or null. */
+const renamingPath = ref<string | null>(null);
+/** Working text of the inline rename input. */
+const renameDraft = ref('');
 
 /** Combined list of existing paths, then newly added paths. */
 const items = computed(() => [
@@ -186,6 +223,37 @@ const items = computed(() => [
 
 /** Filename for display. */
 const baseName = (path: string): string => path.split('/').pop() || path;
+
+/** Shown row label: the stored display name, or the file name when absent/blank. */
+const displayName = (path: string): string => {
+  const name = names.value?.[path]?.trim();
+  return name ? name : baseName(path);
+};
+
+/** Store (or clear, when blank) a row's display name and emit the map upward. */
+const setDisplayName = (path: string, name: string) => {
+  const current = names.value ?? {};
+  names.value = { ...current, [path]: name.trim() };
+};
+
+/** Open the inline rename input for a row, prefilled with its current label. */
+const startRename = (path: string) => {
+  renamingPath.value = path;
+  renameDraft.value = names.value?.[path] ?? baseName(path);
+};
+
+/** Save the inline rename (Enter/blur/confirm). A blank name clears it. */
+const commitRename = () => {
+  const path = renamingPath.value;
+  if (!path) return;
+  setDisplayName(path, renameDraft.value);
+  renamingPath.value = null;
+};
+
+/** Discard the inline rename (Escape). */
+const cancelRename = () => {
+  renamingPath.value = null;
+};
 
 /** Webview URL for a PDF's generated thumbnail, or null when unavailable. */
 const thumbUrl = (path: string): string | null => {
@@ -221,9 +289,10 @@ const setProcessing = (value: boolean) => {
  * Render a freshly written PDF's thumbnail, add it to the new paths and emit the
  * updated list. Shared by the file picker and the URL import.
  */
-const addPath = async (path: string) => {
+const addPath = async (path: string, name?: string) => {
   await generatePdfThumbnail(path);
   newPaths.value.push(path);
+  if (name?.trim()) setDisplayName(path, name);
   emit('update:paths', [...newPaths.value]);
   syncMain();
 };
@@ -238,7 +307,7 @@ const updateFiles = async (files: File | File[] | null | undefined) => {
   setProcessing(true);
   try {
     for (const file of list) {
-      await addPath(await savePdfToDisk(file));
+      await addPath(await savePdfToDisk(file), file.name);
     }
   } finally {
     pdfFile.value = null;
@@ -264,7 +333,8 @@ const importFromUrl = async () => {
   if (!url || processing.value) return;
   setProcessing(true);
   try {
-    await addPath(await importPdfFromUrl(url));
+    const imported = await importPdfFromUrl(url);
+    await addPath(imported.path, imported.name ?? undefined);
     importUrl.value = '';
   } catch (e) {
     const key = typeof e === 'string' ? IMPORT_ERROR_KEYS[e] : undefined;
@@ -303,13 +373,14 @@ watch(items, syncMain, { immediate: true });
 
 /**
  * Seed PDFs received from an OS handoff into `newPaths` (once each), so the regular
- * save links them. Reuses {@link addPath} (thumbnail + emit).
+ * save links them. Reuses {@link addPath} (thumbnail + emit) and keeps the
+ * handed-over original name when one was provided.
  */
 watch(
   () => props.initialNewPaths,
   async (paths) => {
     for (const path of paths ?? []) {
-      if (!newPaths.value.includes(path)) await addPath(path);
+      if (!newPaths.value.includes(path)) await addPath(path, props.initialNames?.[path]);
     }
   },
   { immediate: true },
