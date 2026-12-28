@@ -7,6 +7,8 @@
 //! Aufrufstellen und der eigentliche Merge folgen in späteren Etappen.
 #![allow(dead_code)]
 
+mod changes;
+
 use std::collections::BTreeMap;
 
 use sea_orm::{ConnectionTrait, DbBackend, Statement, Value};
@@ -116,6 +118,15 @@ pub async fn record_change<C: ConnectionTrait>(
 ) -> Result<i64, MyError> {
     let device_id = local_device_id(db).await?;
     let seq = next_local_seq(db, &device_id).await?;
+
+    // Eigene Vektor-Sicht mitführen, damit Peers wissen, was wir schon haben.
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Sqlite,
+        "INSERT INTO device_seen (device_id, max_seq) VALUES (?, ?) \
+         ON CONFLICT(device_id) DO UPDATE SET max_seq = MAX(max_seq, excluded.max_seq)",
+        [Value::from(device_id.as_str()), Value::from(seq)],
+    ))
+    .await?;
 
     db.execute_raw(Statement::from_sql_and_values(
         DbBackend::Sqlite,
