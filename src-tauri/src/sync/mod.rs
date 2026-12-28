@@ -208,6 +208,19 @@ pub fn union_vectors(a: &mut BTreeMap<String, i64>, b: &BTreeMap<String, i64>) {
     }
 }
 
+/// Kanonischer Hash der semantischen Felder einer `file`-Zeile.
+pub fn file_content_hash(model: &crate::entities::file::Model) -> String {
+    content_hash(&serde_json::json!({
+        "path": model.path,
+        "previewPath": model.preview_path,
+        "displayName": model.display_name,
+        "patternId": model.pattern_id,
+        "fabricId": model.fabric_id,
+        "projectId": model.project_id,
+        "isMain": model.is_main,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

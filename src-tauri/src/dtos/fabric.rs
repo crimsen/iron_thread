@@ -340,19 +340,6 @@ fn fabric_content_hash(model: &fabric::Model) -> String {
     }))
 }
 
-/// Kanonischer Hash der semantischen Felder einer Datei-Zeile.
-fn file_content_hash(model: &file::Model) -> String {
-    crate::sync::content_hash(&serde_json::json!({
-        "path": model.path,
-        "previewPath": model.preview_path,
-        "displayName": model.display_name,
-        "patternId": model.pattern_id,
-        "fabricId": model.fabric_id,
-        "projectId": model.project_id,
-        "isMain": model.is_main,
-    }))
-}
-
 /// Der DB-Teil des Stoff-Speicherns, AppHandle-frei (in-memory testbar).
 ///
 /// Legt die Zeile an bzw. aktualisiert sie, pflegt Foto- und Verknüpfungs-Diff
@@ -423,7 +410,7 @@ pub(crate) async fn apply_fabric<C: ConnectionTrait>(
             db,
             "file",
             &saved_file.id,
-            &file_content_hash(&saved_file),
+            &crate::sync::file_content_hash(&saved_file),
         )
         .await?;
     }
