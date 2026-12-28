@@ -2,6 +2,12 @@
 
 pub mod prelude;
 
+// Verwendung entsteht in der Sync-Engine (Aufgabe 2+); bis dahin bewusst ungenutzt.
+#[allow(dead_code)]
+pub mod conflict;
+pub mod device;
+#[allow(dead_code)]
+pub mod device_seen;
 pub mod fabric;
 pub mod fabric_x_project;
 pub mod file;
@@ -9,3 +15,7 @@ pub mod kind_of_fabric;
 pub mod pattern;
 pub mod pattern_x_project;
 pub mod project;
+#[allow(dead_code)]
+pub mod row_meta;
+#[allow(dead_code)]
+pub mod row_version;
