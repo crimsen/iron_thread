@@ -111,6 +111,26 @@ describe('PairDialog', () => {
     expect(unlisten).toHaveBeenCalledOnce();
   });
 
+  it('shows a friendly QR display without pairing details', async () => {
+    vi.mocked(beginPairing).mockResolvedValue({
+      payload: 'ironthread://pair?secret=private',
+      fingerprint: 'private-fingerprint',
+      addr: '192.168.1.2:1234',
+    });
+    vi.mocked(pairQrPng).mockResolvedValue('data:image/png;base64,qr');
+    vi.mocked(onPairingCompleted).mockResolvedValue(vi.fn());
+    const wrapper = mountDialog();
+    await wrapper.findAll('button').find((button) => button.text().includes('QR-Code anzeigen'))!.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('.pair-qr').attributes('src')).toBe('data:image/png;base64,qr');
+    expect(wrapper.find('.pair-qr-mark img').attributes('src')).toBe('/icons/favicon-128x128.png');
+    expect(wrapper.text()).toContain('Scanne diesen Code mit Iron Thread auf dem anderen Gerät');
+    expect(wrapper.text()).not.toContain('ironthread://pair?');
+    expect(wrapper.text()).not.toContain('192.168.1.2:1234');
+    expect(wrapper.text()).not.toContain('private-fingerprint');
+  });
+
   it('unlistens when the dialog is closed', async () => {
     const unlisten = vi.fn();
     vi.mocked(beginPairing).mockResolvedValue({ payload: 'pair payload', fingerprint: 'fp', addr: 'addr' });

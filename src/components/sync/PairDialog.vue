@@ -21,12 +21,13 @@
           <q-btn color="primary" no-caps :label="t('settings.pairing.confirmCode')" @click="confirmPairing" />
         </template>
         <template v-else-if="qrImage">
-          <img class="pair-qr" :src="qrImage" :alt="t('settings.pairing.qrAlt')" />
-          <div class="field-caption">{{ t('settings.pairing.scanHint') }}</div>
-          <div class="pair-payload">{{ payload }}</div>
-          <div v-if="session" class="field-caption">
-            {{ session.addr }} · {{ session.fingerprint }}
+          <div class="pair-qr-frame">
+            <div class="pair-qr-mark">
+              <img src="/icons/favicon-128x128.png" :alt="t('settings.pairing.logoAlt')" />
+            </div>
+            <img class="pair-qr" :src="qrImage" :alt="t('settings.pairing.qrAlt')" />
           </div>
+          <div class="field-caption">{{ t('settings.pairing.scanHint') }}</div>
           <q-btn flat no-caps :label="t('settings.pairing.done')" @click="finish" />
         </template>
         <div v-if="message" role="status" class="field-caption">{{ message }}</div>
@@ -137,17 +138,40 @@ const confirmPairing = () => finish();
 .pair-dialog {
   width: min(100%, 480px);
 }
-.pair-qr {
+.pair-qr-frame {
+  position: relative;
   width: min(100%, 280px);
   aspect-ratio: 1;
-  object-fit: contain;
-  border-radius: var(--it-radius-sm);
+  padding: 12px;
+  border-radius: var(--it-radius-lg);
+  background: #fff;
+  box-shadow: var(--it-shadow-sm);
 }
-.pair-payload {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  font-size: 0.75rem;
-  color: var(--it-text-secondary);
+.pair-qr {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.pair-qr-mark {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 19%;
+  aspect-ratio: 1;
+  place-items: center;
+  padding: 5px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--it-radius-sm);
+  background: #fff;
+}
+.pair-qr-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .pair-sas {
   font-size: 2rem;
