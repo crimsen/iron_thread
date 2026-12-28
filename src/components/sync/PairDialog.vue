@@ -84,8 +84,9 @@ const showQr = async () => {
   try {
     session.value = await beginPairing();
     payload.value = session.value.payload;
-    const unlisten = await onPairingCompleted((pairing) => {
-      pairingCompleted.value = pairing;
+    const unlisten = await onPairingCompleted(() => {
+      emit('paired');
+      open.value = false;
     });
     if (open.value && step.value === 'show') unlistenPairing = unlisten;
     else unlisten();

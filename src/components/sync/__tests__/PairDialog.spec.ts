@@ -88,7 +88,7 @@ describe('PairDialog', () => {
     expect(wrapper.text()).toContain('Kein passender QR-Code erkannt');
   });
 
-  it('shows the SAS on the QR display and unlistens when confirmed', async () => {
+  it('closes the QR display when pairing completes so the global SAS dialog can take over', async () => {
     let completed: ((pairing: { deviceId: string; name: string | null; platform: string | null; sas: string }) => void) | undefined;
     const unlisten = vi.fn();
     vi.mocked(beginPairing).mockResolvedValue({ payload: 'pair payload', fingerprint: 'fp', addr: 'addr' });
@@ -103,10 +103,8 @@ describe('PairDialog', () => {
 
     completed?.({ deviceId: 'd2', name: 'Nähgerät', platform: null, sas: '48-2731' });
     await flushPromises();
-    expect(wrapper.text()).toContain('482731');
-    expect(wrapper.text()).toContain('Nähgerät wurde gekoppelt');
-
-    await wrapper.findAll('button').find((button) => button.text().includes('Code stimmt'))!.trigger('click');
+    expect(wrapper.text()).not.toContain('482731');
+    expect(wrapper.text()).not.toContain('Nähgerät wurde gekoppelt');
     expect(wrapper.emitted('paired')).toHaveLength(1);
     expect(unlisten).toHaveBeenCalledOnce();
   });

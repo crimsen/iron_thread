@@ -35,14 +35,14 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
-import { acceptPairing, onPairingDeeplink, takePendingPairing, type PairedDevice } from 'src/api/sync';
+import { acceptPairing, onPairingCompleted, onPairingDeeplink, takePendingPairing, type PairingCompleted, type PairedDevice } from 'src/api/sync';
 
 const { t } = useI18n();
 const $q = useQuasar();
 const code = ref<string | null>(null);
 const busy = ref(false);
 const pairedDevice = ref<PairedDevice | null>(null);
-const open = computed(() => code.value !== null);
+const open = computed(() => code.value !== null || pairedDevice.value !== null);
 const pairingPlatform = computed(() => pairedDevice.value?.platform
   ? t(`settings.pairedDevices.platformNames.${pairedDevice.value.platform}`, t('settings.pairedDevices.unknownDevice'))
   : t('settings.pairedDevices.unknownDevice'));
@@ -54,6 +54,12 @@ let linkVersion = 0;
 onMounted(async () => {
   const versionAtStart = linkVersion;
   const pending = takePendingPairing();
+  const stopCompleted = await onPairingCompleted((pairing) => {
+    code.value = null;
+    pairedDevice.value = { ...pairing, fingerprint: null };
+  });
+  if (stopped) stopCompleted();
+  else unlistenCompleted = stopCompleted;
   const stop = await onPairingDeeplink((nextCode) => {
     if (busy.value) return;
     linkVersion += 1;
@@ -68,9 +74,11 @@ onMounted(async () => {
   }
 });
 
+let unlistenCompleted: (() => void) | undefined;
 onUnmounted(() => {
   stopped = true;
   unlisten?.();
+  unlistenCompleted?.();
 });
 
 function discard() {

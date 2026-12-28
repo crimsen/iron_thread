@@ -1,11 +1,12 @@
 import { mount, flushPromises } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Quasar from 'quasar';
-import { acceptPairing, onPairingDeeplink, takePendingPairing } from 'src/api/sync';
+import { acceptPairing, onPairingCompleted, onPairingDeeplink, takePendingPairing } from 'src/api/sync';
 import PairingDeepLinkHandler from '../PairingDeepLinkHandler.vue';
 
 vi.mock('src/api/sync', () => ({
   acceptPairing: vi.fn(),
+  onPairingCompleted: vi.fn(),
   onPairingDeeplink: vi.fn(),
   takePendingPairing: vi.fn(),
 }));
@@ -32,14 +33,20 @@ const stubs = {
 
 const mountHandler = () => mount(PairingDeepLinkHandler, { global: { stubs } });
 let emitLink: ((code: string) => void) | undefined;
+let emitCompleted: ((pairing: { deviceId: string; name: string | null; platform: string | null; sas: string }) => void) | undefined;
 const unlisten = vi.fn();
 
 describe('PairingDeepLinkHandler', () => {
   beforeEach(() => {
     emitLink = undefined;
+    emitCompleted = undefined;
     vi.mocked(takePendingPairing).mockReset().mockResolvedValue(null);
     vi.mocked(onPairingDeeplink).mockReset().mockImplementation(async (callback) => {
       emitLink = callback;
+      return unlisten;
+    });
+    vi.mocked(onPairingCompleted).mockReset().mockImplementation(async (callback) => {
+      emitCompleted = callback;
       return unlisten;
     });
     vi.mocked(acceptPairing).mockReset();
@@ -89,6 +96,30 @@ describe('PairingDeepLinkHandler', () => {
     await flushPromises();
     expect(wrapper.text()).not.toContain('10.0.0.3');
     wrapper.unmount();
-    expect(unlisten).toHaveBeenCalledOnce();
+    expect(unlisten).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the announcer SAS without an open PairDialog and closes after confirmation', async () => {
+    const wrapper = mountHandler();
+    await flushPromises();
+    emitCompleted?.({ deviceId: 'd2', name: 'Nähgerät', platform: 'android', sas: '482731' });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('Nähgerät');
+    expect(wrapper.text()).toContain('482731');
+    expect(wrapper.text()).toContain('Der Sicherheitscode muss auf beiden Geräten gleich sein');
+    await wrapper.findAll('button').find((button) => button.text() === 'Code stimmt')!.trigger('click');
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+  });
+
+  it('keeps one SAS dialog when another pairing dialog is already open', async () => {
+    const wrapper = mountHandler();
+    await flushPromises();
+    emitLink?.('ironthread://pair?addr=10.0.0.3');
+    emitCompleted?.({ deviceId: 'd2', name: 'Nähgerät', platform: 'android', sas: '482731' });
+    await flushPromises();
+
+    expect(wrapper.findAll('.pairing-request')).toHaveLength(1);
+    expect(wrapper.text()).toContain('482731');
   });
 });

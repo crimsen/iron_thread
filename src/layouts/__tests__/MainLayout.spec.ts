@@ -12,6 +12,7 @@ import { mount } from '@vue/test-utils';
 import MainLayout from 'src/layouts/MainLayout.vue';
 
 vi.mock('src/api/sync', () => ({
+  onPairingCompleted: vi.fn().mockResolvedValue(vi.fn()),
   takePendingPairing: vi.fn().mockResolvedValue(null),
   onPairingDeeplink: vi.fn().mockResolvedValue(vi.fn()),
   onDataChanged: vi.fn().mockResolvedValue(vi.fn()),
