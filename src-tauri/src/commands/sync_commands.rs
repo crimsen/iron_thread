@@ -12,8 +12,8 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_multicast_lock::MulticastLockExt;
 
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter,
-    Statement, Value,
+    ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait,
+    QueryFilter, Statement, Value,
 };
 
 use crate::entities::{device, prelude::Device};
@@ -60,9 +60,10 @@ pub struct PairingTicket {
 #[derive(Default)]
 pub struct SyncServer(pub Mutex<Option<SyncServerInfo>>);
 
-/// Verwalteter Zustand: das Einmal-Token der aktuellen Kopplung.
+/// Verwalteter Zustand: das Einmal-Token der aktuellen Kopplung
+/// (Token + Ablaufzeit in Millisekunden).
 #[derive(Default)]
-pub struct PairingState(pub Arc<Mutex<Option<String>>>);
+pub struct PairingState(pub Arc<Mutex<Option<(String, i64)>>>);
 
 /// Verwalteter Zustand: per Deep-Link (`ironthread://pair?...`) empfangene
 /// Kopplungs-URL, bis das Frontend sie abholt. Ein Kaltstart liefert den Link
@@ -347,7 +348,8 @@ pub async fn pair_begin(
         ensure_server(&app, &db_state, &server, &pairing_state, &discovery)
             .await?;
     let token = pairing::new_token();
-    *pairing_state.0.lock().unwrap() = Some(token.clone());
+    *pairing_state.0.lock().unwrap() =
+        Some((token.clone(), crate::sync::now_ms() + pairing::TOKEN_TTL_MS));
 
     let port = info.addr.rsplit(':').next().unwrap_or("0").to_string();
     let ip = pairing::lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
@@ -402,22 +404,13 @@ pub async fn pair_accept(
     }
 
     // Den Anzeigenden in die eigene Allowlist aufnehmen (mit Adresse).
-    db_state
-        .db
-        .execute_raw(Statement::from_sql_and_values(
-            DbBackend::Sqlite,
-            "INSERT INTO device \
-               (device_id, public_key, address, is_local, local_seq, revoked) \
-             VALUES (?, ?, ?, 0, 0, 0) \
-             ON CONFLICT(device_id) DO UPDATE SET \
-               public_key = excluded.public_key, address = excluded.address",
-            [
-                Value::from(payload.device_id.as_str()),
-                Value::from(payload.fingerprint.as_str()),
-                Value::from(payload.addr.as_str()),
-            ],
-        ))
-        .await?;
+    remember_paired_device(
+        &db_state.db,
+        &payload.device_id,
+        &payload.fingerprint,
+        &payload.addr,
+    )
+    .await?;
 
     // Frisch gekoppelt: gleich eine Sitzung anstoßen (Status kommt als Event).
     runtime.trigger_all();
@@ -428,6 +421,39 @@ pub async fn pair_accept(
         fingerprint: Some(payload.fingerprint),
         sas: Some(response.sas),
     })
+}
+
+/// Nimmt ein gekoppeltes Gerät in die Allowlist auf.
+///
+/// Ein bestehender Pin wird nie überschrieben: nur Adresse/Name einer bereits
+/// bekannten, identischen Kopplung werden aufgefrischt. Ein abweichendes
+/// Zertifikat, dasselbe Zertifikat unter anderer Geräte-ID oder ein
+/// entkoppeltes Gerät werden abgelehnt (wie serverseitig beim Koppeln).
+async fn remember_paired_device(
+    db: &DatabaseConnection,
+    device_id: &str,
+    fingerprint: &str,
+    address: &str,
+) -> Result<(), MyError> {
+    if let Some(message) =
+        http::pairing_conflict(db, device_id, fingerprint).await?
+    {
+        return Err(MyError::Validation(message.to_string()));
+    }
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Sqlite,
+        "INSERT INTO device \
+           (device_id, public_key, address, is_local, local_seq, revoked) \
+         VALUES (?, ?, ?, 0, 0, 0) \
+         ON CONFLICT(device_id) DO UPDATE SET address = excluded.address",
+        [
+            Value::from(device_id),
+            Value::from(fingerprint),
+            Value::from(address),
+        ],
+    ))
+    .await?;
+    Ok(())
 }
 
 /// Erzeugt aus dem QR-Inhalt ein PNG als Data-URL (für die Anzeige).
@@ -445,6 +471,8 @@ pub async fn decode_qr(path: String) -> Result<Option<String>, MyError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use migration::MigratorTrait;
+    use sea_orm::{ConnectOptions, Database};
 
     const PAIRING_CODE: &str = "ironthread://pair?v=1&did=did-1&fp=abc123&tok=tok-1&addr=192.168.1.5:40000";
 
@@ -454,5 +482,74 @@ mod tests {
         *state.0.lock().unwrap() = Some(PAIRING_CODE.to_string());
         assert_eq!(state.drain().as_deref(), Some(PAIRING_CODE));
         assert!(state.drain().is_none());
+    }
+
+    async fn test_db() -> DatabaseConnection {
+        let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
+        opt.max_connections(1);
+        let db = Database::connect(opt).await.unwrap();
+        migration::Migrator::up(&db, None).await.unwrap();
+        crate::database::ensure_local_device(&db).await.unwrap();
+        db
+    }
+
+    async fn pin(
+        db: &DatabaseConnection,
+        device_id: &str,
+    ) -> (Option<String>, Option<String>) {
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "SELECT public_key, address FROM device WHERE device_id = ?",
+                [Value::from(device_id)],
+            ))
+            .await
+            .unwrap();
+        let row = rows.first().expect("device row");
+        (
+            row.try_get_by_index(0).unwrap(),
+            row.try_get_by_index(1).unwrap(),
+        )
+    }
+
+    /// Wiederholtes Koppeln derselben Identität ist erlaubt (Adresse frisch),
+    /// ein anderes Zertifikat für dieselbe Geräte-ID nicht.
+    #[tokio::test]
+    async fn repeated_pair_accept_keeps_the_pin() {
+        let db = test_db().await;
+        remember_paired_device(&db, "did-1", "fp-1", "192.168.1.5:42719")
+            .await
+            .unwrap();
+        remember_paired_device(&db, "did-1", "fp-1", "192.168.1.7:42719")
+            .await
+            .unwrap();
+        assert_eq!(
+            pin(&db, "did-1").await,
+            (
+                Some("fp-1".to_string()),
+                Some("192.168.1.7:42719".to_string())
+            ),
+            "Adresse aufgefrischt, Pin unverändert"
+        );
+
+        let error =
+            remember_paired_device(&db, "did-1", "fp-2", "192.168.1.8:42719")
+                .await
+                .unwrap_err();
+        assert!(error.to_string().contains("Zertifikat"), "{error}");
+        assert!(
+            remember_paired_device(&db, "did-2", "fp-1", "192.168.1.9:42719")
+                .await
+                .is_err(),
+            "Zertifikat gehört bereits zu einem anderen Gerät"
+        );
+        assert_eq!(
+            pin(&db, "did-1").await,
+            (
+                Some("fp-1".to_string()),
+                Some("192.168.1.7:42719".to_string())
+            ),
+            "abgelehnte Kopplung ändert nichts"
+        );
     }
 }

@@ -84,6 +84,9 @@ pub fn new_token() -> String {
     )
 }
 
+/// Gültigkeitsfenster eines angezeigten Kopplungs-Tokens.
+pub const TOKEN_TTL_MS: i64 = 5 * 60 * 1000;
+
 /// Kurzer SAS (6 Ziffern) aus beiden Fingerprints — beide Seiten rechnen denselben.
 pub fn sas(fingerprint_a: &str, fingerprint_b: &str) -> String {
     let (a, b) = if fingerprint_a <= fingerprint_b {

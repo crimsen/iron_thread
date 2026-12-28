@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use sea_orm::ActiveValue::Set;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait,
-    QueryFilter, TransactionTrait,
+    QueryFilter, TransactionSession, TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -65,11 +65,17 @@ pub async fn device_seen<C: ConnectionTrait>(
 }
 
 /// Alle Zeilen, die der Peer (laut dessen Vektor-Sicht) noch nicht kennt.
-pub async fn to_send<C: ConnectionTrait>(
+///
+/// Alle Reads laufen in **einer** Lese-Transaktion: Zeilenliste, Version, Hash
+/// und Felder stammen so aus demselben Snapshot. Sonst könnte ein paralleler
+/// Commit eine Zeile zwischen den Reads anlegen, während ihre Sequenz schon als
+/// beim Peer gesehen gilt — die Änderung wäre dauerhaft verloren.
+pub async fn to_send<C: ConnectionTrait + TransactionTrait>(
     db: &C,
     peer: &BTreeMap<String, i64>,
 ) -> Result<Vec<Change>, MyError> {
-    let rows = db
+    let txn = db.begin().await?;
+    let rows = txn
         .query_all_raw(sea_orm::Statement::from_string(
             DbBackend::Sqlite,
             "SELECT DISTINCT entity, row_uid FROM row_version".to_owned(),
@@ -79,11 +85,11 @@ pub async fn to_send<C: ConnectionTrait>(
     for row in rows {
         let entity: String = row.try_get_by_index(0)?;
         let row_uid: String = row.try_get_by_index(1)?;
-        let vector = vector_of(db, &entity, &row_uid).await?;
+        let vector = vector_of(&txn, &entity, &row_uid).await?;
         if dominates(peer, &vector) {
             continue; // Peer hat diese Zeile vollständig.
         }
-        let meta = row_meta(db, &entity, &row_uid).await?;
+        let meta = row_meta(&txn, &entity, &row_uid).await?;
         let deleted = meta
             .as_ref()
             .map(|m| m.deleted_at.is_some())
@@ -92,7 +98,7 @@ pub async fn to_send<C: ConnectionTrait>(
         let fields = if deleted {
             None
         } else {
-            match build_fields(db, &entity, &row_uid).await? {
+            match build_fields(&txn, &entity, &row_uid).await? {
                 Some(json) => Some(json),
                 None => continue, // Zeile ohne Grabstein nicht gefunden → überspringen
             }
@@ -106,6 +112,7 @@ pub async fn to_send<C: ConnectionTrait>(
             deleted,
         });
     }
+    txn.rollback().await?; // reine Lese-Transaktion
     Ok(out)
 }
 
@@ -119,14 +126,36 @@ pub async fn apply_changes(
     changes: &[Change],
 ) -> Result<usize, MyError> {
     let txn = db.begin().await?;
+    // Fremdschlüssel erst beim Commit prüfen: dann ist die Reihenfolge innerhalb
+    // der Menge egal (Kind darf vor dem Elternteil eintreffen).
+    txn.execute_unprepared("PRAGMA defer_foreign_keys = ON")
+        .await?;
+    // Trotzdem geordnet anwenden: Grabsteine löschen hart und kaskadieren, also
+    // zuerst alle Upserts (Eltern → Kinder), dann die Deletes (Kinder → Eltern).
+    let mut ordered: Vec<&Change> = changes.iter().collect();
+    ordered.sort_by_key(|c| apply_rank(c));
     let mut applied = 0usize;
-    for change in changes {
+    for change in ordered {
         if merge_row(&txn, change).await? {
             applied += 1;
         }
     }
     txn.commit().await?;
     Ok(applied)
+}
+
+/// Anwendungsrang einer Änderung: Upserts Eltern vor Kindern, Deletes umgekehrt.
+fn apply_rank(change: &Change) -> (u8, u8) {
+    let depth = match change.entity.as_str() {
+        "kind_of_fabric" => 0,
+        "fabric" | "project" | "pattern" => 1,
+        _ => 2, // file + Verknüpfungen; Unbekanntes scheitert in `merge_row`
+    };
+    if change.deleted {
+        (1, 2 - depth)
+    } else {
+        (0, depth)
+    }
 }
 
 struct RowMeta {
@@ -170,6 +199,19 @@ async fn merge_row<C: ConnectionTrait>(
         advance_seen(db, &change.vector).await?;
         return Ok(false); // idempotent
     }
+
+    let local_meta = row_meta(db, &change.entity, &change.row_uid).await?;
+    let local_deleted = local_meta
+        .as_ref()
+        .map(|m| m.deleted_at.is_some())
+        .unwrap_or(false);
+    // Gleicher Inhalt (beide Seiten lebendig, gleicher Hash) ist keine Divergenz.
+    let same_content = !change.deleted
+        && !local_deleted
+        && change.content_hash.as_deref().is_some()
+        && change.content_hash.as_deref()
+            == local_meta.as_ref().and_then(|m| m.content_hash.as_deref());
+
     if local_newer && !incoming_newer {
         // Lokal kausal neuer → nichts übernehmen, aber Vektor angleichen.
         union_row_version(db, &change.entity, &change.row_uid, &change.vector)
@@ -178,31 +220,48 @@ async fn merge_row<C: ConnectionTrait>(
         return Ok(false);
     }
     if !incoming_newer && !local_newer {
-        // Parallel (keiner dominiert) → Konflikt festhalten; die lokale Fassung
-        // bleibt Arbeitsstand. Vektor angleichen, damit nichts erneut kommt.
-        record_conflict(db, change, &local).await?;
-        union_row_version(db, &change.entity, &change.row_uid, &change.vector)
+        // Parallel (keiner dominiert): die lokale Fassung bleibt Arbeitsstand.
+        // Identischer Inhalt ist kein Konflikt, sondern nur ein Vektor-Angleich.
+        if same_content {
+            union_row_version(
+                db,
+                &change.entity,
+                &change.row_uid,
+                &change.vector,
+            )
             .await?;
-        advance_seen(db, &change.vector).await?;
+            advance_seen(db, &change.vector).await?;
+        } else {
+            defer_to_local(db, change, &local).await?;
+        }
         return Ok(false);
     }
 
     // Eingehend dominiert lokal → übernehmen (außer identischer Inhalt).
-    let local_meta = row_meta(db, &change.entity, &change.row_uid).await?;
-    let local_deleted = local_meta
-        .as_ref()
-        .map(|m| m.deleted_at.is_some())
-        .unwrap_or(false);
-    let same_content = !change.deleted
-        && !local_deleted
-        && change.content_hash.as_deref().is_some()
-        && change.content_hash.as_deref()
-            == local_meta.as_ref().and_then(|m| m.content_hash.as_deref());
+    if change.deleted
+        && has_children(db, &change.entity, &change.row_uid).await?
+    {
+        // Der Grabstein würde per Kaskade noch vorhandene Kinder mitlöschen —
+        // womöglich lokal geänderte. Erhalten und als Konflikt festhalten.
+        defer_to_local(db, change, &local).await?;
+        return Ok(false);
+    }
 
     let mut written = true;
     if change.deleted {
         delete_payload(db, &change.entity, &change.row_uid).await?;
     } else if !same_content {
+        if let Some(parent) = missing_parent(db, change).await? {
+            // Ohne Elternzeile würde erst der Commit scheitern und die ganze
+            // Menge verlieren → als Konflikt festhalten.
+            log::warn!(
+                "skip {} {}: parent {parent} missing",
+                change.entity,
+                change.row_uid
+            );
+            defer_to_local(db, change, &local).await?;
+            return Ok(false);
+        }
         written = apply_payload(
             db,
             &change.entity,
@@ -225,7 +284,25 @@ async fn merge_row<C: ConnectionTrait>(
     Ok(written)
 }
 
+/// Hält die eingehende Fassung als Konflikt fest, ohne sie zu übernehmen, und
+/// gleicht den Zeilen-Vektor an (sonst käme sie immer wieder).
+async fn defer_to_local<C: ConnectionTrait>(
+    db: &C,
+    change: &Change,
+    local: &BTreeMap<String, i64>,
+) -> Result<(), MyError> {
+    record_conflict(db, change, local).await?;
+    union_row_version(db, &change.entity, &change.row_uid, &change.vector)
+        .await?;
+    advance_seen(db, &change.vector).await?;
+    Ok(())
+}
+
 /// Hält eine parallele Änderung (unterschiedlicher Inhalt) fest.
+///
+/// shortcut: der Konflikt wird nur festgehalten, nicht in den lokalen
+/// Vektorstand aufgenommen oder aufgelöst (Multi-Geräte-Konfliktvektor,
+/// eigenes Ticket); bis dahin bleibt die lokale Fassung Arbeitsstand.
 async fn record_conflict<C: ConnectionTrait>(
     db: &C,
     change: &Change,
@@ -271,6 +348,109 @@ fn json_err(e: serde_json::Error) -> MyError {
     MyError::Validation(e.to_string())
 }
 
+/// Kind-Referenzen je Elternzeile: (Tabelle, Spalte) mit FK auf die Zeile.
+fn child_refs(entity: &str) -> &'static [(&'static str, &'static str)] {
+    match entity {
+        "fabric" => &[("file", "fabric_id"), ("fabric_x_project", "fabric_id")],
+        "project" => &[
+            ("file", "project_id"),
+            ("fabric_x_project", "project_id"),
+            ("pattern_x_project", "project_id"),
+        ],
+        "pattern" => {
+            &[("file", "pattern_id"), ("pattern_x_project", "pattern_id")]
+        }
+        "kind_of_fabric" => &[("fabric", "kind_of_fabric_id")],
+        _ => &[],
+    }
+}
+
+/// `true`, wenn noch eine Kindzeile auf die Zeile zeigt (eine Kaskade würde sie
+/// mitnehmen).
+async fn has_children<C: ConnectionTrait>(
+    db: &C,
+    entity: &str,
+    row_uid: &str,
+) -> Result<bool, MyError> {
+    for (table, column) in child_refs(entity) {
+        // Tabellen-/Spaltennamen stammen ausschließlich aus `child_refs`.
+        let rows = db
+            .query_all_raw(sea_orm::Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                format!("SELECT 1 FROM {table} WHERE {column} = ? LIMIT 1"),
+                [row_uid.into()],
+            ))
+            .await?;
+        if !rows.is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Eltern-Fremdschlüssel eines Upserts, die lokal vorhanden sein müssen.
+fn parent_refs(change: &Change) -> Vec<(&'static str, String)> {
+    let Some(fields) = change.fields.as_ref() else {
+        return vec![];
+    };
+    let get = |key: &str| {
+        fields.get(key).and_then(|v| v.as_str()).map(str::to_string)
+    };
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    match change.entity.as_str() {
+        "fabric" => {
+            if let Some(id) = get("kindOfFabricId") {
+                out.push(("kind_of_fabric", id));
+            }
+        }
+        "file" => {
+            for (key, table) in [
+                ("patternId", "pattern"),
+                ("fabricId", "fabric"),
+                ("projectId", "project"),
+            ] {
+                if let Some(id) = get(key) {
+                    out.push((table, id));
+                }
+            }
+        }
+        "fabric_x_project" | "pattern_x_project" => {
+            if let Ok((parent_id, project_id)) = split_uid(&change.row_uid) {
+                let parent = if change.entity == "fabric_x_project" {
+                    "fabric"
+                } else {
+                    "pattern"
+                };
+                out.push((parent, parent_id.to_string()));
+                out.push(("project", project_id.to_string()));
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Die erste Elternzeile, die einem eingehenden Upsert lokal fehlt.
+async fn missing_parent<C: ConnectionTrait>(
+    db: &C,
+    change: &Change,
+) -> Result<Option<&'static str>, MyError> {
+    for (table, id) in parent_refs(change) {
+        // Tabellenname stammt ausschließlich aus `parent_refs`.
+        let rows = db
+            .query_all_raw(sea_orm::Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                format!("SELECT 1 FROM {table} WHERE id = ? LIMIT 1"),
+                [id.into()],
+            ))
+            .await?;
+        if rows.is_empty() {
+            return Ok(Some(table));
+        }
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,6 +492,19 @@ mod tests {
             .await
             .unwrap()
             .map(|f| f.name.unwrap_or_default())
+    }
+
+    async fn conflicts(db: &DatabaseConnection) -> i64 {
+        db.query_all_raw(sea_orm::Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT count(*) FROM conflict".to_owned(),
+        ))
+        .await
+        .unwrap()
+        .first()
+        .unwrap()
+        .try_get_by_index(0)
+        .unwrap()
     }
 
     /// Ein neues Change-Set wird geliefert und idempotent angewandt.
@@ -380,18 +573,116 @@ mod tests {
             Some("B-Version"),
             "lokale Fassung bleibt Arbeitsstand"
         );
-        let conflicts: i64 = b
-            .query_all_raw(sea_orm::Statement::from_string(
-                DbBackend::Sqlite,
-                "SELECT count(*) FROM conflict".to_owned(),
-            ))
+        assert_eq!(conflicts(&b).await, 1, "ein Konflikt festgehalten");
+    }
+
+    /// Dieselbe Änderung auf beiden Geräten parallel ist **kein** Konflikt.
+    #[tokio::test]
+    async fn identical_parallel_change_is_no_conflict() {
+        let a = setup().await;
+        let b = setup().await;
+        apply_fabric(&a, fabric("fab", true, "Blau")).await.unwrap();
+        let first = to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        apply_changes(&b, &first).await.unwrap();
+
+        apply_fabric(&a, fabric("fab", false, "Gruen"))
             .await
-            .unwrap()
-            .first()
-            .unwrap()
-            .try_get_by_index(0)
             .unwrap();
-        assert_eq!(conflicts, 1, "ein Konflikt festgehalten");
+        apply_fabric(&b, fabric("fab", false, "Gruen"))
+            .await
+            .unwrap();
+
+        let second =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert_eq!(apply_changes(&b, &second).await.unwrap(), 0);
+        assert_eq!(conflicts(&b).await, 0, "gleicher Inhalt ist kein Konflikt");
+        assert_eq!(fabric_name(&b, "fab").await.as_deref(), Some("Gruen"));
+    }
+
+    /// Erstsync mit dem Kind (`file`) vor dem Elternteil (`fabric`) in der
+    /// Menge: beides wird angewandt (FK-Prüfung erst beim Commit).
+    #[tokio::test]
+    async fn out_of_order_parent_and_child_apply_together() {
+        let a = setup().await;
+        let b = setup().await;
+        let mut save = fabric("fab", true, "Blau");
+        save.new_photo = Some("fabric/x.jpg".to_string());
+        apply_fabric(&a, save).await.unwrap();
+
+        let mut changes =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert_eq!(changes.len(), 2, "Stoff + Foto");
+        changes.reverse();
+        assert_eq!(changes[0].entity, "file", "Kind zuerst");
+        let file_uid = changes[0].row_uid.clone();
+
+        assert_eq!(apply_changes(&b, &changes).await.unwrap(), 2);
+        assert!(fabric_name(&b, "fab").await.is_some());
+        assert!(
+            File::find_by_id(file_uid).one(&b).await.unwrap().is_some(),
+            "Kind angewandt"
+        );
+    }
+
+    /// Ein Eltern-Grabstein nimmt lokal vorhandene Kinder nicht per Kaskade mit:
+    /// er wird zum Konflikt, der Rest der Menge läuft weiter (kein Rollback).
+    #[tokio::test]
+    async fn parent_delete_keeps_locally_changed_children() {
+        let a = setup().await;
+        let b = setup().await;
+        apply_fabric(&a, fabric("fab", true, "Blau")).await.unwrap();
+        let first = to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        apply_changes(&b, &first).await.unwrap();
+
+        // B legt lokal ein Foto an (nur die Kindzeile, nicht den Stoff geändert).
+        File::insert(file::ActiveModel {
+            id: Set("bfile".to_string()),
+            path: Set("fabric/b.jpg".to_string()),
+            preview_path: Set(None),
+            display_name: Set(None),
+            pattern_id: Set(None),
+            fabric_id: Set(Some("fab".to_string())),
+            project_id: Set(None),
+            is_main: Set(false),
+        })
+        .exec(&b)
+        .await
+        .unwrap();
+        crate::sync::record_change(&b, "file", "bfile", "h-extra")
+            .await
+            .unwrap();
+
+        // A löscht den Stoff und legt einen neuen an.
+        crate::sync::mark_deleted(&a, "fabric", "fab")
+            .await
+            .unwrap();
+        Fabric::delete_by_id("fab".to_string())
+            .exec(&a)
+            .await
+            .unwrap();
+        apply_fabric(&a, fabric("fab2", true, "Neu")).await.unwrap();
+
+        let second =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert_eq!(
+            apply_changes(&b, &second).await.unwrap(),
+            1,
+            "nur der neue Stoff, der Grabstein wird zum Konflikt"
+        );
+        assert!(
+            fabric_name(&b, "fab").await.is_some(),
+            "Elternzeile bleibt erhalten"
+        );
+        assert!(
+            File::find_by_id("bfile".to_string())
+                .one(&b)
+                .await
+                .unwrap()
+                .is_some(),
+            "lokal geändertes Kind nicht still weg"
+        );
+        assert!(fabric_name(&b, "fab2").await.is_some(), "kein Rollback");
+        assert_eq!(conflicts(&b).await, 1);
     }
 
     /// Ein Grabstein entfernt die Zeile beim Peer.

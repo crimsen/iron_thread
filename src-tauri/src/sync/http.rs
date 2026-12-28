@@ -35,7 +35,7 @@ use crate::sync::session::{
     changes_reply, digest_reply, ChangesRequest, ChangesResponse,
     DigestRequest, DigestResponse, Peer,
 };
-use crate::sync::{local_device_id, pairing, sha256_hex, tls};
+use crate::sync::{local_device_id, now_ms, pairing, sha256_hex, tls};
 
 const SHA_HEADER: &str = "x-media-sha256";
 const CONTENT_TYPE: &str = "content-type";
@@ -49,8 +49,8 @@ pub struct ServerState {
     pub dir: PathBuf,
     /// Eigener Fingerprint (für die SAS beim Koppeln).
     pub fingerprint: String,
-    /// Einmal-Token des aktuell laufenden Kopplungs-Vorgangs.
-    pub pairing_token: Arc<Mutex<Option<String>>>,
+    /// Einmal-Token des aktuell laufenden Kopplungs-Vorgangs: (Token, Ablauf in ms).
+    pub pairing_token: Arc<Mutex<Option<(String, i64)>>>,
 }
 
 /// SHA-256-Fingerprint des Client-Zertifikats dieser Verbindung. Einzige
@@ -227,7 +227,7 @@ impl PairResponse {
 ///
 /// `device_id` mit anderem Zertifikat, ein Zertifikat unter anderer `device_id`
 /// oder ein entkoppeltes Gerät werden abgelehnt.
-async fn pairing_conflict(
+pub(crate) async fn pairing_conflict(
     db: &DatabaseConnection,
     device_id: &str,
     fingerprint: &str,
@@ -267,13 +267,20 @@ async fn pair_handler(
     Json(req): Json<PairRequest>,
 ) -> Json<PairResponse> {
     // Einmal-Token: prüfen und im selben Lock verbrauchen (kein await dazwischen).
+    // Ein abgelaufenes Token wird dabei verworfen.
     let ok = {
+        let now = now_ms();
         let mut guard = state.pairing_token.lock().unwrap();
-        if guard.as_deref() == Some(req.token.as_str()) {
-            *guard = None;
-            true
-        } else {
-            false
+        match guard.as_ref() {
+            Some((_, expires)) if now >= *expires => {
+                *guard = None;
+                false
+            }
+            Some((token, _)) if token == &req.token => {
+                *guard = None;
+                true
+            }
+            _ => false,
         }
     };
     if !ok {
@@ -603,7 +610,7 @@ mod tests {
     async fn start_server(
         db: DatabaseConnection,
         dir: PathBuf,
-        token: Option<String>,
+        token: Option<(String, i64)>,
     ) -> (SocketAddr, DeviceIdentity) {
         let id = identity::load_or_create(&temp_dir("id")).unwrap();
         let tls_config = tls::server_config(&id).unwrap();
@@ -617,6 +624,11 @@ mod tests {
         });
         tokio::spawn(serve_tls(listener, tls_config, state));
         (addr, id)
+    }
+
+    /// Ein noch gültiges Kopplungs-Token.
+    fn live(token: &str) -> Option<(String, i64)> {
+        Some((token.to_string(), now_ms() + pairing::TOKEN_TTL_MS))
     }
 
     fn digest_request() -> DigestRequest {
@@ -743,12 +755,9 @@ mod tests {
         let client_id =
             identity::load_or_create(&temp_dir("client-id")).unwrap();
         let token = pairing::new_token();
-        let (addr, server_id) = start_server(
-            server_db.clone(),
-            temp_dir("server"),
-            Some(token.clone()),
-        )
-        .await;
+        let (addr, server_id) =
+            start_server(server_db.clone(), temp_dir("server"), live(&token))
+                .await;
 
         let peer =
             HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
@@ -787,8 +796,7 @@ mod tests {
             identity::load_or_create(&temp_dir("client-id")).unwrap();
         let token = pairing::new_token();
         let (addr, server_id) =
-            start_server(server_db, temp_dir("server"), Some(token.clone()))
-                .await;
+            start_server(server_db, temp_dir("server"), live(&token)).await;
 
         let peer =
             HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
@@ -805,6 +813,26 @@ mod tests {
         assert!(second.error.is_some(), "Token ist verbraucht");
     }
 
+    /// Ein abgelaufenes Kopplungs-Token wird abgelehnt (und verworfen).
+    #[tokio::test]
+    async fn expired_pairing_token_is_rejected() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        let token = pairing::new_token();
+        let expired = Some((token.clone(), now_ms() - 1));
+        let (addr, server_id) =
+            start_server(server_db, temp_dir("server"), expired).await;
+
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
+        let response = peer
+            .pair(&token, "peer-device", &client_id.fingerprint, None)
+            .await
+            .unwrap();
+        assert!(response.error.is_some(), "{:?}", response.error);
+    }
+
     /// Ein abweichender Fingerprint im Body wird abgelehnt (TLS gilt).
     #[tokio::test]
     async fn pairing_rejects_body_fingerprint_mismatch() {
@@ -813,8 +841,7 @@ mod tests {
             identity::load_or_create(&temp_dir("client-id")).unwrap();
         let token = pairing::new_token();
         let (addr, server_id) =
-            start_server(server_db, temp_dir("server"), Some(token.clone()))
-                .await;
+            start_server(server_db, temp_dir("server"), live(&token)).await;
 
         let peer =
             HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
