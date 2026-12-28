@@ -357,6 +357,8 @@ export default {
       lastSynced: 'Last synced',
       neverSynced: 'Never synced',
       stateOffline: 'Offline',
+      syncBlockedTitle: 'Sync paused',
+      syncBlockedHint: 'Check the logs for more information.',
       syncBlockedStatus: 'Sync paused: {message}',
       syncErrorStatus: 'Error: {message}',
       receivedSent: 'received {applied} · sent {sent}',

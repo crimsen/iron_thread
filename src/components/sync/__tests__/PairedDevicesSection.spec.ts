@@ -69,6 +69,9 @@ describe('PairedDevicesSection', () => {
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
     await vi.waitFor(() => expect(wrapper.text()).toContain('Nähgerät'));
     expect(wrapper.text()).toContain('482731');
+    const item = wrapper.get('.paired-device-item');
+    expect(item.find('.paired-device-info').exists()).toBe(true);
+    expect(item.find('.paired-device-info').element.compareDocumentPosition(item.find('.device-actions').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(listPairedDevices).toHaveBeenCalledOnce();
   });
 
@@ -95,15 +98,17 @@ describe('PairedDevicesSection', () => {
 
   it.each([
     ['offline', 'Offline'],
-    ['blocked', 'Synchronisierung angehalten: Prüfen'],
+    ['blocked', 'Synchronisierung angehalten'],
     ['error', 'Fehler: Verbindungsfehler'],
   ] as const)('shows %s status', async (state, expected) => {
+    const blockedDetail = 'database error: UNIQUE constraint failed: kind_of_fabric.name';
     vi.mocked(syncStatus).mockResolvedValue([{
       deviceId: 'device-1', state, lastSyncedAt: null, applied: 0, sent: 0,
-      message: state === 'offline' ? null : state === 'blocked' ? 'Prüfen' : 'Verbindungsfehler',
+      message: state === 'offline' ? null : state === 'blocked' ? blockedDetail : 'Verbindungsfehler',
     }]);
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
     await vi.waitFor(() => expect(wrapper.text()).toContain(expected));
+    if (state === 'blocked') expect(wrapper.text()).not.toContain(blockedDetail);
     wrapper.unmount();
   });
 

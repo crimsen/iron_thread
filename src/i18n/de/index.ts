@@ -359,6 +359,8 @@ export default {
       lastSynced: 'Zuletzt synchronisiert',
       neverSynced: 'Noch nie synchronisiert',
       stateOffline: 'Offline',
+      syncBlockedTitle: 'Synchronisierung angehalten',
+      syncBlockedHint: 'Bitte prüfe die Hinweise in den Logs.',
       syncBlockedStatus: 'Synchronisierung angehalten: {message}',
       syncErrorStatus: 'Fehler: {message}',
       receivedSent: 'empfangen {applied} · gesendet {sent}',

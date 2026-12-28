@@ -21,8 +21,8 @@
         {{ t('settings.pairedDevices.empty') }}
       </div>
       <q-list v-else separator>
-        <q-item v-for="device in devices" :key="device.deviceId">
-          <q-item-section>
+        <q-item v-for="device in devices" :key="device.deviceId" class="paired-device-item">
+          <q-item-section class="paired-device-info">
             <q-item-label class="row items-center q-gutter-sm">
               <span>{{ device.name || device.deviceId }}</span>
               <span
@@ -36,9 +36,12 @@
               </span>
             </q-item-label>
             <q-item-label caption class="paired-id">{{ device.deviceId }}</q-item-label>
-            <div v-if="statusText(device.deviceId)" class="sync-status" :role="syncStatuses.get(device.deviceId)?.state === 'running' ? 'status' : undefined" :aria-live="syncStatuses.get(device.deviceId)?.state === 'running' ? 'polite' : undefined">
+            <div v-if="statusText(device.deviceId)" class="sync-status" :role="['running', 'blocked'].includes(syncStatuses.get(device.deviceId)?.state ?? '') ? 'status' : undefined" :aria-live="['running', 'blocked'].includes(syncStatuses.get(device.deviceId)?.state ?? '') ? 'polite' : undefined">
               <q-spinner v-if="syncStatuses.get(device.deviceId)?.state === 'running'" size="16px" class="q-mr-xs" />
               {{ statusText(device.deviceId) }}
+              <span v-if="syncStatuses.get(device.deviceId)?.state === 'blocked'" class="sync-status-hint">
+                {{ t('settings.pairedDevices.syncBlockedHint') }}
+              </span>
             </div>
             <div v-if="device.sas" class="q-mt-sm">
               <span class="field-caption">{{ t('settings.pairedDevices.sasHint') }}</span>
@@ -46,9 +49,7 @@
                 {{ device.sas }}
               </div>
             </div>
-          </q-item-section>
-          <q-item-section side>
-            <div class="row items-center q-gutter-xs">
+            <div class="device-actions row items-center q-gutter-xs">
               <q-btn
                 flat
                 no-caps
@@ -139,7 +140,7 @@ const statusText = (deviceId: string) => {
   if (!status || status.state === 'idle') return '';
   if (status.state === 'running') return t('settings.pairedDevices.syncing');
   if (status.state === 'offline') return t('settings.pairedDevices.stateOffline');
-  if (status.state === 'blocked') return t('settings.pairedDevices.syncBlockedStatus', { message: status.message || '' });
+  if (status.state === 'blocked') return t('settings.pairedDevices.syncBlockedTitle');
   if (status.state === 'error') return t('settings.pairedDevices.syncErrorStatus', { message: status.message || '' });
   if (status.state === 'ok') {
     if (status.lastSyncedAt === null) return t('settings.pairedDevices.neverSynced');
@@ -238,6 +239,20 @@ onUnmounted(() => {
 }
 .paired-id {
   overflow-wrap: anywhere;
+  word-break: normal;
+}
+.paired-device-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.paired-device-info {
+  min-width: 0;
+  width: 100%;
+}
+.device-actions {
+  justify-content: flex-end;
+  margin-top: 8px;
 }
 .online-status {
   display: inline-flex;
@@ -258,10 +273,12 @@ onUnmounted(() => {
   padding-top: 16px;
 }
 .sync-status {
-  display: flex;
-  align-items: center;
   color: var(--it-text-muted);
   font-size: 0.875rem;
   margin-top: 4px;
+}
+.sync-status-hint {
+  display: block;
+  font-size: 0.75rem;
 }
 </style>
