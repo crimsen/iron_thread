@@ -11,6 +11,7 @@ mod database;
 mod dtos;
 mod entities;
 mod error;
+mod sync;
 mod utils;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
