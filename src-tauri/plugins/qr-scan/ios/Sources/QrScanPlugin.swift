@@ -12,19 +12,24 @@ class QrScanPlugin: Plugin {
   private var resolved = false
 
   @objc public func scan(_ invoke: Invoke) throws {
-    resolved = false
     DispatchQueue.main.async {
-      if #available(iOS 16.0, *),
-        DataScannerViewController.isSupported,
-        DataScannerViewController.isAvailable
-      {
-        self.present(invoke)
-      } else {
-        invoke.resolve()
+      // On the main thread; enter MainActor isolation so VisionKit's
+      // MainActor-only initializers/APIs can be used synchronously.
+      MainActor.assumeIsolated {
+        self.resolved = false
+        if #available(iOS 16.0, *),
+          DataScannerViewController.isSupported,
+          DataScannerViewController.isAvailable
+        {
+          self.present(invoke)
+        } else {
+          invoke.resolve()
+        }
       }
     }
   }
 
+  @MainActor
   @available(iOS 16.0, *)
   private func present(_ invoke: Invoke) {
     guard let presenter = invoke.presentingViewController() else {
@@ -47,15 +52,18 @@ class QrScanPlugin: Plugin {
     self.scanner = scanner
     self.scannerDelegate = delegate
     presenter.present(scanner, animated: true) {
-      do {
-        try scanner.startScanning()
-      } catch {
-        // Camera unavailable or permission denied: cancel quietly.
-        self.finish(nil, invoke: invoke)
+      MainActor.assumeIsolated {
+        do {
+          try scanner.startScanning()
+        } catch {
+          // Camera unavailable or permission denied: cancel quietly.
+          self.finish(nil, invoke: invoke)
+        }
       }
     }
   }
 
+  @MainActor
   private func finish(_ value: String?, invoke: Invoke) {
     guard !resolved else { return }
     resolved = true
@@ -70,11 +78,12 @@ class QrScanPlugin: Plugin {
   }
 }
 
+@MainActor
 @available(iOS 16.0, *)
 private class QrScanDelegate: NSObject, DataScannerViewControllerDelegate {
-  private let onResult: (String?) -> Void
+  private let onResult: @MainActor (String?) -> Void
 
-  init(onResult: @escaping (String?) -> Void) {
+  init(onResult: @escaping @MainActor (String?) -> Void) {
     self.onResult = onResult
   }
 
