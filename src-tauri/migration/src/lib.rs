@@ -19,6 +19,7 @@ mod m20261228_000001_uuid_primary_keys;
 mod m20261228_000002_add_sync_tables;
 mod m20261228_000003_add_device_address;
 mod m20261228_000004_add_device_platform;
+mod m20261228_000005_add_sync_alias;
 
 pub struct Migrator;
 
@@ -45,6 +46,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261228_000002_add_sync_tables::Migration),
             Box::new(m20261228_000003_add_device_address::Migration),
             Box::new(m20261228_000004_add_device_platform::Migration),
+            Box::new(m20261228_000005_add_sync_alias::Migration),
         ]
     }
 }

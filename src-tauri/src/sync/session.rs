@@ -74,6 +74,9 @@ pub struct ChangesRequest {
     pub vector: BTreeMap<String, i64>,
     pub changes: Vec<Change>,
     pub media_wanted: Vec<String>,
+    /// Migrationsstand des Absenders (ältere Peers senden ihn nicht).
+    #[serde(default)]
+    pub migration_version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +88,7 @@ pub struct ChangesResponse {
     pub media_wanted: Vec<String>,
     pub error: Option<String>,
     /// Zahl der tatsächlich angewandten Änderungen (0 bei Fehler/Protokoll).
+    #[serde(default)]
     pub applied: usize,
 }
 
@@ -163,8 +167,9 @@ fn gate(
 
 /// Frischt Name/Plattform einer gekoppelten Peer-Zeile auf.
 ///
-/// Rein kosmetisch (Anzeigename); ein fehlender Wert überschreibt keinen
-/// bekannten. Unbekannte Geräte bleiben unberührt.
+/// Rein kosmetisch (Anzeigename): ein bekannter Name bleibt erhalten, die
+/// Plattform wird mit dem gemeldeten Wert aufgefrischt. Unbekannte Geräte
+/// bleiben unberührt.
 async fn update_peer_labels(
     db: &DatabaseConnection,
     device_id: &str,
@@ -176,7 +181,7 @@ async fn update_peer_labels(
     }
     db.execute_raw(Statement::from_sql_and_values(
         DbBackend::Sqlite,
-        "UPDATE device SET name = COALESCE(?, name), \
+        "UPDATE device SET name = COALESCE(name, ?), \
            platform = COALESCE(?, platform) \
          WHERE device_id = ? AND is_local = 0",
         [
@@ -190,9 +195,13 @@ async fn update_peer_labels(
 }
 
 /// Server-Antwort für `digest`: Versionen + eigene Vektor-Sicht, mit Gate.
+///
+/// `peer_device_id` ist die per TLS/Allowlist bestätigte Identität des Anrufers
+/// (nicht die selbst behauptete `req.device_id` des Bodys).
 pub async fn digest_reply(
     db: &DatabaseConnection,
     req: DigestRequest,
+    peer_device_id: &str,
 ) -> DigestResponse {
     let local = local_migration(db).await.ok().flatten();
     let error = gate(
@@ -200,11 +209,10 @@ pub async fn digest_reply(
         req.protocol_version,
         req.migration_version.as_deref(),
     );
-    // Anzeigename/-plattform des Anrufers in seine Peer-Zeile (kosmetisch —
-    // `device_id` stammt aus dem Body, hat also keinen Sicherheitswert).
+    // Anzeigename/-plattform des Anrufers in seine Peer-Zeile (rein kosmetisch).
     if let Err(e) = update_peer_labels(
         db,
-        &req.device_id,
+        peer_device_id,
         req.name.as_deref(),
         req.platform.as_deref(),
     )
@@ -234,29 +242,29 @@ pub async fn changes_reply(
     req: ChangesRequest,
 ) -> ChangesResponse {
     let device_id = local_device_id(db).await.unwrap_or_default();
+    let fail = |message: String| ChangesResponse {
+        device_id: device_id.clone(),
+        protocol_version: PROTOCOL_VERSION,
+        changes: vec![],
+        media_wanted: vec![],
+        error: Some(message),
+        applied: 0,
+    };
     if req.protocol_version != PROTOCOL_VERSION {
-        return ChangesResponse {
-            device_id,
-            protocol_version: PROTOCOL_VERSION,
-            changes: vec![],
-            media_wanted: vec![],
-            error: Some("Protokoll-Version passt nicht.".to_string()),
-            applied: 0,
-        };
+        return fail("Protokoll-Version passt nicht.".to_string());
+    }
+    // Ein Peer mit anderem Schema rechnet mit anderen Feldern — nichts anwenden
+    // (sonst stünde der Status fälschlich auf „ok").
+    if let Some(peer) = req.migration_version.as_deref() {
+        let local = local_migration(db).await.ok().flatten();
+        if Some(peer) != local.as_deref() {
+            return fail("Migrationsstand passt nicht".to_string());
+        }
     }
 
     let applied = match apply_changes(db, &req.changes).await {
         Ok(applied) => applied,
-        Err(e) => {
-            return ChangesResponse {
-                device_id,
-                protocol_version: PROTOCOL_VERSION,
-                changes: vec![],
-                media_wanted: vec![],
-                error: Some(e.to_string()),
-                applied: 0,
-            };
-        }
+        Err(e) => return fail(e.to_string()),
     };
 
     let changes = to_send(db, &req.vector).await.unwrap_or_default();
@@ -275,20 +283,26 @@ pub async fn changes_reply(
 }
 
 /// Führt eine vollständige Sitzung als **Client** aus.
+///
+/// `peer_fingerprint` ist der gepinnte Fingerprint der Gegenseite: nur dessen
+/// Gerätezeile wird mit Adresse/Labels aufgefrischt — nie eine Zeile, die der
+/// Peer über `deviceId` im Body behauptet.
 pub async fn run_session<P: Peer>(
     peer: &P,
     db: &DatabaseConnection,
     data_dir: &Path,
+    peer_fingerprint: &str,
 ) -> Result<SessionReport, MyError> {
     let device_id = local_device_id(db).await?;
     let local_vector = device_seen(db).await?;
+    let migration_version = local_migration(db).await?;
     let (name, platform) = local_device_labels(db).await?;
 
     let digest = peer
         .digest(DigestRequest {
             device_id: device_id.clone(),
             app_version: env!("CARGO_PKG_VERSION").to_string(),
-            migration_version: local_migration(db).await?,
+            migration_version: migration_version.clone(),
             protocol_version: PROTOCOL_VERSION,
             vector: local_vector.clone(),
             name,
@@ -302,31 +316,39 @@ pub async fn run_session<P: Peer>(
             ..Default::default()
         });
     }
-    // Die Adresse des Servers in seine Peer-Zeile (er ist per Pinning
-    // authentifiziert) — damit der nächste Sync nicht auf mDNS wartet.
-    if let Some(addr) = digest.addr.as_deref() {
+    // Die Adresse des Servers und ggf. seine Labels in die **gepinnte** Peer-Zeile
+    // (er ist per Zertifikat authentifiziert, nicht per `digest.device_id`) —
+    // damit der nächste Sync nicht auf mDNS wartet.
+    if digest.addr.is_some()
+        || digest.name.is_some()
+        || digest.platform.is_some()
+    {
         if let Err(e) = db
             .execute_raw(Statement::from_sql_and_values(
                 DbBackend::Sqlite,
-                "UPDATE device SET address = ? \
-                 WHERE device_id = ? AND is_local = 0",
-                [Value::from(addr), Value::from(digest.device_id.as_str())],
+                "UPDATE device SET address = COALESCE(?, address), \
+                   name = COALESCE(name, ?), platform = COALESCE(?, platform) \
+                 WHERE public_key = ? AND is_local = 0",
+                [
+                    digest
+                        .addr
+                        .as_deref()
+                        .map_or(Value::String(None), Value::from),
+                    digest
+                        .name
+                        .as_deref()
+                        .map_or(Value::String(None), Value::from),
+                    digest
+                        .platform
+                        .as_deref()
+                        .map_or(Value::String(None), Value::from),
+                    Value::from(peer_fingerprint),
+                ],
             ))
             .await
         {
-            log::warn!("digest: server address not stored: {e}");
+            log::warn!("digest: peer row not updated: {e}");
         }
-    }
-    // Bestehende Paare bekommen Name/Plattform ohne erneutes Koppeln.
-    if let Err(e) = update_peer_labels(
-        db,
-        &digest.device_id,
-        digest.name.as_deref(),
-        digest.platform.as_deref(),
-    )
-    .await
-    {
-        log::warn!("digest: peer labels not updated: {e}");
     }
 
     let outgoing = to_send(db, &digest.vector).await?;
@@ -339,6 +361,7 @@ pub async fn run_session<P: Peer>(
             vector: local_vector,
             changes: outgoing,
             media_wanted,
+            migration_version,
         })
         .await?;
     if let Some(msg) = changes.error {
@@ -443,7 +466,8 @@ mod tests {
             &self,
             req: DigestRequest,
         ) -> Result<DigestResponse, MyError> {
-            Ok(digest_reply(&self.db, req).await)
+            let peer_id = req.device_id.clone();
+            Ok(digest_reply(&self.db, req, &peer_id).await)
         }
         async fn send_changes(
             &self,
@@ -488,7 +512,9 @@ mod tests {
             db: server,
             dir: sdir.clone(),
         };
-        let report = run_session(&peer, &client, &cdir).await.unwrap();
+        let report = run_session(&peer, &client, &cdir, "fp-server")
+            .await
+            .unwrap();
 
         assert!(report.blocked.is_none(), "{:?}", report.blocked);
         assert!(
@@ -517,7 +543,8 @@ mod tests {
             &self,
             req: DigestRequest,
         ) -> Result<DigestResponse, MyError> {
-            Ok(digest_reply(&self.db, req).await)
+            let peer_id = req.device_id.clone();
+            Ok(digest_reply(&self.db, req, &peer_id).await)
         }
         async fn send_changes(
             &self,
@@ -566,7 +593,9 @@ mod tests {
             ],
             uploaded: std::sync::Mutex::new(vec![]),
         };
-        let report = run_session(&peer, &client, &cdir).await.unwrap();
+        let report = run_session(&peer, &client, &cdir, "fp-server")
+            .await
+            .unwrap();
 
         assert!(report.blocked.is_none(), "{:?}", report.blocked);
         assert_eq!(report.uploaded, 1);
@@ -595,9 +624,72 @@ mod tests {
                 platform: None,
                 addr: None,
             },
+            "peer",
         )
         .await;
         assert!(resp.error.is_some(), "Migrationsstand-Abweichung blockiert");
+    }
+
+    /// Ein abweichender Migrationsstand im Change-Request wendet nichts an und
+    /// liefert einen Fehler (der Status bleibt damit nicht fälschlich „ok").
+    #[tokio::test]
+    async fn changes_with_a_foreign_migration_are_not_applied() {
+        let server = setup().await;
+        let fields = serde_json::json!({
+            "name": "Blau",
+            "length": 1.0,
+            "width": null,
+            "costs": null,
+            "totalCosts": null,
+            "producer": null,
+            "kindOfFabricId": null,
+            "dateOfPurchase": null,
+            "hidden": false,
+        });
+        let change = Change {
+            entity: "fabric".to_string(),
+            row_uid: "fa".to_string(),
+            fields: Some(fields),
+            vector: BTreeMap::from([("peer".to_string(), 1)]),
+            content_hash: Some("h1".to_string()),
+            deleted: false,
+        };
+        let request = |migration_version: Option<&str>| ChangesRequest {
+            device_id: "peer".to_string(),
+            protocol_version: PROTOCOL_VERSION,
+            vector: BTreeMap::new(),
+            changes: vec![change.clone()],
+            media_wanted: vec![],
+            migration_version: migration_version.map(str::to_string),
+        };
+
+        let resp = changes_reply(
+            &server,
+            &temp_dir("server"),
+            request(Some("m0000_fake")),
+        )
+        .await;
+        assert!(resp.error.is_some(), "{:?}", resp.error);
+        assert_eq!(resp.applied, 0);
+        assert!(
+            Fabric::find_by_id("fa".to_string())
+                .one(&server)
+                .await
+                .unwrap()
+                .is_none(),
+            "nichts angewandt"
+        );
+
+        // Ohne Angabe (ältere Peers) oder mit dem lokalen Stand läuft es normal.
+        let local = local_migration(&server).await.unwrap();
+        let resp = changes_reply(
+            &server,
+            &temp_dir("server"),
+            request(local.as_deref()),
+        )
+        .await;
+        assert!(resp.error.is_none(), "{:?}", resp.error);
+        assert_eq!(resp.applied, 1);
     }
 
     /// Peers älterer Versionen senden keine Labels — der Digest bleibt gültig.
@@ -649,6 +741,7 @@ mod tests {
                 platform: None,
                 addr: Some("10.0.0.2:42719".to_string()),
             },
+            "peer",
         )
         .await;
         // Ein Gate-Fehler (Migrationsstand) ändert nichts an der Adresse.
@@ -746,9 +839,10 @@ mod tests {
             db: server.clone(),
             dir: temp_dir("server"),
         };
-        let report = run_session(&peer, &client, &temp_dir("client"))
-            .await
-            .unwrap();
+        let report =
+            run_session(&peer, &client, &temp_dir("client"), "fp-server")
+                .await
+                .unwrap();
         assert!(report.blocked.is_none(), "{:?}", report.blocked);
 
         assert_eq!(
@@ -783,9 +877,10 @@ mod tests {
             db: server.clone(),
             dir: temp_dir("server"),
         };
-        let report = run_session(&peer, &client, &temp_dir("client"))
-            .await
-            .unwrap();
+        let report =
+            run_session(&peer, &client, &temp_dir("client"), "fp-server")
+                .await
+                .unwrap();
         assert!(report.blocked.is_none(), "{:?}", report.blocked);
 
         assert_eq!(

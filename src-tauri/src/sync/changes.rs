@@ -131,21 +131,35 @@ pub async fn apply_changes(
     txn.execute_unprepared("PRAGMA defer_foreign_keys = ON")
         .await?;
     // Presets haben je Gerät eigene UUIDs; gleiche Presets werden auf die lokale
-    // Zeile umgebogen (statt am UNIQUE(name) zu scheitern).
-    let remap = kind_remap(&txn, changes).await?;
+    // Zeile umgebogen (statt am UNIQUE(name) zu scheitern). Die Zuordnung wird
+    // dauerhaft gemerkt, damit auch eine spätere Zeile (etwa ein neuer Stoff)
+    // die Peer-UID ohne erneutes Senden der Stoffart auflösen kann.
+    let batch_remap = kind_remap(&txn, changes).await?;
+    store_aliases(&txn, "kind_of_fabric", &batch_remap).await?;
+    let mut alias = load_aliases(&txn, "kind_of_fabric").await?;
+    alias.extend(batch_remap);
     // Trotzdem geordnet anwenden: Grabsteine löschen hart und kaskadieren, also
     // zuerst alle Upserts (Eltern → Kinder), dann die Deletes (Kinder → Eltern).
     let mut ordered: Vec<Change> =
-        changes.iter().map(|c| remap_kind_ref(c, &remap)).collect();
+        changes.iter().map(|c| remap_kind_ref(c, &alias)).collect();
     ordered.sort_by_key(apply_rank);
     let mut applied = 0usize;
-    for change in &ordered {
-        if change.entity == "kind_of_fabric"
-            && remap.contains_key(&change.row_uid)
-        {
-            // Die lokale Stoffart bleibt; nur die Vektor-Sicht angleichen.
-            advance_seen(&txn, &change.vector).await?;
-            continue;
+    for change in &mut ordered {
+        if change.entity == "kind_of_fabric" {
+            if let Some(local) = alias.get(&change.row_uid) {
+                if KindOfFabric::find_by_id(local.clone())
+                    .one(&txn)
+                    .await?
+                    .is_some()
+                {
+                    // Die lokale Stoffart bleibt; nur die Vektor-Sicht angleichen.
+                    advance_seen(&txn, &change.vector).await?;
+                    continue;
+                }
+                // Zielzeile lokal entfernt: unter der bekannten lokalen ID
+                // übernehmen, damit Referenzen weiter auflösen.
+                change.row_uid = local.clone();
+            }
         }
         if merge_row(&txn, change).await? {
             applied += 1;
@@ -192,6 +206,43 @@ async fn kind_remap<C: ConnectionTrait>(
         }
     }
     Ok(remap)
+}
+
+/// Alle gemerkten Zuordnungen einer Entität (Peer-UID → lokale UID).
+async fn load_aliases<C: ConnectionTrait>(
+    db: &C,
+    entity: &str,
+) -> Result<BTreeMap<String, String>, MyError> {
+    let rows = db
+        .query_all_raw(sea_orm::Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "SELECT from_uid, to_uid FROM sync_alias WHERE entity = ?",
+            [entity.into()],
+        ))
+        .await?;
+    let mut out = BTreeMap::new();
+    for row in rows {
+        out.insert(row.try_get_by_index(0)?, row.try_get_by_index(1)?);
+    }
+    Ok(out)
+}
+
+/// Merkt sich Zuordnungen dauerhaft, damit sie die Sitzung überleben.
+async fn store_aliases<C: ConnectionTrait>(
+    db: &C,
+    entity: &str,
+    aliases: &BTreeMap<String, String>,
+) -> Result<(), MyError> {
+    for (from, to) in aliases {
+        db.execute_raw(sea_orm::Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO sync_alias (entity, from_uid, to_uid) VALUES (?, ?, ?) \
+             ON CONFLICT(entity, from_uid) DO UPDATE SET to_uid = excluded.to_uid",
+            [entity.into(), from.as_str().into(), to.as_str().into()],
+        ))
+        .await?;
+    }
+    Ok(())
 }
 
 /// Schreibt eine umgebogene Stoffart-Referenz in die Felder um; nur `fabric`
@@ -940,6 +991,74 @@ mod tests {
             Some(kb.as_str()),
             "Referenz bleibt auf der lokalen Stoffart"
         );
+    }
+
+    /// Die Stoffart-Zuordnung gilt auch in einer späteren Sitzung, in der nur
+    /// noch ein Stoff (ohne die Stoffart) übertragen wird — in beide Richtungen.
+    #[tokio::test]
+    async fn kind_alias_survives_a_later_session_in_both_directions() {
+        let a = setup().await;
+        let b = setup().await;
+        let ka = kind_id(&a, "Baumwollwebware").await;
+        let kb = kind_id(&b, "Baumwollwebware").await;
+        assert_ne!(ka, kb, "je Gerät eigene UUID");
+
+        // Erstsync: Stoffart + Stoff auf beiden Seiten.
+        for (db, kind, fab, fab_name) in
+            [(&a, &ka, "fa", "A-Stoff"), (&b, &kb, "fb", "B-Stoff")]
+        {
+            crate::sync::record_change(db, "kind_of_fabric", kind, "hk")
+                .await
+                .unwrap();
+            let mut save = fabric(fab, true, fab_name);
+            save.kind_of_fabric_id = Some(kind.clone());
+            apply_fabric(db, save).await.unwrap();
+        }
+        for _ in 0..2 {
+            let ab =
+                to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+            apply_changes(&b, &ab).await.unwrap();
+            let ba =
+                to_send(&b, &device_seen(&a).await.unwrap()).await.unwrap();
+            apply_changes(&a, &ba).await.unwrap();
+        }
+
+        // Danach je ein **neuer** Stoff ohne erneutes Senden der Stoffart.
+        for (db, kind, fab, fab_name) in
+            [(&a, &ka, "fa2", "A-Stoff-2"), (&b, &kb, "fb2", "B-Stoff-2")]
+        {
+            let mut save = fabric(fab, true, fab_name);
+            save.kind_of_fabric_id = Some(kind.clone());
+            apply_fabric(db, save).await.unwrap();
+        }
+        let ab = to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert!(
+            ab.iter().all(|c| c.entity != "kind_of_fabric"),
+            "Stoffart wird nicht erneut gesendet"
+        );
+        assert_eq!(
+            apply_changes(&b, &ab).await.unwrap(),
+            1,
+            "keine Fremdschlüssel-Verletzung"
+        );
+        let ba = to_send(&b, &device_seen(&a).await.unwrap()).await.unwrap();
+        assert!(ba.iter().all(|c| c.entity != "kind_of_fabric"));
+        assert_eq!(apply_changes(&a, &ba).await.unwrap(), 1);
+
+        for (db, fab, kind) in [(&b, "fa2", &kb), (&a, "fb2", &ka)] {
+            let f = Fabric::find_by_id(fab.to_string())
+                .one(db)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                f.kind_of_fabric_id.as_deref(),
+                Some(kind.as_str()),
+                "Referenz zeigt auf die lokale Stoffart"
+            );
+            assert_eq!(kind_count(db, "Baumwollwebware").await, 1);
+            assert_eq!(conflicts(db).await, 0);
+        }
     }
 
     /// Unterschiedliche Namen: die eingehende Stoffart wird normal übernommen.

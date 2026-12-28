@@ -62,9 +62,14 @@ pub struct ServerState {
 #[derive(Clone, Debug)]
 pub struct TlsPeerFingerprint(pub String);
 
-/// Der (per Allowlist geprüfte) Fingerprint der Gegenseite dieses Requests.
+/// Der (per Allowlist geprüfte) Fingerprint der Gegenseite dieses Requests und
+/// die `device_id` der zugehörigen Gerätezeile. Nur diese Bindung zählt — nie
+/// eine `deviceId` aus dem Body.
 #[derive(Clone, Debug)]
-pub struct AuthorizedPeer(pub String);
+pub struct AuthorizedPeer {
+    pub fingerprint: String,
+    pub device_id: String,
+}
 
 /// Serviert die Sync-API über TLS, bis der Prozess endet.
 pub async fn serve_tls(
@@ -164,58 +169,60 @@ async fn require_paired(
     else {
         return Err(StatusCode::FORBIDDEN);
     };
-    let allowed = state
+    // Die Gerätezeile zum TLS-Fingerprint liefert die verbindliche `device_id`.
+    let device_id = state
         .db
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Sqlite,
-            "SELECT 1 FROM device WHERE public_key = ? \
+            "SELECT device_id FROM device WHERE public_key = ? \
              AND is_local = 0 AND revoked = 0 LIMIT 1",
             [Value::from(peer.as_str())],
         ))
         .await
-        .map(|rows| !rows.is_empty())
-        .unwrap_or(false);
-    if !allowed {
+        .ok()
+        .and_then(|rows| {
+            rows.into_iter().next()?.try_get_by_index::<String>(0).ok()
+        });
+    let Some(device_id) = device_id else {
         return Err(StatusCode::FORBIDDEN);
-    }
-    req.extensions_mut().insert(AuthorizedPeer(peer));
+    };
+    req.extensions_mut().insert(AuthorizedPeer {
+        fingerprint: peer,
+        device_id,
+    });
     Ok(next.run(req).await)
 }
 
 async fn digest_handler(
     State(state): State<Arc<ServerState>>,
-    Extension(AuthorizedPeer(fp)): Extension<AuthorizedPeer>,
+    Extension(peer): Extension<AuthorizedPeer>,
     Json(req): Json<DigestRequest>,
 ) -> Json<DigestResponse> {
-    // Adresse des Absenders merken — nur für die Zeile, die zum autorisierten
-    // TLS-Fingerprint **und** zur behaupteten `device_id` gehört (kein
-    // Adress-Spoofing für fremde Geräte).
+    // Adresse des Absenders merken — in der Zeile, die zum autorisierten
+    // TLS-Fingerprint gehört (kein Adress-Spoofing für fremde Geräte).
     if let Some(addr) = req.addr.as_deref() {
         let result = state
             .db
             .execute_raw(Statement::from_sql_and_values(
                 DbBackend::Sqlite,
                 "UPDATE device SET address = ? \
-                 WHERE public_key = ? AND device_id = ? AND is_local = 0",
-                [
-                    Value::from(addr),
-                    Value::from(fp.as_str()),
-                    Value::from(req.device_id.as_str()),
-                ],
+                 WHERE device_id = ? AND is_local = 0",
+                [Value::from(addr), Value::from(peer.device_id.as_str())],
             ))
             .await;
         if let Err(e) = result {
             log::warn!("digest: peer address not stored: {e}");
         }
     }
-    Json(digest_reply(&state.db, req).await)
+    Json(digest_reply(&state.db, req, &peer.device_id).await)
 }
 
 async fn changes_handler(
     State(state): State<Arc<ServerState>>,
+    Extension(peer): Extension<AuthorizedPeer>,
     Json(req): Json<ChangesRequest>,
 ) -> Json<ChangesResponse> {
-    let peer_id = req.device_id.clone();
+    let peer_id = peer.device_id;
     let resp = changes_reply(&state.db, &state.dir, req).await;
     if resp.error.is_none() {
         // An incoming session means the peer is reachable and active: publish an
@@ -853,7 +860,10 @@ mod tests {
 
         let peer =
             HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
-        let report = run_session(&peer, &client_db, &cdir).await.unwrap();
+        let report =
+            run_session(&peer, &client_db, &cdir, &server_id.fingerprint)
+                .await
+                .unwrap();
 
         assert!(report.blocked.is_none(), "{:?}", report.blocked);
         assert!(
@@ -1090,6 +1100,11 @@ mod tests {
             device_address(&server_db, "other-device").await,
             None,
             "fremde Gerätezeile bleibt unverändert"
+        );
+        assert_eq!(
+            device_address(&server_db, "client-device").await.as_deref(),
+            Some("192.168.1.66:42719"),
+            "die Zeile des TLS-Fingerprints bekommt die Adresse"
         );
     }
 

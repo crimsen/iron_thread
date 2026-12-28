@@ -99,6 +99,18 @@ pub fn run() {
                 log::error!("normalize_file_paths failed: {}", e);
             }
 
+            // Bestandsdaten (vor dem Sync-Feature) versionieren, damit der erste
+            // Sync sie überträgt — **nach** der Pfad-Normalisierung, sonst passen
+            // die Hashes der `file`-Zeilen nicht zu den Sendefeldern. Best effort:
+            // ein Fehler darf den App-Start nicht verhindern.
+            match tauri::async_runtime::block_on(
+                crate::sync::backfill::backfill_unversioned_rows(&db),
+            ) {
+                Ok(0) => {}
+                Ok(n) => log::info!("sync backfill: {n} row(s) versioned"),
+                Err(e) => log::error!("sync backfill failed: {}", e),
+            }
+
             // Recover disk space from files no longer referenced by DB (best effort).
             if let Err(e) = tauri::async_runtime::block_on(
                 crate::utils::fotos::cleanup_orphaned_files(app.handle(), &db),

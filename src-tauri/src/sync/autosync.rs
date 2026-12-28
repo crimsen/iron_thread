@@ -259,7 +259,7 @@ impl SyncRuntime {
             .parse()
             .map_err(|_| MyError::Validation(format!("bad address {addr}")))?;
         let peer = HttpPeer::new(&self.identity, fingerprint, sock)?;
-        session::run_session(&peer, &self.db, &self.dir).await
+        session::run_session(&peer, &self.db, &self.dir, fingerprint).await
     }
 
     /// Auffrischen der gespeicherten Adressen aus der laufenden mDNS-Discovery.

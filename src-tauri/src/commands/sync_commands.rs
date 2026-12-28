@@ -249,7 +249,7 @@ pub async fn sync_with(
         &fingerprint,
         sock,
     )?;
-    session::run_session(&peer, &db_state.db, &dir).await
+    session::run_session(&peer, &db_state.db, &dir, &fingerprint).await
 }
 
 /// Synchronisiert mit einem gekoppelten Gerät über dessen gespeicherte Adresse.
@@ -325,7 +325,20 @@ pub async fn unpair(
     db_state: State<'_, DbState>,
     device_id: String,
 ) -> Result<(), MyError> {
-    Device::delete_by_id(device_id).exec(&db_state.db).await?;
+    forget_device(&db_state.db, &device_id).await
+}
+
+/// Löscht die Gerätezeile — nie die eigene (`is_local = 1`).
+async fn forget_device(
+    db: &DatabaseConnection,
+    device_id: &str,
+) -> Result<(), MyError> {
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Sqlite,
+        "DELETE FROM device WHERE device_id = ? AND is_local = 0",
+        [Value::from(device_id)],
+    ))
+    .await?;
     Ok(())
 }
 
@@ -517,7 +530,7 @@ async fn remember_paired_device(
          VALUES (?, ?, ?, ?, ?, 0, 0, 0) \
          ON CONFLICT(device_id) DO UPDATE SET \
            address = excluded.address, \
-           name = COALESCE(excluded.name, name), \
+           name = COALESCE(name, excluded.name), \
            platform = COALESCE(excluded.platform, platform)",
         [
             Value::from(device_id),
@@ -675,5 +688,38 @@ mod tests {
         assert_eq!(dto.name.as_deref(), Some("Handy"));
         assert_eq!(dto.platform.as_deref(), Some("android"));
         assert!(dto.sas.is_some());
+    }
+
+    /// `unpair` entfernt nur gekoppelte Zeilen, nie das eigene Gerät.
+    #[tokio::test]
+    async fn forget_device_never_deletes_the_local_row() {
+        let db = test_db().await;
+        remember_paired_device(
+            &db,
+            "did-1",
+            "fp-1",
+            "192.168.1.5:42719",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let local = crate::sync::local_device_id(&db).await.unwrap();
+
+        forget_device(&db, "did-1").await.unwrap();
+        assert!(
+            Device::find_by_id("did-1")
+                .one(&db)
+                .await
+                .unwrap()
+                .is_none(),
+            "gekoppeltes Gerät entfernt"
+        );
+
+        forget_device(&db, &local).await.unwrap();
+        assert!(
+            Device::find_by_id(local).one(&db).await.unwrap().is_some(),
+            "eigene Zeile bleibt"
+        );
     }
 }
