@@ -8,6 +8,7 @@
 #![allow(dead_code)]
 
 mod changes;
+mod identity;
 mod media;
 
 use std::collections::BTreeMap;

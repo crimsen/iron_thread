@@ -50,6 +50,11 @@ sha2 = "0.11.3"
 itertools = "0.15.0"
 tar = "0.4.47"
 xz-native = "1.4.0"
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
+axum = "0.8.9"
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio", "server-auto"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 
 # Native "Save as" dialog for the desktop backup export. Desktop-only: mobile keeps
 # the existing cache + share-sheet flow and must not pull in rfd/GTK.
