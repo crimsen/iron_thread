@@ -122,6 +122,25 @@ pub async fn local_device_labels<C: ConnectionTrait>(
     Ok((row.try_get_by_index(0)?, row.try_get_by_index(1)?))
 }
 
+/// Die eigene erreichbare Adresse (`ip:port`) aus der lokalen Gerätezeile.
+///
+/// Wird vom Sync-Server beim Binden gesetzt; `None`, solange keine LAN-Adresse
+/// bestimmbar war (dann bleibt die Gegenseite auf mDNS angewiesen).
+pub async fn local_device_address<C: ConnectionTrait>(
+    db: &C,
+) -> Result<Option<String>, MyError> {
+    let rows = db
+        .query_all_raw(Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT address FROM device WHERE is_local = 1 LIMIT 1".to_owned(),
+        ))
+        .await?;
+    let Some(row) = rows.into_iter().next() else {
+        return Ok(None);
+    };
+    Ok(row.try_get_by_index(0)?)
+}
+
 /// Erhöht und liefert den lokalen Änderungszähler (monoton, persistiert).
 pub async fn next_local_seq<C: ConnectionTrait>(
     db: &C,

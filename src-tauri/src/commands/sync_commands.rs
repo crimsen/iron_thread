@@ -142,6 +142,22 @@ async fn ensure_server(
         }
     };
     let addr = listener.local_addr()?;
+    // Eigene erreichbare Adresse in die lokale Gerätezeile — so teilt sie jeder
+    // Digest mit, und die Gegenseite kann später zurück synchronisieren.
+    if let Some(ip) = pairing::lan_ip() {
+        let own = format!("{ip}:{}", addr.port());
+        let result = db_state
+            .db
+            .execute_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "UPDATE device SET address = ? WHERE is_local = 1",
+                [Value::from(own)],
+            ))
+            .await;
+        if let Err(e) = result {
+            log::warn!("local address not stored: {e}");
+        }
+    }
     let state = Arc::new(ServerState {
         db: db_state.db.clone(),
         dir,

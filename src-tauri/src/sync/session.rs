@@ -21,7 +21,9 @@ use crate::sync::media::{
     is_managed_media_path, missing_media, referenced_media,
     referenced_media_set, safe_media_path, store_media,
 };
-use crate::sync::{local_device_id, local_device_labels, sha256_hex};
+use crate::sync::{
+    local_device_address, local_device_id, local_device_labels, sha256_hex,
+};
 
 /// Protokoll-Version; weicht sie ab, wird nicht synchronisiert.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -39,6 +41,10 @@ pub struct DigestRequest {
     pub name: Option<String>,
     #[serde(default)]
     pub platform: Option<String>,
+    /// Eigene erreichbare Adresse (`ip:port`) des Absenders, damit auch der
+    /// Anzeigende später zurück synchronisieren kann.
+    #[serde(default)]
+    pub addr: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,6 +61,9 @@ pub struct DigestResponse {
     pub name: Option<String>,
     #[serde(default)]
     pub platform: Option<String>,
+    /// Erreichbare Adresse (`ip:port`) des Antwortenden.
+    #[serde(default)]
+    pub addr: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -213,6 +222,7 @@ pub async fn digest_reply(
         error,
         name,
         platform,
+        addr: local_device_address(db).await.ok().flatten(),
     }
 }
 
@@ -283,6 +293,7 @@ pub async fn run_session<P: Peer>(
             vector: local_vector.clone(),
             name,
             platform,
+            addr: local_device_address(db).await?,
         })
         .await?;
     if let Some(msg) = digest.error {
@@ -290,6 +301,21 @@ pub async fn run_session<P: Peer>(
             blocked: Some(msg),
             ..Default::default()
         });
+    }
+    // Die Adresse des Servers in seine Peer-Zeile (er ist per Pinning
+    // authentifiziert) — damit der nächste Sync nicht auf mDNS wartet.
+    if let Some(addr) = digest.addr.as_deref() {
+        if let Err(e) = db
+            .execute_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "UPDATE device SET address = ? \
+                 WHERE device_id = ? AND is_local = 0",
+                [Value::from(addr), Value::from(digest.device_id.as_str())],
+            ))
+            .await
+        {
+            log::warn!("digest: server address not stored: {e}");
+        }
     }
     // Bestehende Paare bekommen Name/Plattform ohne erneutes Koppeln.
     if let Err(e) = update_peer_labels(
@@ -567,6 +593,7 @@ mod tests {
                 vector: BTreeMap::new(),
                 name: None,
                 platform: None,
+                addr: None,
             },
         )
         .await;
@@ -583,6 +610,49 @@ mod tests {
         .unwrap();
         assert_eq!(req.name, None);
         assert_eq!(req.platform, None);
+        assert_eq!(req.addr, None, "alte Peers ohne Adresse");
+    }
+
+    /// Die Adresse überlebt die JSON-Darstellung in beide Richtungen.
+    #[test]
+    fn digest_addr_round_trips_through_json() {
+        let req = DigestRequest {
+            device_id: "d".to_string(),
+            app_version: "1".to_string(),
+            migration_version: None,
+            protocol_version: PROTOCOL_VERSION,
+            vector: BTreeMap::new(),
+            name: None,
+            platform: None,
+            addr: Some("192.168.1.7:42719".to_string()),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        assert!(json.contains(r#""addr":"192.168.1.7:42719""#), "{json}");
+        let back: DigestRequest = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.addr, req.addr);
+    }
+
+    /// Der Digest antwortet mit der eigenen Adresse aus der lokalen Zeile.
+    #[tokio::test]
+    async fn digest_reply_carries_the_local_address() {
+        let db = setup().await;
+        set_local_address(&db, "192.168.1.9:42719").await;
+        let resp = digest_reply(
+            &db,
+            DigestRequest {
+                device_id: "peer".to_string(),
+                app_version: "0".to_string(),
+                migration_version: None,
+                protocol_version: PROTOCOL_VERSION,
+                vector: BTreeMap::new(),
+                name: None,
+                platform: None,
+                addr: Some("10.0.0.2:42719".to_string()),
+            },
+        )
+        .await;
+        // Ein Gate-Fehler (Migrationsstand) ändert nichts an der Adresse.
+        assert_eq!(resp.addr.as_deref(), Some("192.168.1.9:42719"));
     }
 
     /// Beide Seiten kennen die Gegenseite bereits (gekoppelt, ohne Namen).
@@ -610,6 +680,31 @@ mod tests {
         ))
         .await
         .unwrap();
+    }
+
+    async fn set_local_address(db: &DatabaseConnection, addr: &str) {
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "UPDATE device SET address = ? WHERE is_local = 1",
+            [Value::from(addr)],
+        ))
+        .await
+        .unwrap();
+    }
+
+    async fn peer_address(
+        db: &DatabaseConnection,
+        device_id: &str,
+    ) -> Option<String> {
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "SELECT address FROM device WHERE device_id = ?",
+                [Value::from(device_id)],
+            ))
+            .await
+            .unwrap();
+        rows.first().and_then(|r| r.try_get_by_index(0).unwrap())
     }
 
     async fn peer_labels(
@@ -668,6 +763,35 @@ mod tests {
                 Some("windows".to_string())
             ),
             "Client kennt den Server-Namen"
+        );
+    }
+
+    /// Der Client übernimmt die Adresse des Servers aus dem Digest in dessen
+    /// Peer-Zeile (die Server-Seite prüft `http::tests`).
+    #[tokio::test]
+    async fn session_adopts_the_server_address() {
+        let server = setup().await;
+        let client = setup().await;
+        let server_id = local_device_id(&server).await.unwrap();
+        let client_id = local_device_id(&client).await.unwrap();
+        insert_peer(&server, &client_id, "fp-client").await;
+        insert_peer(&client, &server_id, "fp-server").await;
+        set_local_address(&server, "192.168.1.10:42719").await;
+        set_local_address(&client, "192.168.1.11:42719").await;
+
+        let peer = LocalPeer {
+            db: server.clone(),
+            dir: temp_dir("server"),
+        };
+        let report = run_session(&peer, &client, &temp_dir("client"))
+            .await
+            .unwrap();
+        assert!(report.blocked.is_none(), "{:?}", report.blocked);
+
+        assert_eq!(
+            peer_address(&client, &server_id).await.as_deref(),
+            Some("192.168.1.10:42719"),
+            "Client kennt die Adresse des Servers"
         );
     }
 }

@@ -184,8 +184,30 @@ async fn require_paired(
 
 async fn digest_handler(
     State(state): State<Arc<ServerState>>,
+    Extension(AuthorizedPeer(fp)): Extension<AuthorizedPeer>,
     Json(req): Json<DigestRequest>,
 ) -> Json<DigestResponse> {
+    // Adresse des Absenders merken — nur für die Zeile, die zum autorisierten
+    // TLS-Fingerprint **und** zur behaupteten `device_id` gehört (kein
+    // Adress-Spoofing für fremde Geräte).
+    if let Some(addr) = req.addr.as_deref() {
+        let result = state
+            .db
+            .execute_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "UPDATE device SET address = ? \
+                 WHERE public_key = ? AND device_id = ? AND is_local = 0",
+                [
+                    Value::from(addr),
+                    Value::from(fp.as_str()),
+                    Value::from(req.device_id.as_str()),
+                ],
+            ))
+            .await;
+        if let Err(e) = result {
+            log::warn!("digest: peer address not stored: {e}");
+        }
+    }
     Json(digest_reply(&state.db, req).await)
 }
 
@@ -711,6 +733,7 @@ mod tests {
             vector: Default::default(),
             name: None,
             platform: None,
+            addr: None,
         }
     }
 
@@ -975,6 +998,72 @@ mod tests {
             HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
         let response = peer.digest(digest_request()).await.unwrap();
         assert!(!response.device_id.is_empty(), "Server hat geantwortet");
+    }
+
+    /// Adresse einer Gerätezeile (oder `None`).
+    async fn device_address(
+        db: &DatabaseConnection,
+        device_id: &str,
+    ) -> Option<String> {
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "SELECT address FROM device WHERE device_id = ?",
+                [Value::from(device_id)],
+            ))
+            .await
+            .unwrap();
+        rows.first().and_then(|r| r.try_get_by_index(0).unwrap())
+    }
+
+    /// Der Server merkt sich die Adresse des Absenders in dessen Peer-Zeile.
+    #[tokio::test]
+    async fn digest_stores_the_peer_address() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        allow(&server_db, "client-device", &client_id.fingerprint, false).await;
+        let (addr, server_id) =
+            start_server(server_db.clone(), temp_dir("server"), None).await;
+
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
+        let mut request = digest_request();
+        request.addr = Some("192.168.1.42:42719".to_string());
+        peer.digest(request).await.unwrap();
+
+        assert_eq!(
+            device_address(&server_db, "client-device").await.as_deref(),
+            Some("192.168.1.42:42719"),
+            "Adresse des Clients gespeichert"
+        );
+    }
+
+    /// Eine fremde `device_id` unter eigenem (autorisiertem) Zertifikat darf
+    /// keine Adresse in eine andere Peer-Zeile schreiben.
+    #[tokio::test]
+    async fn digest_does_not_store_an_address_for_a_foreign_device_id() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        let other_id = identity::load_or_create(&temp_dir("other-id")).unwrap();
+        allow(&server_db, "client-device", &client_id.fingerprint, false).await;
+        allow(&server_db, "other-device", &other_id.fingerprint, false).await;
+        let (addr, server_id) =
+            start_server(server_db.clone(), temp_dir("server"), None).await;
+
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
+        let mut request = digest_request();
+        request.device_id = "other-device".to_string();
+        request.addr = Some("192.168.1.66:42719".to_string());
+        peer.digest(request).await.unwrap();
+
+        assert_eq!(
+            device_address(&server_db, "other-device").await,
+            None,
+            "fremde Gerätezeile bleibt unverändert"
+        );
     }
 
     /// Nicht gekoppeltes Gerät wird abgewiesen (403).
