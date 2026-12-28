@@ -370,7 +370,7 @@ export default {
       scanHint: 'Scan this code on the other device',
       qrAlt: 'QR code for pairing a device',
       done: 'Done',
-      noQr: 'No matching QR code was found in the photo.',
+      noQr: 'No matching QR code was found.',
       failed: 'Could not complete pairing.',
       success: 'Device paired. Check that security code {sas} matches on both devices.',
     },

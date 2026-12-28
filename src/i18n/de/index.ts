@@ -372,7 +372,7 @@ export default {
       scanHint: 'Diesen Code auf dem anderen Gerät scannen',
       qrAlt: 'QR-Code zum Koppeln eines Geräts',
       done: 'Fertig',
-      noQr: 'Auf dem Foto wurde kein passender QR-Code erkannt.',
+      noQr: 'Kein passender QR-Code erkannt.',
       failed: 'Kopplung konnte nicht abgeschlossen werden.',
       success: 'Gerät gekoppelt. Prüfe den Sicherheitscode {sas} auf beiden Geräten.',
     },

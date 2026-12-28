@@ -36,6 +36,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-native-camera = { path = "./plugins/native-camera" }
 tauri-plugin-system-bars = { path = "./plugins/system-bars" }
 tauri-plugin-orientation = { path = "./plugins/orientation" }
+tauri-plugin-qr-scan = { path = "./plugins/qr-scan" }
 # Hält einen Android MulticastLock, damit eingehendes mDNS (Peer-Discovery) ankommt.
 tauri-plugin-multicast-lock = { path = "./plugins/multicast-lock" }
 # Accurate OS version/device info for the diagnostic log export (#8).

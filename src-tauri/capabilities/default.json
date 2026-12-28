@@ -25,6 +25,7 @@
     "system-bars:allow-set-light-icons",
     "system-bars:allow-get-insets",
     "orientation:allow-set-orientation",
+    "qr-scan:allow-scan",
     {
       "identifier": "opener:allow-open-path",
       "allow": [

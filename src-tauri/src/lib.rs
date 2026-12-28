@@ -57,6 +57,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_system_bars::init())
         .plugin(tauri_plugin_orientation::init())
+        .plugin(tauri_plugin_qr_scan::init())
         .plugin(tauri_plugin_multicast_lock::init())
         .plugin(tauri_plugin_os::init());
     // Native save dialog for the desktop backup export (desktop-only dependency).

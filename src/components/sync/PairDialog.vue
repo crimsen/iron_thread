@@ -34,7 +34,8 @@
 import { ref, watch } from 'vue';
 import { Notify } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { acceptPairing, beginPairing, decodeQr, pairQrPng, type PairSession } from 'src/api/sync';
+import { invoke } from '@tauri-apps/api/core';
+import { acceptPairing, beginPairing, pairQrPng, type PairSession } from 'src/api/sync';
 
 const props = defineProps<{ modelValue: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; paired: [] }>();
@@ -77,11 +78,12 @@ const scanQr = async () => {
   busy.value = true;
   message.value = '';
   try {
-    const result = await import('@tauri-apps/api/core').then(({ invoke }) =>
-      invoke<{ path: string }>('plugin:native-camera|take_picture'),
-    );
-    const code = await decodeQr(result.path);
-    if (!code?.startsWith('ironthread://pair?')) {
+    const code = await invoke<string | null>('plugin:qr-scan|scan');
+    if (!code) {
+      // Cancelled, camera permission denied or no scanner: not an error.
+      return;
+    }
+    if (!code.startsWith('ironthread://pair?')) {
       message.value = t('settings.pairing.noQr');
       return;
     }

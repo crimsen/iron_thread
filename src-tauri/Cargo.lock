@@ -2855,6 +2855,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-orientation",
  "tauri-plugin-os",
+ "tauri-plugin-qr-scan",
  "tauri-plugin-sql",
  "tauri-plugin-store",
  "tauri-plugin-system-bars",
@@ -6275,6 +6276,16 @@ dependencies = [
  "tauri",
  "tauri-plugin",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "tauri-plugin-qr-scan"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]
