@@ -549,8 +549,18 @@ impl HttpPeer {
             .body(body)
             .send()
             .await
-            .map_err(|e| MyError::Validation(format!("http: {e}")))?;
+            .map_err(reqwest_err)?;
         decode(resp).await
+    }
+}
+
+/// Transport-Fehler: keine Verbindung oder Zeitüberschreitung heißt „nicht
+/// erreichbar" (`Offline`), alles andere ist ein echter Protokoll-/HTTP-Fehler.
+fn reqwest_err(e: reqwest::Error) -> MyError {
+    if e.is_connect() || e.is_timeout() {
+        MyError::Offline(e.to_string())
+    } else {
+        MyError::Validation(format!("http: {e}"))
     }
 }
 
@@ -586,7 +596,7 @@ impl Peer for HttpPeer {
             .body(body)
             .send()
             .await
-            .map_err(|e| MyError::Validation(format!("http: {e}")))?;
+            .map_err(reqwest_err)?;
         decode(resp).await
     }
 
@@ -603,7 +613,7 @@ impl Peer for HttpPeer {
             .body(body)
             .send()
             .await
-            .map_err(|e| MyError::Validation(format!("http: {e}")))?;
+            .map_err(reqwest_err)?;
         decode(resp).await
     }
 
@@ -616,7 +626,7 @@ impl Peer for HttpPeer {
             .get(format!("{}/media/{relative}", self.base))
             .send()
             .await
-            .map_err(|e| MyError::Validation(format!("http: {e}")))?;
+            .map_err(reqwest_err)?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -645,7 +655,7 @@ impl Peer for HttpPeer {
             .body(bytes.to_vec())
             .send()
             .await
-            .map_err(|e| MyError::Validation(format!("http: {e}")))?;
+            .map_err(reqwest_err)?;
         if !resp.status().is_success() {
             return Err(MyError::Validation(format!(
                 "put media {}",

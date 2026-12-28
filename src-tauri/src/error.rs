@@ -8,6 +8,9 @@ pub enum MyError {
     TauriErr(#[from] tauri::Error),
     #[error("validation error: {0}")]
     Validation(String),
+    /// Gegenstelle nicht erreichbar (keine Verbindung/Zeitüberschreitung).
+    #[error("offline: {0}")]
+    Offline(String),
 }
 
 impl serde::Serialize for MyError {

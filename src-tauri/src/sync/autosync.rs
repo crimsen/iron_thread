@@ -220,6 +220,10 @@ impl SyncRuntime {
                     ..DeviceSyncStatus::new(device_id, SyncState::Ok, None)
                 },
             },
+            // Nicht erreichbar ist kein Fehler der Sitzung: `offline`.
+            Err(MyError::Offline(_)) => {
+                DeviceSyncStatus::new(device_id, SyncState::Offline, None)
+            }
             Err(e) => DeviceSyncStatus::new(
                 device_id,
                 SyncState::Error,
@@ -229,7 +233,10 @@ impl SyncRuntime {
         match status.state {
             // Verbindung stand, nur Migration/Protokoll passt nicht → kein Backoff.
             SyncState::Ok | SyncState::Blocked => self.clear_backoff(device_id),
-            SyncState::Error => self.note_failure(device_id),
+            // Nicht erreichbar und Fehler: nicht im Sekundentakt hämmern.
+            SyncState::Offline | SyncState::Error => {
+                self.note_failure(device_id)
+            }
             _ => {}
         }
         log::info!(
@@ -539,8 +546,7 @@ mod tests {
             .iter()
             .find(|s| s.device_id == "unreachable")
             .unwrap();
-        assert_eq!(unreachable.state, SyncState::Error);
-        assert!(unreachable.message.is_some(), "{unreachable:?}");
+        assert_eq!(unreachable.state, SyncState::Offline, "{unreachable:?}");
         let ghost = statuses.iter().find(|s| s.device_id == "ghost").unwrap();
         assert_eq!(ghost.state, SyncState::Offline);
         assert!(rt.backing_off("unreachable"));
@@ -556,6 +562,26 @@ mod tests {
             before.iter().filter(|s| **s == SyncState::Running).count(),
             "Backoff verhindert die sofortige Wiederholung"
         );
+    }
+
+    /// Nur Erreichbarkeit ist `offline`; ein echter Fehler bleibt `error`.
+    #[tokio::test]
+    async fn protocol_errors_still_report_error() {
+        let db = setup_db().await;
+        let id = identity::load_or_create(&temp_dir("id")).unwrap();
+        let rt = SyncRuntime::new(None, db, temp_dir("dir"), id);
+
+        // Kaputte Adresse: Fehler vor dem ersten Request, keine Verbindung.
+        let err = rt
+            .sync_now("broken", Some("not-an-address"), Some("fingerprint"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, MyError::Validation(_)), "{err}");
+
+        let status = rt.statuses().pop().unwrap();
+        assert_eq!(status.state, SyncState::Error, "{status:?}");
+        assert!(status.message.is_some(), "{status:?}");
+        assert!(rt.backing_off("broken"));
     }
 
     /// Ein abweichender Migrationsstand landet als `blocked` im Status.
