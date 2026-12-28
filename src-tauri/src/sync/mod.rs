@@ -7,6 +7,7 @@
 //! Aufrufstellen und der eigentliche Merge folgen in späteren Etappen.
 #![allow(dead_code)]
 
+pub(crate) mod autosync;
 pub(crate) mod changes;
 pub(crate) mod discovery;
 pub(crate) mod http;

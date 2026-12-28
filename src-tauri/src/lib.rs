@@ -95,6 +95,17 @@ pub fn run() {
             ) {
                 log::error!("cleanup_orphaned_files failed: {}", e);
             }
+
+            // Sync-Server + mDNS + Auto-Sync-Schleife starten (fest an den Port
+            // gebunden). Ein Fehler hier darf den App-Start nicht verhindern.
+            match tauri::async_runtime::block_on(
+                commands::sync_commands::start_runtime(app.handle()),
+            ) {
+                Ok(runtime) => {
+                    app.manage(runtime);
+                }
+                Err(e) => log::error!("sync start failed: {}", e),
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -138,6 +149,7 @@ pub fn run() {
             commands::sync_commands::sync_serve,
             commands::sync_commands::sync_with,
             commands::sync_commands::sync_device,
+            commands::sync_commands::sync_status,
             commands::sync_commands::list_paired_devices,
             commands::sync_commands::unpair,
             commands::sync_commands::pair_begin,
@@ -162,6 +174,22 @@ pub fn run() {
                     _app,
                     urls.clone(),
                 );
+            }
+            // Zurück im Vordergrund (App-Resume / Fenster fokussiert): sofort
+            // alle gekoppelten Geräte abgleichen.
+            match &_event {
+                tauri::RunEvent::Resumed
+                | tauri::RunEvent::WindowEvent {
+                    event: tauri::WindowEvent::Focused(true),
+                    ..
+                } => {
+                    if let Some(runtime) = _app.try_state::<std::sync::Arc<
+                        crate::sync::autosync::SyncRuntime,
+                    >>() {
+                        runtime.trigger_all();
+                    }
+                }
+                _ => {}
             }
             // mDNS sauber abmelden.
             if let tauri::RunEvent::Exit = _event {

@@ -18,10 +18,15 @@ use sea_orm::{
 
 use crate::entities::{device, prelude::Device};
 use crate::error::MyError;
+use crate::sync::autosync::{DeviceSyncStatus, SyncRuntime};
 use crate::sync::discovery::Discovery;
 use crate::sync::http::{self, ServerState};
 use crate::sync::{identity, pairing, session, tls};
 use crate::DbState;
+
+/// Fester Port des Sync-Servers, damit gespeicherte Peer-Adressen einen
+/// Neustart überleben (der QR-/Discovery-Wert nutzt den tatsächlichen Port).
+pub const DEFAULT_SYNC_PORT: u16 = 42719;
 
 /// Adresse + eigener Fingerprint des laufenden Sync-Servers.
 #[derive(Clone, serde::Serialize)]
@@ -96,7 +101,20 @@ async fn ensure_server(
     let dir = data_dir(app)?;
     let id = identity::load_or_create(&dir)?;
     let tls_config = tls::server_config(&id)?;
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:0").await?;
+    let listener = match tokio::net::TcpListener::bind((
+        "0.0.0.0",
+        DEFAULT_SYNC_PORT,
+    ))
+    .await
+    {
+        Ok(listener) => listener,
+        Err(e) => {
+            log::warn!(
+                "sync port {DEFAULT_SYNC_PORT} belegt ({e}), nutze einen freien Port"
+            );
+            tokio::net::TcpListener::bind("0.0.0.0:0").await?
+        }
+    };
     let addr = listener.local_addr()?;
     let state = Arc::new(ServerState {
         db: db_state.db.clone(),
@@ -130,6 +148,27 @@ async fn ensure_server(
 
     *server.0.lock().unwrap() = Some(info.clone());
     Ok(info)
+}
+
+/// Startet Server + Discovery (einmalig) und die Auto-Sync-Schleife.
+///
+/// Wird aus `setup` aufgerufen, sobald die States verwaltet sind.
+pub async fn start_runtime(
+    app: &AppHandle,
+) -> Result<Arc<SyncRuntime>, MyError> {
+    let db_state = app.state::<DbState>();
+    let server = app.state::<SyncServer>();
+    let pairing_state = app.state::<PairingState>();
+    let discovery = app.state::<DiscoveryState>();
+    ensure_server(app, &db_state, &server, &pairing_state, &discovery).await?;
+    let dir = data_dir(app)?;
+    let identity = identity::load_or_create(&dir)?;
+    Ok(SyncRuntime::spawn(
+        app.clone(),
+        db_state.db.clone(),
+        dir,
+        identity,
+    ))
 }
 
 /// Der eigene Fingerprint (Geräte-ID).
@@ -177,33 +216,32 @@ pub async fn sync_with(
 /// der Aufruf mit einem Hinweis fehl.
 #[tauri::command]
 pub async fn sync_device(
-    app: AppHandle,
     db_state: State<'_, DbState>,
+    runtime: State<'_, Arc<SyncRuntime>>,
     device_id: String,
 ) -> Result<session::SessionReport, MyError> {
     let device = Device::find_by_id(device_id.clone())
         .one(&db_state.db)
         .await?
         .ok_or_else(|| MyError::Validation("unbekanntes Gerät".into()))?;
-    let addr = device.address.ok_or_else(|| {
-        MyError::Validation(
-            "keine Adresse bekannt — Gerät im Netzwerk suchen".into(),
+    // Läuft über die Runtime: gleicher `session_lock` und Status/Event wie der
+    // automatische Sync (fehlende Adresse meldet dabei `offline`).
+    runtime
+        .sync_now(
+            &device.device_id,
+            device.address.as_deref(),
+            device.public_key.as_deref(),
         )
-    })?;
-    let fingerprint = device
-        .public_key
-        .ok_or_else(|| MyError::Validation("kein Fingerprint".into()))?;
+        .await
+}
 
-    let dir = data_dir(&app)?;
-    let sock: std::net::SocketAddr = addr
-        .parse()
-        .map_err(|_| MyError::Validation(format!("bad address {addr}")))?;
-    let peer = http::HttpPeer::new(
-        &identity::load_or_create(&dir)?,
-        &fingerprint,
-        sock,
-    )?;
-    session::run_session(&peer, &db_state.db, &dir).await
+/// Letzter Sync-Zustand je Gerät (der Auto-Sync veröffentlicht Änderungen
+/// zusätzlich als Event `sync-status`).
+#[tauri::command]
+pub fn sync_status(
+    runtime: State<'_, Arc<SyncRuntime>>,
+) -> Vec<DeviceSyncStatus> {
+    runtime.statuses()
 }
 
 /// Alle gekoppelten Geräte (ohne das eigene), je mit SAS zum Abgleich.
@@ -310,6 +348,7 @@ pub async fn pair_begin(
 pub async fn pair_accept(
     app: AppHandle,
     db_state: State<'_, DbState>,
+    runtime: State<'_, Arc<SyncRuntime>>,
     code: String,
 ) -> Result<PairedDevice, MyError> {
     let payload = pairing::parse_payload(&code)?;
@@ -356,6 +395,9 @@ pub async fn pair_accept(
             ],
         ))
         .await?;
+
+    // Frisch gekoppelt: gleich eine Sitzung anstoßen (Status kommt als Event).
+    runtime.trigger_all();
 
     Ok(PairedDevice {
         device_id: payload.device_id,
