@@ -130,11 +130,14 @@ pub async fn sync_with(
     session::run_session(&peer, &db_state.db, &dir).await
 }
 
-/// Alle gekoppelten Geräte (ohne das eigene).
+/// Alle gekoppelten Geräte (ohne das eigene), je mit SAS zum Abgleich.
 #[tauri::command]
 pub async fn list_paired_devices(
+    app: AppHandle,
     db_state: State<'_, DbState>,
 ) -> Result<Vec<PairedDevice>, MyError> {
+    let our_fingerprint =
+        identity::load_or_create(&data_dir(&app)?)?.fingerprint;
     let rows = Device::find()
         .filter(device::Column::IsLocal.eq(false))
         .all(&db_state.db)
@@ -142,10 +145,13 @@ pub async fn list_paired_devices(
     Ok(rows
         .into_iter()
         .map(|d| PairedDevice {
+            sas: d
+                .public_key
+                .as_deref()
+                .map(|fp| pairing::sas(&our_fingerprint, fp)),
             device_id: d.device_id,
             name: d.name,
             fingerprint: d.public_key,
-            sas: None,
         })
         .collect())
 }
@@ -241,4 +247,42 @@ pub async fn pair_accept(
         fingerprint: Some(payload.fingerprint),
         sas: Some(response.sas),
     })
+}
+
+/// Erzeugt aus dem QR-Inhalt ein PNG als Data-URL (für die Anzeige).
+#[tauri::command]
+pub async fn pair_qr_png(payload: String) -> Result<String, MyError> {
+    qr_data_url(&payload)
+}
+
+fn qr_data_url(payload: &str) -> Result<String, MyError> {
+    let code = qrcode::QrCode::new(payload.as_bytes())
+        .map_err(|e| MyError::Validation(format!("qr: {e}")))?;
+    let image = code
+        .render::<image::Luma<u8>>()
+        .min_dimensions(256, 256)
+        .build();
+    let mut png = Vec::new();
+    let mut cursor = std::io::Cursor::new(&mut png);
+    image::DynamicImage::ImageLuma8(image)
+        .write_to(&mut cursor, image::ImageFormat::Png)
+        .map_err(|e| MyError::Validation(format!("png: {e}")))?;
+    use base64::Engine as _;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
+    Ok(format!("data:image/png;base64,{encoded}"))
+}
+
+/// Dekodiert einen QR-Code aus einem Bild (vom Kamera-Foto) zu seinem Text.
+#[tauri::command]
+pub async fn decode_qr(path: String) -> Result<Option<String>, MyError> {
+    let image = image::open(&path)
+        .map_err(|e| MyError::Validation(format!("image: {e}")))?
+        .to_luma8();
+    let mut prepared = rqrr::PreparedImage::prepare(image);
+    for grid in prepared.detect_grids() {
+        if let Ok((_meta, content)) = grid.decode() {
+            return Ok(Some(content));
+        }
+    }
+    Ok(None)
 }
