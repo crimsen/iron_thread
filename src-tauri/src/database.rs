@@ -19,6 +19,13 @@ pub async fn init(app: &tauri::App) -> Result<DatabaseConnection, DbErr> {
 
     migration::Migrator::up(&db, None).await?;
     ensure_local_device(&db).await?;
+    // Bestandsdaten (vor dem Sync-Feature) versionieren, damit der erste Sync
+    // sie überträgt. Best effort: ein Fehler darf den App-Start nicht verhindern.
+    match crate::sync::backfill::backfill_unversioned_rows(&db).await {
+        Ok(0) => {}
+        Ok(n) => log::info!("sync backfill: {n} row(s) versioned"),
+        Err(e) => log::error!("sync backfill failed: {e}"),
+    }
     Ok(db)
 }
 

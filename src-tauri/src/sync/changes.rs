@@ -978,7 +978,7 @@ fn split_uid(row_uid: &str) -> Result<(&str, &str), MyError> {
 }
 
 /// Aktuelle semantische Felder einer Zeile als JSON (für den Versand).
-async fn build_fields<C: ConnectionTrait>(
+pub(super) async fn build_fields<C: ConnectionTrait>(
     db: &C,
     entity: &str,
     row_uid: &str,

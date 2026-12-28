@@ -8,6 +8,7 @@
 #![allow(dead_code)]
 
 pub(crate) mod autosync;
+pub(crate) mod backfill;
 pub(crate) mod changes;
 pub(crate) mod discovery;
 pub(crate) mod http;
