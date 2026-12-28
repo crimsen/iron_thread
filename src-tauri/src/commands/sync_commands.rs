@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_multicast_lock::MulticastLockExt;
 
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter,
@@ -117,7 +118,12 @@ async fn ensure_server(
     if discovery.0.lock().unwrap().is_none() {
         let device_id = crate::sync::local_device_id(&db_state.db).await?;
         match Discovery::start(&device_id, &id.fingerprint, addr.port()) {
-            Ok(d) => *discovery.0.lock().unwrap() = Some(d),
+            Ok(d) => {
+                *discovery.0.lock().unwrap() = Some(d);
+                // Multicast-Lock (Android) halten, solange die Discovery läuft.
+                // Ohne ihn filtert Android eingehende mDNS-Pakete; sonst No-op.
+                let _ = app.multicast_lock().acquire();
+            }
             Err(e) => log::warn!("discovery start failed: {e}"),
         }
     }

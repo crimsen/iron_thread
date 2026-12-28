@@ -1,6 +1,7 @@
 use sea_orm::DatabaseConnection;
 use tauri::Manager;
 use tauri_plugin_log::{Target, TargetKind};
+use tauri_plugin_multicast_lock::MulticastLockExt;
 
 pub struct DbState {
     pub db: DatabaseConnection,
@@ -56,6 +57,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_system_bars::init())
         .plugin(tauri_plugin_orientation::init())
+        .plugin(tauri_plugin_multicast_lock::init())
         .plugin(tauri_plugin_os::init());
     // Native save dialog for the desktop backup export (desktop-only dependency).
     #[cfg(desktop)]
@@ -154,8 +156,11 @@ pub fn run() {
                 target_os = "ios",
                 target_os = "android"
             ))]
-            if let tauri::RunEvent::Opened { urls } = _event {
-                commands::opened_file_commands::stage_opened_urls(_app, urls);
+            if let tauri::RunEvent::Opened { urls } = &_event {
+                commands::opened_file_commands::stage_opened_urls(
+                    _app,
+                    urls.clone(),
+                );
             }
             // mDNS sauber abmelden.
             if let tauri::RunEvent::Exit = _event {
@@ -165,6 +170,8 @@ pub fn run() {
                 if let Some(discovery) = taken {
                     discovery.stop();
                 }
+                // Multicast-Lock (Android) freigeben; No-op sonst.
+                let _ = _app.multicast_lock().release();
             }
         });
 }
