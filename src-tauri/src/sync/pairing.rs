@@ -16,16 +16,28 @@ pub struct PairPayload {
     pub fingerprint: String,
     pub token: String,
     pub addr: String,
+    /// Anzeige-Labels des Anzeigenden (fehlen in Codes älterer Versionen).
+    pub name: Option<String>,
+    pub platform: Option<String>,
 }
 
 pub const SCHEME: &str = "ironthread";
 
-/// Baut die QR-Zeichenfolge.
+/// Baut die QR-Zeichenfolge (Query-String korrekt prozent-kodiert).
 pub fn build_payload(p: &PairPayload) -> String {
-    format!(
-        "{SCHEME}://pair?v=1&did={}&fp={}&tok={}&addr={}",
-        p.device_id, p.fingerprint, p.token, p.addr
-    )
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("v", "1");
+    query.append_pair("did", &p.device_id);
+    query.append_pair("fp", &p.fingerprint);
+    query.append_pair("tok", &p.token);
+    query.append_pair("addr", &p.addr);
+    if let Some(name) = &p.name {
+        query.append_pair("name", name);
+    }
+    if let Some(platform) = &p.platform {
+        query.append_pair("platform", platform);
+    }
+    format!("{SCHEME}://pair?{}", query.finish())
 }
 
 /// Liest eine QR-Zeichenfolge.
@@ -42,13 +54,17 @@ pub fn parse_payload(text: &str) -> Result<PairPayload, MyError> {
     let mut fingerprint = None;
     let mut token = None;
     let mut addr = None;
-    for field in rest.split('&') {
-        let (key, value) = field.split_once('=').unwrap_or((field, ""));
-        match key {
-            "did" => device_id = Some(value.to_string()),
-            "fp" => fingerprint = Some(value.to_string()),
-            "tok" => token = Some(value.to_string()),
-            "addr" => addr = Some(value.to_string()),
+    let mut name = None;
+    let mut platform = None;
+    for (key, value) in url::form_urlencoded::parse(rest.as_bytes()) {
+        let decode = || value.to_string();
+        match key.as_ref() {
+            "did" => device_id = Some(decode()),
+            "fp" => fingerprint = Some(decode()),
+            "tok" => token = Some(decode()),
+            "addr" => addr = Some(decode()),
+            "name" => name = Some(decode()),
+            "platform" => platform = Some(decode()),
             _ => {}
         }
     }
@@ -57,6 +73,8 @@ pub fn parse_payload(text: &str) -> Result<PairPayload, MyError> {
         fingerprint: fingerprint.ok_or_else(|| missing("fp"))?,
         token: token.ok_or_else(|| missing("tok"))?,
         addr: addr.ok_or_else(|| missing("addr"))?,
+        name,
+        platform,
     })
 }
 
@@ -159,8 +177,38 @@ mod tests {
             fingerprint: "abc123".to_string(),
             token: "tok-1".to_string(),
             addr: "192.168.1.5:40000".to_string(),
+            name: None,
+            platform: None,
         };
         assert_eq!(parse_payload(&build_payload(&p)).unwrap(), p);
+    }
+
+    /// Sonderzeichen im Namen überleben die Kodierung (`&`, `=`, Leerzeichen).
+    #[test]
+    fn payload_round_trip_encodes_special_characters() {
+        let p = PairPayload {
+            device_id: "did-1".to_string(),
+            fingerprint: "abc123".to_string(),
+            token: "tok-1".to_string(),
+            addr: "192.168.1.5:40000".to_string(),
+            name: Some("Tim's Näh & Strick = 2".to_string()),
+            platform: Some("linux".to_string()),
+        };
+        let code = build_payload(&p);
+        assert!(!code.contains("Näh &"), "roh kodiert: {code}");
+        assert_eq!(parse_payload(&code).unwrap(), p);
+    }
+
+    /// Alte Codes ohne `name`/`platform` bleiben lesbar.
+    #[test]
+    fn parse_legacy_payload_without_labels() {
+        let payload = parse_payload(
+            "ironthread://pair?v=1&did=did-1&fp=abc123&tok=tok-1\
+             &addr=192.168.1.5:40000",
+        )
+        .unwrap();
+        assert_eq!(payload.name, None);
+        assert_eq!(payload.platform, None);
     }
 
     #[test]

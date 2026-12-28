@@ -10,7 +10,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
+use sea_orm::{
+    ConnectionTrait, DatabaseConnection, DbBackend, Statement, Value,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::error::MyError;
@@ -19,7 +21,7 @@ use crate::sync::media::{
     is_managed_media_path, missing_media, referenced_media,
     referenced_media_set, safe_media_path, store_media,
 };
-use crate::sync::{local_device_id, sha256_hex};
+use crate::sync::{local_device_id, local_device_labels, sha256_hex};
 
 /// Protokoll-Version; weicht sie ab, wird nicht synchronisiert.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -32,6 +34,11 @@ pub struct DigestRequest {
     pub migration_version: Option<String>,
     pub protocol_version: u32,
     pub vector: BTreeMap<String, i64>,
+    /// Anzeige-Labels des Absenders (ältere Peers senden sie nicht).
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub platform: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +50,11 @@ pub struct DigestResponse {
     pub protocol_version: u32,
     pub vector: BTreeMap<String, i64>,
     pub error: Option<String>,
+    /// Anzeige-Labels des Antwortenden.
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub platform: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -140,6 +152,34 @@ fn gate(
     None
 }
 
+/// Frischt Name/Plattform einer gekoppelten Peer-Zeile auf.
+///
+/// Rein kosmetisch (Anzeigename); ein fehlender Wert überschreibt keinen
+/// bekannten. Unbekannte Geräte bleiben unberührt.
+async fn update_peer_labels(
+    db: &DatabaseConnection,
+    device_id: &str,
+    name: Option<&str>,
+    platform: Option<&str>,
+) -> Result<(), MyError> {
+    if name.is_none() && platform.is_none() {
+        return Ok(());
+    }
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Sqlite,
+        "UPDATE device SET name = COALESCE(?, name), \
+           platform = COALESCE(?, platform) \
+         WHERE device_id = ? AND is_local = 0",
+        [
+            name.map_or(Value::String(None), Value::from),
+            platform.map_or(Value::String(None), Value::from),
+            Value::from(device_id),
+        ],
+    ))
+    .await?;
+    Ok(())
+}
+
 /// Server-Antwort für `digest`: Versionen + eigene Vektor-Sicht, mit Gate.
 pub async fn digest_reply(
     db: &DatabaseConnection,
@@ -151,6 +191,19 @@ pub async fn digest_reply(
         req.protocol_version,
         req.migration_version.as_deref(),
     );
+    // Anzeigename/-plattform des Anrufers in seine Peer-Zeile (kosmetisch —
+    // `device_id` stammt aus dem Body, hat also keinen Sicherheitswert).
+    if let Err(e) = update_peer_labels(
+        db,
+        &req.device_id,
+        req.name.as_deref(),
+        req.platform.as_deref(),
+    )
+    .await
+    {
+        log::warn!("digest: peer labels not updated: {e}");
+    }
+    let (name, platform) = local_device_labels(db).await.unwrap_or_default();
     DigestResponse {
         device_id: local_device_id(db).await.unwrap_or_default(),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -158,6 +211,8 @@ pub async fn digest_reply(
         protocol_version: PROTOCOL_VERSION,
         vector: device_seen(db).await.unwrap_or_default(),
         error,
+        name,
+        platform,
     }
 }
 
@@ -217,6 +272,7 @@ pub async fn run_session<P: Peer>(
 ) -> Result<SessionReport, MyError> {
     let device_id = local_device_id(db).await?;
     let local_vector = device_seen(db).await?;
+    let (name, platform) = local_device_labels(db).await?;
 
     let digest = peer
         .digest(DigestRequest {
@@ -225,6 +281,8 @@ pub async fn run_session<P: Peer>(
             migration_version: local_migration(db).await?,
             protocol_version: PROTOCOL_VERSION,
             vector: local_vector.clone(),
+            name,
+            platform,
         })
         .await?;
     if let Some(msg) = digest.error {
@@ -232,6 +290,17 @@ pub async fn run_session<P: Peer>(
             blocked: Some(msg),
             ..Default::default()
         });
+    }
+    // Bestehende Paare bekommen Name/Plattform ohne erneutes Koppeln.
+    if let Err(e) = update_peer_labels(
+        db,
+        &digest.device_id,
+        digest.name.as_deref(),
+        digest.platform.as_deref(),
+    )
+    .await
+    {
+        log::warn!("digest: peer labels not updated: {e}");
     }
 
     let outgoing = to_send(db, &digest.vector).await?;
@@ -496,9 +565,109 @@ mod tests {
                 migration_version: Some("m0000_fake".to_string()),
                 protocol_version: PROTOCOL_VERSION,
                 vector: BTreeMap::new(),
+                name: None,
+                platform: None,
             },
         )
         .await;
         assert!(resp.error.is_some(), "Migrationsstand-Abweichung blockiert");
+    }
+
+    /// Peers älterer Versionen senden keine Labels — der Digest bleibt gültig.
+    #[test]
+    fn digest_request_without_labels_parses() {
+        let req: DigestRequest = serde_json::from_str(
+            r#"{"deviceId":"d","appVersion":"1","migrationVersion":null,
+                "protocolVersion":1,"vector":{}}"#,
+        )
+        .unwrap();
+        assert_eq!(req.name, None);
+        assert_eq!(req.platform, None);
+    }
+
+    /// Beide Seiten kennen die Gegenseite bereits (gekoppelt, ohne Namen).
+    async fn insert_peer(db: &DatabaseConnection, device_id: &str, fp: &str) {
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO device \
+               (device_id, public_key, is_local, local_seq, revoked) \
+             VALUES (?, ?, 0, 0, 0)",
+            [Value::from(device_id), Value::from(fp)],
+        ))
+        .await
+        .unwrap();
+    }
+
+    async fn set_local_labels(
+        db: &DatabaseConnection,
+        name: &str,
+        platform: &str,
+    ) {
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "UPDATE device SET name = ?, platform = ? WHERE is_local = 1",
+            [Value::from(name), Value::from(platform)],
+        ))
+        .await
+        .unwrap();
+    }
+
+    async fn peer_labels(
+        db: &DatabaseConnection,
+        device_id: &str,
+    ) -> (Option<String>, Option<String>) {
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "SELECT name, platform FROM device WHERE device_id = ?",
+                [Value::from(device_id)],
+            ))
+            .await
+            .unwrap();
+        rows.first()
+            .map(|r| {
+                (
+                    r.try_get_by_index(0).unwrap(),
+                    r.try_get_by_index(1).unwrap(),
+                )
+            })
+            .expect("device row")
+    }
+
+    /// Der Digest-Austausch verteilt Name/Plattform auf die Peer-Zeilen — in
+    /// beide Richtungen, ohne erneutes Koppeln.
+    #[tokio::test]
+    async fn digest_exchange_updates_peer_labels() {
+        let server = setup().await;
+        let client = setup().await;
+        let server_id = local_device_id(&server).await.unwrap();
+        let client_id = local_device_id(&client).await.unwrap();
+        insert_peer(&server, &client_id, "fp-client").await;
+        insert_peer(&client, &server_id, "fp-server").await;
+        set_local_labels(&client, "Näh-Laptop", "linux").await;
+        set_local_labels(&server, "Werkstatt-PC", "windows").await;
+
+        let peer = LocalPeer {
+            db: server.clone(),
+            dir: temp_dir("server"),
+        };
+        let report = run_session(&peer, &client, &temp_dir("client"))
+            .await
+            .unwrap();
+        assert!(report.blocked.is_none(), "{:?}", report.blocked);
+
+        assert_eq!(
+            peer_labels(&server, &client_id).await,
+            (Some("Näh-Laptop".to_string()), Some("linux".to_string())),
+            "Server kennt den Client-Namen"
+        );
+        assert_eq!(
+            peer_labels(&client, &server_id).await,
+            (
+                Some("Werkstatt-PC".to_string()),
+                Some("windows".to_string())
+            ),
+            "Client kennt den Server-Namen"
+        );
     }
 }

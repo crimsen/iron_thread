@@ -42,6 +42,8 @@ pub struct SyncServerInfo {
 pub struct PairedDevice {
     pub device_id: String,
     pub name: Option<String>,
+    /// `ios|android|linux|macos|windows` (sofern der Peer sie gemeldet hat).
+    pub platform: Option<String>,
     pub fingerprint: Option<String>,
     /// Nur direkt nach der Kopplung gesetzt (zum Abgleichen).
     pub sas: Option<String>,
@@ -283,16 +285,22 @@ pub async fn list_paired_devices(
         .await?;
     Ok(rows
         .into_iter()
-        .map(|d| PairedDevice {
-            sas: d
-                .public_key
-                .as_deref()
-                .map(|fp| pairing::sas(&our_fingerprint, fp)),
-            device_id: d.device_id,
-            name: d.name,
-            fingerprint: d.public_key,
-        })
+        .map(|d| paired_device(d, &our_fingerprint))
         .collect())
+}
+
+/// Gerätezeile → DTO (SAS aus dem eigenen + dem gepinnten Fingerprint).
+fn paired_device(d: device::Model, our_fingerprint: &str) -> PairedDevice {
+    PairedDevice {
+        sas: d
+            .public_key
+            .as_deref()
+            .map(|fp| pairing::sas(our_fingerprint, fp)),
+        device_id: d.device_id,
+        name: d.name,
+        platform: d.platform,
+        fingerprint: d.public_key,
+    }
 }
 
 /// Entfernt ein gekoppeltes Gerät.
@@ -356,11 +364,15 @@ pub async fn pair_begin(
     let ip = pairing::lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
     let addr = format!("{ip}:{port}");
     let our_id = crate::sync::local_device_id(&db_state.db).await?;
+    let (name, platform) =
+        crate::sync::local_device_labels(&db_state.db).await?;
     let payload = pairing::build_payload(&pairing::PairPayload {
         device_id: our_id,
         fingerprint: info.fingerprint.clone(),
         token,
         addr: addr.clone(),
+        name,
+        platform,
     });
     Ok(PairingTicket {
         payload,
@@ -382,13 +394,21 @@ pub async fn pair_accept(
     let our_identity = identity::load_or_create(&our_dir)?;
     let our_fingerprint = our_identity.fingerprint.clone();
     let our_id = crate::sync::local_device_id(&db_state.db).await?;
+    let (our_name, our_platform) =
+        crate::sync::local_device_labels(&db_state.db).await?;
 
     let sock: std::net::SocketAddr = payload.addr.parse().map_err(|_| {
         MyError::Validation(format!("bad address {}", payload.addr))
     })?;
     let peer = http::HttpPeer::new(&our_identity, &payload.fingerprint, sock)?;
     let response = peer
-        .pair(&payload.token, &our_id, &our_fingerprint, None)
+        .pair(
+            &payload.token,
+            &our_id,
+            &our_fingerprint,
+            our_name.as_deref(),
+            our_platform.as_deref(),
+        )
         .await?;
     if let Some(error) = response.error {
         return Err(MyError::Validation(error));
@@ -404,12 +424,17 @@ pub async fn pair_accept(
         ));
     }
 
-    // Den Anzeigenden in die eigene Allowlist aufnehmen (mit Adresse).
+    // Den Anzeigenden in die eigene Allowlist aufnehmen (mit Adresse + Labels).
+    // Ein alter Code ohne Labels fällt auf die Antwort des Anzeigenden zurück.
+    let name = payload.name.as_deref().or(response.name.as_deref());
+    let platform = payload.platform.as_deref().or(response.platform.as_deref());
     remember_paired_device(
         &db_state.db,
         &payload.device_id,
         &payload.fingerprint,
         &payload.addr,
+        name,
+        platform,
     )
     .await?;
 
@@ -418,7 +443,8 @@ pub async fn pair_accept(
 
     Ok(PairedDevice {
         device_id: payload.device_id,
-        name: None,
+        name: name.map(str::to_string),
+        platform: platform.map(str::to_string),
         fingerprint: Some(payload.fingerprint),
         sas: Some(response.sas),
     })
@@ -426,8 +452,8 @@ pub async fn pair_accept(
 
 /// Nimmt ein gekoppeltes Gerät in die Allowlist auf.
 ///
-/// Ein bestehender Pin wird nie überschrieben: nur Adresse/Name einer bereits
-/// bekannten, identischen Kopplung werden aufgefrischt. Ein abweichendes
+/// Ein bestehender Pin wird nie überschrieben: nur Adresse/Name/Plattform einer
+/// bereits bekannten, identischen Kopplung werden aufgefrischt. Ein abweichendes
 /// Zertifikat, dasselbe Zertifikat unter anderer Geräte-ID oder ein
 /// entkoppeltes Gerät werden abgelehnt (wie serverseitig beim Koppeln).
 async fn remember_paired_device(
@@ -435,6 +461,8 @@ async fn remember_paired_device(
     device_id: &str,
     fingerprint: &str,
     address: &str,
+    name: Option<&str>,
+    platform: Option<&str>,
 ) -> Result<(), MyError> {
     if let Some(message) =
         http::pairing_conflict(db, device_id, fingerprint).await?
@@ -444,13 +472,18 @@ async fn remember_paired_device(
     db.execute_raw(Statement::from_sql_and_values(
         DbBackend::Sqlite,
         "INSERT INTO device \
-           (device_id, public_key, address, is_local, local_seq, revoked) \
-         VALUES (?, ?, ?, 0, 0, 0) \
-         ON CONFLICT(device_id) DO UPDATE SET address = excluded.address",
+           (device_id, public_key, address, name, platform, is_local, local_seq, revoked) \
+         VALUES (?, ?, ?, ?, ?, 0, 0, 0) \
+         ON CONFLICT(device_id) DO UPDATE SET \
+           address = excluded.address, \
+           name = COALESCE(excluded.name, name), \
+           platform = COALESCE(excluded.platform, platform)",
         [
             Value::from(device_id),
             Value::from(fingerprint),
             Value::from(address),
+            name.map_or(Value::String(None), Value::from),
+            platform.map_or(Value::String(None), Value::from),
         ],
     ))
     .await?;
@@ -518,12 +551,26 @@ mod tests {
     #[tokio::test]
     async fn repeated_pair_accept_keeps_the_pin() {
         let db = test_db().await;
-        remember_paired_device(&db, "did-1", "fp-1", "192.168.1.5:42719")
-            .await
-            .unwrap();
-        remember_paired_device(&db, "did-1", "fp-1", "192.168.1.7:42719")
-            .await
-            .unwrap();
+        remember_paired_device(
+            &db,
+            "did-1",
+            "fp-1",
+            "192.168.1.5:42719",
+            Some("Handy"),
+            Some("android"),
+        )
+        .await
+        .unwrap();
+        remember_paired_device(
+            &db,
+            "did-1",
+            "fp-1",
+            "192.168.1.7:42719",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             pin(&db, "did-1").await,
             (
@@ -533,15 +580,28 @@ mod tests {
             "Adresse aufgefrischt, Pin unverändert"
         );
 
-        let error =
-            remember_paired_device(&db, "did-1", "fp-2", "192.168.1.8:42719")
-                .await
-                .unwrap_err();
+        let error = remember_paired_device(
+            &db,
+            "did-1",
+            "fp-2",
+            "192.168.1.8:42719",
+            None,
+            None,
+        )
+        .await
+        .unwrap_err();
         assert!(error.to_string().contains("Zertifikat"), "{error}");
         assert!(
-            remember_paired_device(&db, "did-2", "fp-1", "192.168.1.9:42719")
-                .await
-                .is_err(),
+            remember_paired_device(
+                &db,
+                "did-2",
+                "fp-1",
+                "192.168.1.9:42719",
+                None,
+                None
+            )
+            .await
+            .is_err(),
             "Zertifikat gehört bereits zu einem anderen Gerät"
         );
         assert_eq!(
@@ -552,5 +612,27 @@ mod tests {
             ),
             "abgelehnte Kopplung ändert nichts"
         );
+    }
+
+    /// Die Geräteliste liefert den gemeldeten Namen + die Plattform.
+    #[tokio::test]
+    async fn paired_device_exposes_name_and_platform() {
+        let db = test_db().await;
+        remember_paired_device(
+            &db,
+            "did-1",
+            "fp-1",
+            "192.168.1.5:42719",
+            Some("Handy"),
+            Some("android"),
+        )
+        .await
+        .unwrap();
+        let model =
+            Device::find_by_id("did-1").one(&db).await.unwrap().unwrap();
+        let dto = paired_device(model, "eigener-fp");
+        assert_eq!(dto.name.as_deref(), Some("Handy"));
+        assert_eq!(dto.platform.as_deref(), Some("android"));
+        assert!(dto.sas.is_some());
     }
 }

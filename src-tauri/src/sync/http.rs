@@ -210,6 +210,9 @@ pub struct PairRequest {
     pub device_id: String,
     pub fingerprint: String,
     pub name: Option<String>,
+    /// Fehlt bei Anfragen älterer Versionen.
+    #[serde(default)]
+    pub platform: Option<String>,
 }
 
 /// Antwort auf eine Kopplungs-Anfrage (Identity des Anzeigenden + SAS).
@@ -220,6 +223,11 @@ pub struct PairResponse {
     pub fingerprint: String,
     pub sas: String,
     pub error: Option<String>,
+    /// Anzeige-Labels des Antwortenden (für Codes ohne `name`/`platform`).
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub platform: Option<String>,
 }
 
 impl PairResponse {
@@ -229,6 +237,8 @@ impl PairResponse {
             fingerprint: state.fingerprint.clone(),
             sas: String::new(),
             error: Some(message),
+            name: None,
+            platform: None,
         }
     }
 }
@@ -327,17 +337,24 @@ async fn pair_handler(
         Some(n) => Value::from(n.as_str()),
         None => Value::String(None),
     };
+    let platform_value = match &req.platform {
+        Some(p) => Value::from(p.as_str()),
+        None => Value::String(None),
+    };
     let result = state
         .db
         .execute_raw(Statement::from_sql_and_values(
             DbBackend::Sqlite,
             "INSERT INTO device \
-               (device_id, name, public_key, is_local, local_seq, revoked) \
-             VALUES (?, ?, ?, 0, 0, 0) \
-             ON CONFLICT(device_id) DO UPDATE SET name = excluded.name",
+               (device_id, name, platform, public_key, is_local, local_seq, revoked) \
+             VALUES (?, ?, ?, ?, 0, 0, 0) \
+             ON CONFLICT(device_id) DO UPDATE SET \
+               name = COALESCE(excluded.name, name), \
+               platform = COALESCE(excluded.platform, platform)",
             [
                 Value::from(req.device_id.as_str()),
                 name_value,
+                platform_value,
                 Value::from(peer.as_str()),
             ],
         ))
@@ -348,11 +365,29 @@ async fn pair_handler(
 
     log::info!("pairing accepted: device {}", req.device_id);
     let our_id = local_device_id(&state.db).await.unwrap_or_default();
+    let sas = pairing::sas(&state.fingerprint, &peer);
+    // Der Anzeigende erfährt so vom erfolgreichen Scan (ohne Token).
+    if let Some(app) = &state.app {
+        let _ = app.emit(
+            "pairing-completed",
+            serde_json::json!({
+                "deviceId": req.device_id,
+                "name": req.name,
+                "platform": req.platform,
+                "sas": sas,
+            }),
+        );
+    }
+    let (name, platform) = crate::sync::local_device_labels(&state.db)
+        .await
+        .unwrap_or_default();
     Json(PairResponse {
         device_id: our_id,
         fingerprint: state.fingerprint.clone(),
-        sas: pairing::sas(&state.fingerprint, &peer),
+        sas,
         error: None,
+        name,
+        platform,
     })
 }
 
@@ -458,12 +493,14 @@ impl HttpPeer {
         device_id: &str,
         fingerprint: &str,
         name: Option<&str>,
+        platform: Option<&str>,
     ) -> Result<PairResponse, MyError> {
         let body = serde_json::to_vec(&serde_json::json!({
             "token": token,
             "deviceId": device_id,
             "fingerprint": fingerprint,
             "name": name,
+            "platform": platform,
         }))
         .map_err(|e| MyError::Validation(e.to_string()))?;
         let resp = self
@@ -654,6 +691,17 @@ mod tests {
         Some((token.to_string(), now_ms() + pairing::TOKEN_TTL_MS))
     }
 
+    /// Anfragen älterer Versionen (ohne `platform`) bleiben gültig.
+    #[test]
+    fn pair_request_without_platform_parses() {
+        let req: PairRequest = serde_json::from_str(
+            r#"{"token":"t","deviceId":"d","fingerprint":"f","name":"Handy"}"#,
+        )
+        .unwrap();
+        assert_eq!(req.name.as_deref(), Some("Handy"));
+        assert_eq!(req.platform, None);
+    }
+
     fn digest_request() -> DigestRequest {
         DigestRequest {
             device_id: "client-device".to_string(),
@@ -661,6 +709,8 @@ mod tests {
             migration_version: None,
             protocol_version: PROTOCOL_VERSION,
             vector: Default::default(),
+            name: None,
+            platform: None,
         }
     }
 
@@ -785,7 +835,13 @@ mod tests {
         let peer =
             HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
         let response = peer
-            .pair(&token, "peer-device", &client_id.fingerprint, Some("Handy"))
+            .pair(
+                &token,
+                "peer-device",
+                &client_id.fingerprint,
+                Some("Handy"),
+                Some("android"),
+            )
             .await
             .unwrap();
         assert!(response.error.is_none(), "{:?}", response.error);
@@ -799,7 +855,8 @@ mod tests {
         let rows = server_db
             .query_all_raw(Statement::from_sql_and_values(
                 DbBackend::Sqlite,
-                "SELECT public_key, name FROM device WHERE device_id = 'peer-device'",
+                "SELECT public_key, name, platform FROM device \
+                 WHERE device_id = 'peer-device'",
                 [],
             ))
             .await
@@ -809,6 +866,12 @@ mod tests {
         assert_eq!(pinned.as_deref(), Some(client_id.fingerprint.as_str()));
         let name: Option<String> = rows[0].try_get_by_index(1).unwrap();
         assert_eq!(name.as_deref(), Some("Handy"));
+        let platform: Option<String> = rows[0].try_get_by_index(2).unwrap();
+        assert_eq!(platform.as_deref(), Some("android"));
+        // Die Antwort trägt die eigenen Labels (`app` ist im Test `None`, also
+        // kein `pairing-completed`-Event).
+        assert_eq!(response.device_id.len(), 36, "eigene Geräte-ID");
+        assert!(response.platform.is_some(), "Plattform in der Antwort");
     }
 
     /// Das Kopplungs-Token ist einmalig.
@@ -824,13 +887,13 @@ mod tests {
         let peer =
             HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
         let first = peer
-            .pair(&token, "peer-device", &client_id.fingerprint, None)
+            .pair(&token, "peer-device", &client_id.fingerprint, None, None)
             .await
             .unwrap();
         assert!(first.error.is_none(), "{:?}", first.error);
 
         let second = peer
-            .pair(&token, "peer-device", &client_id.fingerprint, None)
+            .pair(&token, "peer-device", &client_id.fingerprint, None, None)
             .await
             .unwrap();
         assert!(second.error.is_some(), "Token ist verbraucht");
@@ -850,7 +913,7 @@ mod tests {
         let peer =
             HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
         let response = peer
-            .pair(&token, "peer-device", &client_id.fingerprint, None)
+            .pair(&token, "peer-device", &client_id.fingerprint, None, None)
             .await
             .unwrap();
         assert!(response.error.is_some(), "{:?}", response.error);
@@ -869,7 +932,7 @@ mod tests {
         let peer =
             HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
         let response = peer
-            .pair(&token, "peer-device", "fremder-fingerprint", None)
+            .pair(&token, "peer-device", "fremder-fingerprint", None, None)
             .await
             .unwrap();
         assert!(response.error.is_some(), "{:?}", response.error);

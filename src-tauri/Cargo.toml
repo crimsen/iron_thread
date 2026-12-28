@@ -65,15 +65,18 @@ base64 = "0.23.1"
 mdns-sd = "0.23.1"
 # Interface enumeration to pick the real LAN address (not VPN) for pairing/mDNS.
 if-addrs = "0.15"
+# Robust URL encoding of the pairing QR payload (query-string serializer/parser).
+url = "2"
 
 # Native "Save as" dialog for the desktop backup export. Desktop-only: mobile keeps
 # the existing cache + share-sheet flow and must not pull in rfd/GTK.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-dialog = "2"
 
-# O_NONBLOCK for opening the desktop restore source (a FIFO must not block while the
-# restore lock is held). Already in the lock via tauri; desktop-Unix only.
-[target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
+# `gethostname` for the local device name (all unix, incl. Android/iOS) and O_NONBLOCK
+# for opening the desktop restore source (a FIFO must not block while the restore lock
+# is held). Already in the lock via tauri.
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 # On-device testing uses `cargo tauri android dev`, which builds the dev profile. Without

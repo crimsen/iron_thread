@@ -102,6 +102,26 @@ pub async fn local_device_id<C: ConnectionTrait>(
     Ok(row.try_get_by_index(0)?)
 }
 
+/// Die Anzeige-Labels (Name, Plattform) der lokalen Gerätezeile.
+///
+/// Leer, solange keine lokale Zeile existiert — sie dienen nur der Anzeige auf
+/// der Gegenseite.
+pub async fn local_device_labels<C: ConnectionTrait>(
+    db: &C,
+) -> Result<(Option<String>, Option<String>), MyError> {
+    let rows = db
+        .query_all_raw(Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT name, platform FROM device WHERE is_local = 1 LIMIT 1"
+                .to_owned(),
+        ))
+        .await?;
+    let Some(row) = rows.into_iter().next() else {
+        return Ok((None, None));
+    };
+    Ok((row.try_get_by_index(0)?, row.try_get_by_index(1)?))
+}
+
 /// Erhöht und liefert den lokalen Änderungszähler (monoton, persistiert).
 pub async fn next_local_seq<C: ConnectionTrait>(
     db: &C,

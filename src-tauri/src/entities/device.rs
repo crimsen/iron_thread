@@ -35,6 +35,7 @@ pub struct Model {
     pub last_seen: Option<i64>,
     pub revoked: bool,
     pub address: Option<String>,
+    pub platform: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -47,6 +48,7 @@ pub enum Column {
     LastSeen,
     Revoked,
     Address,
+    Platform,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -76,6 +78,7 @@ impl ColumnTrait for Column {
             Self::LastSeen => ColumnType::BigInteger.def().null(),
             Self::Revoked => ColumnType::Boolean.def(),
             Self::Address => ColumnType::String(StringLen::None).def().null(),
+            Self::Platform => ColumnType::String(StringLen::None).def().null(),
         }
     }
 }
