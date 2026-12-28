@@ -15,7 +15,10 @@ use crate::entities::{
     fabric, fabric_x_project, file, pattern_x_project, project,
 };
 use migration::OnConflict;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter,
+    TransactionTrait,
+};
 use sea_orm::{
     ActiveValue::{NotSet, Set},
     DbConn, FromQueryResult,
@@ -27,8 +30,8 @@ use tauri::AppHandle;
 use crate::{
     error::MyError,
     utils::fotos::{
-        create_file_record, create_image_preview, relativize_path,
-        remove_file_from_disk, resolve_path,
+        create_image_preview, relativize_path, remove_file_from_disk,
+        resolve_path,
     },
 };
 
@@ -264,181 +267,299 @@ impl ProjectDTO {
     }
 
     /// Save a project: insert/update, manage photos, fabrics, and patterns.
+    ///
+    /// Läuft in einer Transaktion (Datenänderung + Sync-Aufzeichnung atomar). Der
+    /// Dateisystem-/Pfadteil bleibt hier; der DB-Kern {@link apply_project} ist
+    /// AppHandle-frei und in-memory testbar.
     pub async fn save_project(
         self,
         db: &DbConn,
         app: &AppHandle,
     ) -> Result<Self, MyError> {
-        let mut active_model: project::ActiveModel = self.clone().into();
         log::debug!("save project");
 
-        let is_new = active_model.id == NotSet;
-        if is_new {
-            active_model.id = Set(crate::utils::new_uuid());
-        }
-        let saved_project = if is_new {
-            active_model.insert(db).await?
+        let is_new = self.id.is_empty();
+        let final_id = if is_new {
+            crate::utils::new_uuid()
         } else {
-            active_model.update(db).await?
+            self.id.clone()
         };
-        let final_id = saved_project.id;
 
-        // Handle new photos: originals were already written to disk by the frontend.
-        let mut new_photo_paths: Vec<String> = vec![];
-        for path in self.new_foto_paths.clone() {
-            let preview = create_image_preview(&path);
-            let file_model =
-                create_file_record(&path, preview.as_deref(), db, app).await?;
-            // Link file to project: set project_id on the file record
-            let mut file_active: file::ActiveModel = file_model.into();
-            file_active.project_id = Set(Some(final_id.clone()));
-            // First photo is main, rest are not
-            file_active.is_main = Set(new_photo_paths.is_empty());
-            let saved_file = file_active.update(db).await?;
-            new_photo_paths.push(saved_file.path);
-        }
-
-        // Remove files that are in the DB but no longer referenced in foto_paths.
-        // Run for existing projects (id >= 0) even when all photos were removed,
-        // and for brand-new projects that brought photos.
-        if !self.id.is_empty() || !new_photo_paths.is_empty() {
-            let db_files: Vec<file::Model> = File::find()
-                .filter(file::Column::ProjectId.eq(final_id.clone()))
-                .all(db)
-                .await?;
-            // Collect all paths that should be kept (relative, comparable to the DB).
-            let mut keep_paths: Vec<String> = self
-                .foto_paths
-                .iter()
-                .map(|p| relativize_path(app, p))
-                .collect();
-            keep_paths.extend(new_photo_paths);
-
-            for db_file in &db_files {
-                if !keep_paths.contains(&db_file.path) {
-                    // Remove original + preview from disk
-                    remove_file_from_disk(&resolve_path(app, &db_file.path));
-                    if let Some(preview) = &db_file.preview_path {
-                        remove_file_from_disk(&resolve_path(app, preview));
-                    }
-                    // Delete DB record using Entity::delete (ActiveModelTrait Method in scope)
-                    let file_active: file::ActiveModel = db_file.clone().into();
-                    file::Entity::delete(file_active).exec(db).await?;
-                    log::debug!(
-                        "save_project: deleted orphaned file {}",
-                        db_file.path
-                    );
-                }
-            }
-        }
-
-        // Sync fabrics (fabric_x_project)
-        if !self.id.is_empty() {
-            let current_relations = FabricXProject::find()
-                .filter(fabric_x_project::Column::ProjectId.eq(self.id.clone()))
-                .all(db)
-                .await?;
-            let to_delete: Vec<String> = current_relations
-                .iter()
-                .filter_map(|f| {
-                    if !self
-                        .fabrics
-                        .iter()
-                        .any(|nf| nf.fabric_id == f.fabric_id)
-                    {
-                        Some(f.fabric_id.clone())
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            if !to_delete.is_empty() {
-                FabricXProject::delete_many()
-                    .filter(
-                        fabric_x_project::Column::ProjectId.eq(self.id.clone()),
-                    )
-                    .filter(fabric_x_project::Column::FabricId.is_in(to_delete))
-                    .exec(db)
-                    .await?;
-            }
-        }
-        for f in &self.fabrics {
-            let model = fabric_x_project::ActiveModel {
-                fabric_id: Set(f.fabric_id.clone()),
-                project_id: Set(final_id.clone()),
-                fabric_length: Set(f.length),
-            };
-            FabricXProject::insert(model)
-                .on_conflict(
-                    OnConflict::columns([
-                        fabric_x_project::Column::ProjectId,
-                        fabric_x_project::Column::FabricId,
-                    ])
-                    .update_column(fabric_x_project::Column::FabricLength)
-                    .to_owned(),
+        // Neue Fotos: Vorschau erzeugen und Pfade relativieren (unverändert).
+        let new_photos: Vec<(String, Option<String>)> = self
+            .new_foto_paths
+            .iter()
+            .map(|abs| {
+                let preview_abs = create_image_preview(abs);
+                (
+                    relativize_path(app, abs),
+                    preview_abs.map(|p| relativize_path(app, &p)),
                 )
-                .exec(db)
-                .await?;
-        }
+            })
+            .collect();
+        let keep_photos: Vec<String> = self
+            .foto_paths
+            .iter()
+            .map(|p| relativize_path(app, p))
+            .collect();
 
-        // Sync patterns (pattern_x_project)
-        if !self.id.is_empty() {
-            let current_patterns = PatternXProject::find()
-                .filter(
-                    pattern_x_project::Column::ProjectId.eq(self.id.clone()),
-                )
-                .all(db)
-                .await?;
-            let to_delete_patterns: Vec<String> = current_patterns
+        let input = ProjectSave {
+            id: final_id.clone(),
+            is_new,
+            existed: !is_new,
+            name: self.name.clone(),
+            size: self.size,
+            notes: self.notes.clone(),
+            new_photos,
+            keep_photos,
+            fabrics: self
+                .fabrics
                 .iter()
-                .filter_map(|p| {
-                    if !self
-                        .patterns
-                        .iter()
-                        .any(|np| np.pattern_id == p.pattern_id)
-                    {
-                        Some(p.pattern_id.clone())
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            if !to_delete_patterns.is_empty() {
-                PatternXProject::delete_many()
-                    .filter(
-                        pattern_x_project::Column::ProjectId
-                            .eq(self.id.clone()),
-                    )
-                    .filter(
-                        pattern_x_project::Column::PatternId
-                            .is_in(to_delete_patterns),
-                    )
-                    .exec(db)
-                    .await?;
-            }
-        }
-        for p in &self.patterns {
-            let model = pattern_x_project::ActiveModel {
-                pattern_id: Set(p.pattern_id.clone()),
-                project_id: Set(final_id.clone()),
-                size: Set(p.size.clone()),
-            };
-            PatternXProject::insert(model)
-                .on_conflict(
-                    OnConflict::columns([
-                        pattern_x_project::Column::ProjectId,
-                        pattern_x_project::Column::PatternId,
-                    ])
-                    .update_column(pattern_x_project::Column::Size)
-                    .to_owned(),
-                )
-                .exec(db)
-                .await?;
+                .map(|f| (f.fabric_id.clone(), f.length))
+                .collect(),
+            patterns: self
+                .patterns
+                .iter()
+                .map(|p| (p.pattern_id.clone(), p.size.clone()))
+                .collect(),
+        };
+
+        let txn = db.begin().await?;
+        let (_saved, to_remove) = apply_project(&txn, input).await?;
+        txn.commit().await?;
+
+        // Entfernte Fotos erst nach dem Commit von der Platte löschen.
+        for relative in to_remove {
+            remove_file_from_disk(&resolve_path(app, &relative));
         }
 
         ProjectDTO::find_by_id(db, final_id).await
     }
 }
+/// Eingaben für den AppHandle-freien DB-Teil des Projekt-Speicherns.
+///
+/// Alle Pfade sind **relativ** zum App-Datenverzeichnis.
+pub(crate) struct ProjectSave {
+    pub id: String,
+    pub is_new: bool,
+    pub existed: bool,
+    pub name: String,
+    pub size: Option<i32>,
+    pub notes: Option<String>,
+    /// (relativer Originalpfad, relativer Vorschaupfad)
+    pub new_photos: Vec<(String, Option<String>)>,
+    pub keep_photos: Vec<String>,
+    /// (fabric_id, Länge)
+    pub fabrics: Vec<(String, Option<f32>)>,
+    /// (pattern_id, Größe)
+    pub patterns: Vec<(String, Option<String>)>,
+}
+
+/// Kanonischer Hash der semantischen Felder eines Projekts.
+fn project_content_hash(model: &project::Model) -> String {
+    crate::sync::content_hash(&serde_json::json!({
+        "name": model.name,
+        "size": model.size,
+        "notes": model.notes,
+    }))
+}
+
+/// DB-Teil des Projekt-Speicherns, AppHandle-frei (in-memory testbar).
+///
+/// Liefert die **relativen** Pfade der Dateien zurück, die der Aufrufer nach dem
+/// Commit von der Platte entfernt.
+pub(crate) async fn apply_project<C: ConnectionTrait>(
+    db: &C,
+    input: ProjectSave,
+) -> Result<(project::Model, Vec<String>), MyError> {
+    let active = project::ActiveModel {
+        id: Set(input.id.clone()),
+        name: Set(input.name),
+        size: Set(input.size),
+        notes: Set(input.notes.filter(|s| !s.trim().is_empty())),
+    };
+    let saved = if input.is_new {
+        active.insert(db).await?
+    } else {
+        active.update(db).await?
+    };
+    let final_id = saved.id.clone();
+    crate::sync::record_change(
+        db,
+        "project",
+        &final_id,
+        &project_content_hash(&saved),
+    )
+    .await?;
+
+    // Neue Fotos anlegen; das erste neue ist das Hauptfoto (wie bisher).
+    let mut new_photo_paths: Vec<String> = vec![];
+    let mut to_remove: Vec<String> = vec![];
+    for (index, (rel, preview)) in input.new_photos.into_iter().enumerate() {
+        let new_file = file::ActiveModel {
+            id: Set(crate::utils::new_uuid()),
+            path: Set(rel),
+            preview_path: Set(preview),
+            display_name: Set(None),
+            pattern_id: Set(None),
+            fabric_id: Set(None),
+            project_id: Set(Some(final_id.clone())),
+            is_main: Set(index == 0),
+        };
+        let saved_file = new_file.insert(db).await?;
+        crate::sync::record_change(
+            db,
+            "file",
+            &saved_file.id,
+            &crate::sync::file_content_hash(&saved_file),
+        )
+        .await?;
+        new_photo_paths.push(saved_file.path);
+    }
+
+    // Fotos entfernen, die nicht mehr in der Behalten-Liste stehen.
+    if input.existed || !new_photo_paths.is_empty() {
+        let db_files: Vec<file::Model> = File::find()
+            .filter(file::Column::ProjectId.eq(final_id.clone()))
+            .all(db)
+            .await?;
+        let mut keep = input.keep_photos.clone();
+        keep.extend(new_photo_paths.iter().cloned());
+        for db_file in &db_files {
+            if !keep.contains(&db_file.path) {
+                to_remove.push(db_file.path.clone());
+                if let Some(p) = &db_file.preview_path {
+                    to_remove.push(p.clone());
+                }
+                let file_active: file::ActiveModel = db_file.clone().into();
+                file::Entity::delete(file_active).exec(db).await?;
+                crate::sync::mark_deleted(db, "file", &db_file.id).await?;
+            }
+        }
+    }
+
+    // Stoff-Verknüpfungen.
+    if input.existed {
+        let current = FabricXProject::find()
+            .filter(fabric_x_project::Column::ProjectId.eq(final_id.clone()))
+            .all(db)
+            .await?;
+        let to_delete: Vec<String> = current
+            .iter()
+            .filter(|f| !input.fabrics.iter().any(|(id, _)| id == &f.fabric_id))
+            .map(|f| f.fabric_id.clone())
+            .collect();
+        if !to_delete.is_empty() {
+            FabricXProject::delete_many()
+                .filter(
+                    fabric_x_project::Column::ProjectId.eq(final_id.clone()),
+                )
+                .filter(
+                    fabric_x_project::Column::FabricId.is_in(to_delete.clone()),
+                )
+                .exec(db)
+                .await?;
+            for fabric_id in &to_delete {
+                crate::sync::mark_deleted(
+                    db,
+                    "fabric_x_project",
+                    &format!("{fabric_id}|{final_id}"),
+                )
+                .await?;
+            }
+        }
+    }
+    for (fabric_id, length) in &input.fabrics {
+        let model = fabric_x_project::ActiveModel {
+            fabric_id: Set(fabric_id.clone()),
+            project_id: Set(final_id.clone()),
+            fabric_length: Set(*length),
+        };
+        FabricXProject::insert(model)
+            .on_conflict(
+                OnConflict::columns([
+                    fabric_x_project::Column::ProjectId,
+                    fabric_x_project::Column::FabricId,
+                ])
+                .update_column(fabric_x_project::Column::FabricLength)
+                .to_owned(),
+            )
+            .exec(db)
+            .await?;
+        crate::sync::record_change(
+            db,
+            "fabric_x_project",
+            &format!("{fabric_id}|{final_id}"),
+            &crate::sync::content_hash(
+                &serde_json::json!({ "fabricLength": length }),
+            ),
+        )
+        .await?;
+    }
+
+    // Muster-Verknüpfungen.
+    if input.existed {
+        let current = PatternXProject::find()
+            .filter(pattern_x_project::Column::ProjectId.eq(final_id.clone()))
+            .all(db)
+            .await?;
+        let to_delete: Vec<String> = current
+            .iter()
+            .filter(|p| {
+                !input.patterns.iter().any(|(id, _)| id == &p.pattern_id)
+            })
+            .map(|p| p.pattern_id.clone())
+            .collect();
+        if !to_delete.is_empty() {
+            PatternXProject::delete_many()
+                .filter(
+                    pattern_x_project::Column::ProjectId.eq(final_id.clone()),
+                )
+                .filter(
+                    pattern_x_project::Column::PatternId
+                        .is_in(to_delete.clone()),
+                )
+                .exec(db)
+                .await?;
+            for pattern_id in &to_delete {
+                crate::sync::mark_deleted(
+                    db,
+                    "pattern_x_project",
+                    &format!("{pattern_id}|{final_id}"),
+                )
+                .await?;
+            }
+        }
+    }
+    for (pattern_id, size) in &input.patterns {
+        let model = pattern_x_project::ActiveModel {
+            pattern_id: Set(pattern_id.clone()),
+            project_id: Set(final_id.clone()),
+            size: Set(size.clone()),
+        };
+        PatternXProject::insert(model)
+            .on_conflict(
+                OnConflict::columns([
+                    pattern_x_project::Column::ProjectId,
+                    pattern_x_project::Column::PatternId,
+                ])
+                .update_column(pattern_x_project::Column::Size)
+                .to_owned(),
+            )
+            .exec(db)
+            .await?;
+        crate::sync::record_change(
+            db,
+            "pattern_x_project",
+            &format!("{pattern_id}|{final_id}"),
+            &crate::sync::content_hash(&serde_json::json!({ "size": size })),
+        )
+        .await?;
+    }
+
+    Ok((saved, to_remove))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -713,5 +834,122 @@ mod tests {
             Some("women:50"),
             "pattern re-save must not overwrite the chosen project size"
         );
+    }
+}
+
+/// In-memory-Tests für den AppHandle-freien DB-Kern (Aufgabe 3, Option B).
+#[cfg(test)]
+mod sync_tests {
+    use super::*;
+    use migration::MigratorTrait;
+    use sea_orm::{ConnectOptions, Database, DatabaseConnection};
+
+    async fn setup() -> DatabaseConnection {
+        let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
+        opt.max_connections(1);
+        let db = Database::connect(opt).await.unwrap();
+        migration::Migrator::up(&db, None).await.unwrap();
+        crate::database::ensure_local_device(&db).await.unwrap();
+        db
+    }
+
+    fn base(id: &str, is_new: bool, existed: bool) -> ProjectSave {
+        ProjectSave {
+            id: id.to_string(),
+            is_new,
+            existed,
+            name: "Kleid".to_string(),
+            size: None,
+            notes: None,
+            new_photos: vec![],
+            keep_photos: vec![],
+            fabrics: vec![],
+            patterns: vec![],
+        }
+    }
+
+    /// Anlegen mit Foto: Datei-Zeile mit relativem Pfad, Projekt und Foto werden
+    /// als Änderung aufgezeichnet.
+    #[tokio::test]
+    async fn creates_project_with_photo_and_records_changes() {
+        let db = setup().await;
+        let mut input = base("p1", true, false);
+        input.new_photos = vec![(
+            "project/x.jpg".to_string(),
+            Some("project/x.preview.jpg".to_string()),
+        )];
+        let (model, to_remove) = apply_project(&db, input).await.unwrap();
+        assert_eq!(model.id, "p1");
+        assert!(to_remove.is_empty());
+
+        let photo = File::find()
+            .filter(file::Column::ProjectId.eq(Some("p1".to_string())))
+            .one(&db)
+            .await
+            .unwrap()
+            .expect("photo row");
+        assert_eq!(photo.path, "project/x.jpg");
+        assert_eq!(
+            photo.preview_path.as_deref(),
+            Some("project/x.preview.jpg")
+        );
+        assert!(photo.is_main, "erstes Foto ist das Hauptfoto");
+        assert!(!crate::sync::vector_of(&db, "project", "p1")
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(!crate::sync::vector_of(&db, "file", &photo.id)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    /// Verknüpfungen: anlegen wird aufgezeichnet; entfernte Verknüpfungen bekommen
+    /// einen Grabstein.
+    #[tokio::test]
+    async fn records_links_and_tombstones_removed_ones() {
+        let db = setup().await;
+        db.execute_unprepared(
+            "INSERT INTO fabric (id, name) VALUES ('f1', 'F')",
+        )
+        .await
+        .unwrap();
+        db.execute_unprepared(
+            "INSERT INTO pattern (id, name) VALUES ('m1', 'M')",
+        )
+        .await
+        .unwrap();
+
+        let mut create = base("p1", true, false);
+        create.fabrics = vec![("f1".to_string(), Some(1.0))];
+        create.patterns = vec![("m1".to_string(), Some("M".to_string()))];
+        apply_project(&db, create).await.unwrap();
+
+        assert!(!crate::sync::vector_of(&db, "fabric_x_project", "f1|p1")
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(!crate::sync::vector_of(&db, "pattern_x_project", "m1|p1")
+            .await
+            .unwrap()
+            .is_empty());
+
+        // Beide Verknüpfungen entfernen.
+        let mut empty = base("p1", false, true);
+        empty.name = "Kleid".to_string();
+        apply_project(&db, empty).await.unwrap();
+
+        assert!(FabricXProject::find()
+            .filter(fabric_x_project::Column::ProjectId.eq("p1".to_string()))
+            .all(&db)
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(PatternXProject::find()
+            .filter(pattern_x_project::Column::ProjectId.eq("p1".to_string()))
+            .all(&db)
+            .await
+            .unwrap()
+            .is_empty());
     }
 }
