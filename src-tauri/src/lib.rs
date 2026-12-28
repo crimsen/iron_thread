@@ -32,6 +32,7 @@ pub fn run() {
         .manage(commands::opened_file_commands::OpenedFiles::default())
         .manage(commands::sync_commands::SyncServer::default())
         .manage(commands::sync_commands::PairingState::default())
+        .manage(commands::sync_commands::DiscoveryState::default())
         .plugin(
             tauri_plugin_log::Builder::default()
                 .targets([
@@ -140,6 +141,7 @@ pub fn run() {
             commands::sync_commands::pair_accept,
             commands::sync_commands::pair_qr_png,
             commands::sync_commands::decode_qr,
+            commands::sync_commands::discover_peers,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -154,6 +156,15 @@ pub fn run() {
             ))]
             if let tauri::RunEvent::Opened { urls } = _event {
                 commands::opened_file_commands::stage_opened_urls(_app, urls);
+            }
+            // mDNS sauber abmelden.
+            if let tauri::RunEvent::Exit = _event {
+                let state =
+                    _app.state::<commands::sync_commands::DiscoveryState>();
+                let taken = state.0.lock().unwrap().take();
+                if let Some(discovery) = taken {
+                    discovery.stop();
+                }
             }
         });
 }

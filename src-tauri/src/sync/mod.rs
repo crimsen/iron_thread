@@ -8,6 +8,7 @@
 #![allow(dead_code)]
 
 pub(crate) mod changes;
+pub(crate) mod discovery;
 pub(crate) mod http;
 pub(crate) mod identity;
 pub(crate) mod media;

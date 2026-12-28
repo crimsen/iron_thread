@@ -59,6 +59,7 @@ rustls-pemfile = "2.2.0"
 qrcode = { version = "0.15.0", features = ["image"] }
 rqrr = "0.11.0"
 base64 = "0.23.1"
+mdns-sd = "0.23.1"
 
 # Native "Save as" dialog for the desktop backup export. Desktop-only: mobile keeps
 # the existing cache + share-sheet flow and must not pull in rfd/GTK.

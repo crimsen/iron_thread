@@ -17,6 +17,7 @@ use sea_orm::{
 
 use crate::entities::{device, prelude::Device};
 use crate::error::MyError;
+use crate::sync::discovery::Discovery;
 use crate::sync::http::{self, ServerState};
 use crate::sync::{identity, pairing, session, tls};
 use crate::DbState;
@@ -57,6 +58,23 @@ pub struct SyncServer(pub Mutex<Option<SyncServerInfo>>);
 #[derive(Default)]
 pub struct PairingState(pub Arc<Mutex<Option<String>>>);
 
+/// Verwalteter Zustand: die laufende mDNS-Discovery (Ankündigen + Browsen).
+#[derive(Default)]
+pub struct DiscoveryState(pub Mutex<Option<Discovery>>);
+
+/// Ein per mDNS gefundenes Gerät.
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredDeviceDto {
+    pub device_id: String,
+    pub fingerprint: Option<String>,
+    pub addr: String,
+    /// Name des gekoppelten Geräts, falls bekannt.
+    pub name: Option<String>,
+    /// `true`, wenn das Gerät bereits gekoppelt ist.
+    pub paired: bool,
+}
+
 fn data_dir(app: &AppHandle) -> Result<PathBuf, MyError> {
     app.path()
         .app_data_dir()
@@ -69,6 +87,7 @@ async fn ensure_server(
     db_state: &DbState,
     server: &SyncServer,
     pairing_state: &PairingState,
+    discovery: &DiscoveryState,
 ) -> Result<SyncServerInfo, MyError> {
     if let Some(info) = server.0.lock().unwrap().clone() {
         return Ok(info);
@@ -93,6 +112,16 @@ async fn ensure_server(
         addr: addr.to_string(),
         fingerprint: id.fingerprint.clone(),
     };
+
+    // mDNS: eigenen Dienst ankündigen und Peers suchen (einmalig).
+    if discovery.0.lock().unwrap().is_none() {
+        let device_id = crate::sync::local_device_id(&db_state.db).await?;
+        match Discovery::start(&device_id, &id.fingerprint, addr.port()) {
+            Ok(d) => *discovery.0.lock().unwrap() = Some(d),
+            Err(e) => log::warn!("discovery start failed: {e}"),
+        }
+    }
+
     *server.0.lock().unwrap() = Some(info.clone());
     Ok(info)
 }
@@ -110,8 +139,9 @@ pub async fn sync_serve(
     db_state: State<'_, DbState>,
     server: State<'_, SyncServer>,
     pairing_state: State<'_, PairingState>,
+    discovery: State<'_, DiscoveryState>,
 ) -> Result<SyncServerInfo, MyError> {
-    ensure_server(&app, &db_state, &server, &pairing_state).await
+    ensure_server(&app, &db_state, &server, &pairing_state, &discovery).await
 }
 
 /// Führt eine Sitzung gegen einen Peer aus (gepinntes Zertifikat).
@@ -166,6 +196,37 @@ pub async fn unpair(
     Ok(())
 }
 
+/// Findet Geräte im LAN per mDNS und frischt die Adresse bekannter Geräte auf.
+#[tauri::command]
+pub async fn discover_peers(
+    app: AppHandle,
+    db_state: State<'_, DbState>,
+    server: State<'_, SyncServer>,
+    pairing_state: State<'_, PairingState>,
+    discovery: State<'_, DiscoveryState>,
+) -> Result<Vec<DiscoveredDeviceDto>, MyError> {
+    ensure_server(&app, &db_state, &server, &pairing_state, &discovery).await?;
+
+    // Momentaufnahme unter dem Lock, danach ohne Lock weiterarbeiten.
+    let found = {
+        let guard = discovery.0.lock().unwrap();
+        guard.as_ref().map(Discovery::peers).unwrap_or_default()
+    };
+
+    let matches =
+        crate::sync::discovery::match_peers(&db_state.db, found).await?;
+    Ok(matches
+        .into_iter()
+        .map(|m| DiscoveredDeviceDto {
+            device_id: m.peer.device_id,
+            fingerprint: m.peer.fingerprint,
+            addr: m.peer.addr,
+            name: m.name,
+            paired: m.paired,
+        })
+        .collect())
+}
+
 /// Startet die Kopplung: Server läuft, Einmal-Token wird gesetzt, QR-Inhalt kommt zurück.
 #[tauri::command]
 pub async fn pair_begin(
@@ -173,8 +234,11 @@ pub async fn pair_begin(
     db_state: State<'_, DbState>,
     server: State<'_, SyncServer>,
     pairing_state: State<'_, PairingState>,
+    discovery: State<'_, DiscoveryState>,
 ) -> Result<PairingTicket, MyError> {
-    let info = ensure_server(&app, &db_state, &server, &pairing_state).await?;
+    let info =
+        ensure_server(&app, &db_state, &server, &pairing_state, &discovery)
+            .await?;
     let token = pairing::new_token();
     *pairing_state.0.lock().unwrap() = Some(token.clone());
 
