@@ -1,10 +1,11 @@
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PairedDevicesSection from '../PairedDevicesSection.vue';
-import { listPairedDevices, unpair } from 'src/api/sync';
+import { discoverPeers, listPairedDevices, unpair } from 'src/api/sync';
 
 vi.mock('src/api/sync', () => ({
   listPairedDevices: vi.fn(),
+  discoverPeers: vi.fn(),
   unpair: vi.fn(),
 }));
 
@@ -30,10 +31,23 @@ const stubs = {
 
 describe('PairedDevicesSection', () => {
   beforeEach(() => {
+    vi.mocked(discoverPeers).mockResolvedValue([]);
     vi.mocked(listPairedDevices).mockResolvedValue([
       { deviceId: 'device-1', name: 'Nähgerät', fingerprint: null, sas: '482731' },
     ]);
     vi.mocked(unpair).mockResolvedValue();
+  });
+
+  it('shows online paired and discovered unpaired devices', async () => {
+    vi.mocked(discoverPeers).mockResolvedValue([
+      { deviceId: 'device-1', fingerprint: null, addr: '192.168.1.4:9000', name: 'Nähgerät', paired: true },
+      { deviceId: 'device-2', fingerprint: null, addr: '192.168.1.5:9000', name: null, paired: false },
+    ]);
+    const wrapper = mount(PairedDevicesSection, { global: { stubs } });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Im Netzwerk gefunden'));
+    expect(wrapper.text()).toContain('Online');
+    expect(wrapper.text()).toContain('192.168.1.5:9000');
+    wrapper.unmount();
   });
 
   it('renders paired devices from the API', async () => {

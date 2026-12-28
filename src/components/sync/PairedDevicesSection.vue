@@ -23,7 +23,18 @@
       <q-list v-else separator>
         <q-item v-for="device in devices" :key="device.deviceId">
           <q-item-section>
-            <q-item-label>{{ device.name || device.deviceId }}</q-item-label>
+            <q-item-label class="row items-center q-gutter-sm">
+              <span>{{ device.name || device.deviceId }}</span>
+              <span
+                v-if="onlineDeviceIds.has(device.deviceId)"
+                class="online-status"
+                role="status"
+                :aria-label="t('settings.pairedDevices.online')"
+              >
+                <span class="online-dot" aria-hidden="true" />
+                {{ t('settings.pairedDevices.online') }}
+              </span>
+            </q-item-label>
             <q-item-label caption>{{ device.deviceId }}</q-item-label>
             <div v-if="device.sas" class="q-mt-sm">
               <span class="field-caption">{{ t('settings.pairedDevices.sasHint') }}</span>
@@ -44,6 +55,17 @@
           </q-item-section>
         </q-item>
       </q-list>
+      <div v-if="unpairedPeers.length" class="discovered-peers q-mt-md">
+        <div class="text-subtitle2">{{ t('settings.pairedDevices.discoveredTitle') }}</div>
+        <div class="field-caption q-mt-xs">{{ t('settings.pairedDevices.discoveredHint') }}</div>
+        <q-list class="q-mt-sm">
+          <q-item v-for="peer in unpairedPeers" :key="peer.deviceId">
+            <q-item-section>
+              <q-item-label>{{ peer.name || peer.addr || peer.deviceId }}</q-item-label>
+            </q-item-section>
+          </q-item>
+        </q-list>
+      </div>
     </q-card-section>
     <PairDialog v-model="dialogOpen" @paired="loadDevices" />
     <q-dialog v-model="confirmOpen">
@@ -69,14 +91,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Notify } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { listPairedDevices, unpair, type PairedDevice } from 'src/api/sync';
+import { discoverPeers, listPairedDevices, unpair, type DiscoveredDevice, type PairedDevice } from 'src/api/sync';
 import PairDialog from './PairDialog.vue';
 
 const { t } = useI18n();
 const devices = ref<PairedDevice[]>([]);
+const peers = ref<DiscoveredDevice[]>([]);
+const onlineDeviceIds = computed(() => new Set(peers.value.filter((peer) => peer.paired).map((peer) => peer.deviceId)));
+const unpairedPeers = computed(() => peers.value.filter((peer) => !peer.paired));
 const loading = ref(false);
 const removing = ref(false);
 const dialogOpen = ref(false);
@@ -85,6 +110,15 @@ const confirmOpen = computed({
   get: () => removeTarget.value !== null,
   set: (open: boolean) => { if (!open) removeTarget.value = null; },
 });
+
+let discoveryTimer: ReturnType<typeof setInterval> | undefined;
+const discover = async () => {
+  try {
+    peers.value = (await discoverPeers()) ?? [];
+  } catch {
+    // Discovery is best-effort; retain the last successful result.
+  }
+};
 
 const loadDevices = async () => {
   loading.value = true;
@@ -111,7 +145,14 @@ const removeDevice = async () => {
   }
 };
 
-onMounted(loadDevices);
+onMounted(() => {
+  void loadDevices();
+  void discover();
+  discoveryTimer = setInterval(() => void discover(), 4000);
+});
+onUnmounted(() => {
+  if (discoveryTimer) clearInterval(discoveryTimer);
+});
 </script>
 
 <style scoped lang="scss">
@@ -120,5 +161,23 @@ onMounted(loadDevices);
   font-size: 1.5rem;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
+}
+.online-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--it-text-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.online-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--it-nav-active-text);
+}
+.discovered-peers {
+  border-top: 1px solid var(--it-border-soft);
+  padding-top: 16px;
 }
 </style>

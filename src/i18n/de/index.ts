@@ -348,6 +348,9 @@ export default {
       removePrompt: '{name} wird entkoppelt. Fortfahren?',
       loadFailed: 'Gekoppelte Geräte konnten nicht geladen werden.',
       removeFailed: 'Gerät konnte nicht entfernt werden.',
+      online: 'Online',
+      discoveredTitle: 'Im Netzwerk gefunden',
+      discoveredHint: 'Zum Koppeln „Hinzufügen“ wählen und den QR-Code verwenden.',
     },
     pairing: {
       title: 'Gerät koppeln',

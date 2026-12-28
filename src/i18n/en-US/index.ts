@@ -346,6 +346,9 @@ export default {
       removePrompt: '{name} will be unpaired. Continue?',
       loadFailed: 'Could not load paired devices.',
       removeFailed: 'Could not remove the device.',
+      online: 'Online',
+      discoveredTitle: 'Found on the network',
+      discoveredHint: 'To pair, choose “Add” and use the QR code.',
     },
     pairing: {
       title: 'Pair a device',
