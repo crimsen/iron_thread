@@ -24,7 +24,7 @@
         <q-item v-for="device in devices" :key="device.deviceId" class="paired-device-item">
           <q-item-section class="paired-device-info">
             <q-item-label class="row items-center q-gutter-sm">
-              <span>{{ device.name || device.deviceId }}</span>
+              <span>{{ deviceTitle(device) }}</span>
               <span
                 v-if="!syncStatuses.has(device.deviceId) && onlineDeviceIds.has(device.deviceId)"
                 class="online-status"
@@ -35,7 +35,7 @@
                 {{ t('settings.pairedDevices.online') }}
               </span>
             </q-item-label>
-            <q-item-label caption class="paired-id">{{ device.deviceId }}</q-item-label>
+            <q-item-label caption class="paired-id">{{ deviceCaption(device) }}</q-item-label>
             <div v-if="statusText(device.deviceId)" class="sync-status" :role="['running', 'blocked'].includes(syncStatuses.get(device.deviceId)?.state ?? '') ? 'status' : undefined" :aria-live="['running', 'blocked'].includes(syncStatuses.get(device.deviceId)?.state ?? '') ? 'polite' : undefined">
               <q-spinner v-if="syncStatuses.get(device.deviceId)?.state === 'running'" size="16px" class="q-mr-xs" />
               {{ statusText(device.deviceId) }}
@@ -90,7 +90,7 @@
         <q-card-section class="text-subtitle1 text-weight-bold">
           {{ t('settings.pairedDevices.removeTitle') }}
         </q-card-section>
-        <q-card-section>{{ t('settings.pairedDevices.removePrompt', { name: removeTarget?.name || removeTarget?.deviceId }) }}</q-card-section>
+        <q-card-section>{{ t('settings.pairedDevices.removePrompt', { name: removeTarget ? deviceTitle(removeTarget) : '' }) }}</q-card-section>
         <q-card-actions align="right">
           <q-btn flat no-caps :label="t('common.cancel')" @click="confirmOpen = false" />
           <q-btn
@@ -115,6 +115,28 @@ import { discoverPeers, listPairedDevices, onSyncStatus, syncDevice, syncStatus,
 import PairDialog from './PairDialog.vue';
 
 const { t } = useI18n();
+const platformName = (platform: string | null) => {
+  switch (platform) {
+    case 'ios':
+      return t('settings.pairedDevices.platformNames.ios');
+    case 'android':
+      return t('settings.pairedDevices.platformNames.android');
+    case 'linux':
+      return t('settings.pairedDevices.platformNames.linux');
+    case 'macos':
+      return t('settings.pairedDevices.platformNames.macos');
+    case 'windows':
+      return t('settings.pairedDevices.platformNames.windows');
+    default:
+      return '';
+  }
+};
+const deviceTitle = (device: PairedDevice) =>
+  device.name?.trim() || platformName(device.platform) || t('settings.pairedDevices.unknownDevice');
+const deviceCaption = (device: PairedDevice) =>
+  device.name?.trim()
+    ? platformName(device.platform)
+    : `${device.deviceId.slice(0, 8)}…`;
 const devices = ref<PairedDevice[]>([]);
 const peers = ref<DiscoveredDevice[]>([]);
 const syncStatuses = ref(new Map<string, DeviceSyncStatus>());

@@ -340,6 +340,15 @@ export default {
       'Ausgeblendete Stoffe werden endgültig gelöscht, sobald sie in keinem Projekt mehr verwendet werden.',
     pairedDevices: {
       title: 'Gekoppelte Geräte',
+      unknownDevice: 'Gerät',
+      platformNames: {
+        ios: 'iPhone',
+        android: 'Android-Gerät',
+        linux: 'Linux-Rechner',
+        macos: 'Mac',
+        windows: 'Windows-PC',
+        unknown: 'Unbekanntes Gerät',
+      },
       empty: 'Noch keine Geräte gekoppelt',
       sasHint: 'Muss auf beiden Geräten gleich sein',
       sasLabel: 'Sicherheitscode {sas}',

@@ -50,6 +50,7 @@ describe('PairDialog', () => {
     vi.mocked(acceptPairing).mockResolvedValue({
       deviceId: 'd1',
       name: null,
+      platform: null,
       fingerprint: null,
       sas: '482731',
     });

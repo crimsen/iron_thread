@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 export interface PairedDevice {
   deviceId: string;
   name: string | null;
+  platform: string | null;
   fingerprint: string | null;
   sas: string | null;
 }

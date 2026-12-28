@@ -46,7 +46,7 @@ describe('PairedDevicesSection', () => {
     vi.mocked(onSyncStatus).mockResolvedValue(vi.fn());
     vi.mocked(discoverPeers).mockResolvedValue([]);
     vi.mocked(listPairedDevices).mockResolvedValue([
-      { deviceId: 'device-1', name: 'Nähgerät', fingerprint: null, sas: '482731' },
+      { deviceId: 'device-1', name: 'Nähgerät', platform: null, fingerprint: null, sas: '482731' },
     ]);
     vi.mocked(unpair).mockResolvedValue();
     vi.mocked(syncDevice).mockResolvedValue({ blocked: null, sent: 3, applied: 2, downloaded: 2, uploaded: 3 });
@@ -73,6 +73,41 @@ describe('PairedDevicesSection', () => {
     expect(item.find('.paired-device-info').exists()).toBe(true);
     expect(item.find('.paired-device-info').element.compareDocumentPosition(item.find('.device-actions').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(listPairedDevices).toHaveBeenCalledOnce();
+  });
+
+  it('shows the trimmed device name with its localized platform', async () => {
+    vi.mocked(listPairedDevices).mockResolvedValue([
+      { deviceId: '01a2bc12-3456-7890-abcd-ef0123456789', name: '  Mein iPhone  ', platform: 'ios', fingerprint: null, sas: null },
+    ]);
+    const wrapper = mount(PairedDevicesSection, { global: { stubs } });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Mein iPhone'));
+    const item = wrapper.get('.paired-device-item');
+    expect(item.find('.paired-device-info').text()).toContain('Mein iPhone');
+    expect(item.find('.paired-id').text()).toBe('iPhone');
+    expect(item.text()).not.toContain('01a2bc12-3456-7890-abcd-ef0123456789');
+    wrapper.unmount();
+  });
+
+  it('shows the platform name and short ID when no device name is available', async () => {
+    vi.mocked(listPairedDevices).mockResolvedValue([
+      { deviceId: '01a2bc12-3456-7890-abcd-ef0123456789', name: null, platform: 'android', fingerprint: null, sas: null },
+    ]);
+    const wrapper = mount(PairedDevicesSection, { global: { stubs } });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Android-Gerät'));
+    expect(wrapper.get('.paired-id').text()).toBe('01a2bc12…');
+    expect(wrapper.text()).not.toContain('01a2bc12-3456-7890-abcd-ef0123456789');
+    wrapper.unmount();
+  });
+
+  it('falls back to Gerät and a short ID when name and platform are missing', async () => {
+    vi.mocked(listPairedDevices).mockResolvedValue([
+      { deviceId: '01a2bc12-3456-7890-abcd-ef0123456789', name: '  ', platform: null, fingerprint: null, sas: null },
+    ]);
+    const wrapper = mount(PairedDevicesSection, { global: { stubs } });
+    await vi.waitFor(() => expect(wrapper.get('.paired-device-item').text()).toContain('Gerät'));
+    expect(wrapper.get('.paired-id').text()).toBe('01a2bc12…');
+    expect(wrapper.get('.paired-device-item').text()).not.toContain('01a2bc12-3456-7890-abcd-ef0123456789');
+    wrapper.unmount();
   });
 
   it('updates device status from events and unlistens on unmount', async () => {

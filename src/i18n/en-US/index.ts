@@ -338,6 +338,15 @@ export default {
       'Hidden fabrics are permanently deleted once no project uses them anymore.',
     pairedDevices: {
       title: 'Paired devices',
+      unknownDevice: 'Device',
+      platformNames: {
+        ios: 'iPhone',
+        android: 'Android device',
+        linux: 'Linux computer',
+        macos: 'Mac',
+        windows: 'Windows PC',
+        unknown: 'Unknown device',
+      },
       empty: 'No devices paired yet',
       sasHint: 'Must match on both devices',
       sasLabel: 'Security code {sas}',
