@@ -9,7 +9,8 @@ use migration::OnConflict;
 use sea_orm::{
     prelude::Date,
     ActiveValue::{NotSet, Set},
-    DbConn, EntityTrait, FromQueryResult, LoaderTrait, QueryFilter,
+    ConnectionTrait, DbConn, EntityTrait, FromQueryResult, LoaderTrait,
+    QueryFilter, TransactionTrait,
 };
 use sea_orm::{ActiveModelTrait, ColumnTrait};
 use serde::{Deserialize, Serialize};
@@ -24,7 +25,7 @@ use crate::entities::{
 use crate::{
     entities::fabric,
     utils::fotos::{
-        create_file_record, create_image_preview, remove_file_from_disk,
+        create_image_preview, relativize_path, remove_file_from_disk,
         resolve_path,
     },
 };
@@ -233,6 +234,11 @@ impl FabricDTO {
     }
 
     /// Save a fabric, handling file upload and project assignments.
+    ///
+    /// Die Datenänderung und die zugehörige Sync-Aufzeichnung entstehen in
+    /// **einer** Transaktion. Der Dateisystem-Teil (Vorschau erzeugen, ersetzte
+    /// Fotos entfernen) bleibt hier in der Orchestrierung; der DB-Kern
+    /// {@link apply_fabric} berührt keine Pfade und ist in-memory testbar.
     pub async fn save(
         mut self,
         db: &DbConn,
@@ -244,102 +250,247 @@ impl FabricDTO {
                 self.costs = Some(total / length);
             }
         }
-        let mut active_model: fabric::ActiveModel = self.clone().into();
-        let is_new = active_model.id == NotSet;
-        if is_new {
-            active_model.id = Set(crate::utils::new_uuid());
-        }
-        let saved_model = if is_new {
-            active_model.insert(db).await?
+
+        let is_new = self.id.is_empty();
+        let final_id = if is_new {
+            crate::utils::new_uuid()
         } else {
-            active_model.update(db).await?
+            self.id.clone()
         };
-        let final_id = saved_model.id;
-        // Photo handling: a new upload replaces any existing photo of this fabric.
-        if let Some(new_path) = self.new_foto_path.clone() {
-            let preview = create_image_preview(&new_path);
 
-            // Remove previously linked photo file(s) from disk and DB.
-            let existing: Vec<file::Model> = File::find()
-                .filter(file::Column::FabricId.eq(Some(final_id.clone())))
-                .all(db)
-                .await?;
-            for old in &existing {
-                remove_file_from_disk(&resolve_path(app, &old.path));
-                if let Some(old_preview) = &old.preview_path {
-                    remove_file_from_disk(&resolve_path(app, old_preview));
-                }
-                let old_active: file::ActiveModel = old.clone().into();
-                file::Entity::delete(old_active).exec(db).await?;
-            }
-
-            // Register the new original + preview and link it to the fabric.
-            let file_model =
-                create_file_record(&new_path, preview.as_deref(), db, app)
-                    .await?;
-            let mut file_active: file::ActiveModel = file_model.into();
-            file_active.fabric_id = Set(Some(final_id.clone()));
-            file_active.is_main = Set(true);
-            file_active.update(db).await?;
-        }
-        if !self.id.is_empty() {
-            let current_relations = FabricXProject::find()
-                .filter(fabric_x_project::Column::FabricId.eq(self.id.clone()))
-                .all(db)
-                .await?;
-            let to_delete_relations: Vec<String> = current_relations
-                .iter()
-                .filter_map(|f| {
-                    if !self
-                        .clone()
-                        .projects
-                        .into_iter()
-                        .map(|_f| _f.project_id)
-                        .collect::<Vec<String>>()
-                        .contains(&f.project_id)
-                    {
-                        Some(f.project_id.clone())
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            if !to_delete_relations.is_empty() {
-                FabricXProject::delete_many()
-                    .filter(
-                        fabric_x_project::Column::FabricId.eq(self.id.clone()),
-                    )
-                    .filter(
-                        fabric_x_project::Column::ProjectId
-                            .is_in(to_delete_relations),
-                    )
-                    .exec(db)
-                    .await?;
-            }
-        }
-
-        for p in self.projects {
-            let model = fabric_x_project::ActiveModel {
-                fabric_id: Set(final_id.clone()),
-                project_id: Set(p.project_id),
-                fabric_length: Set(p.length),
-            };
-            FabricXProject::insert(model)
-                .on_conflict(
-                    OnConflict::columns([
-                        fabric_x_project::Column::ProjectId,
-                        fabric_x_project::Column::FabricId,
-                    ])
-                    .update_column(fabric_x_project::Column::FabricLength)
-                    .to_owned(),
+        // Vorschau erzeugen und Pfade relativieren — dieselben Funktionen wie
+        // bisher, also identische gespeicherte Werte.
+        let (new_photo, preview) = match self.new_foto_path.as_deref() {
+            Some(abs) => {
+                let preview_abs = create_image_preview(abs);
+                (
+                    Some(relativize_path(app, abs)),
+                    preview_abs.map(|p| relativize_path(app, &p)),
                 )
-                .exec(db)
-                .await?;
+            }
+            None => (None, None),
+        };
+
+        let input = FabricSave {
+            id: final_id.clone(),
+            is_new,
+            name: self.name.clone(),
+            length: self.length,
+            width: self.width,
+            costs: self.costs,
+            total_costs: self.total_costs,
+            producer: self.producer.clone(),
+            kind_of_fabric_id: self.kind_of_fabric_id.clone(),
+            date_of_purchase: self.date_of_purchase,
+            hidden: self.hidden,
+            new_photo,
+            preview,
+            projects: self
+                .projects
+                .iter()
+                .map(|p| (p.project_id.clone(), p.length))
+                .collect(),
+        };
+
+        let txn = db.begin().await?;
+        let (_saved, to_remove) = apply_fabric(&txn, input).await?;
+        txn.commit().await?;
+
+        // Ersetzte Fotos erst nach dem Commit von der Platte entfernen.
+        for relative in to_remove {
+            remove_file_from_disk(&resolve_path(app, &relative));
         }
 
         FabricDTO::find_by_id(db, final_id).await
     }
 }
+/// Eingaben für den AppHandle-freien DB-Teil des Stoff-Speicherns.
+///
+/// Alle Pfade sind **relativ** zum App-Datenverzeichnis (so, wie sie in der DB
+/// liegen).
+pub(crate) struct FabricSave {
+    pub id: String,
+    pub is_new: bool,
+    pub name: Option<String>,
+    pub length: Option<f32>,
+    pub width: Option<f32>,
+    pub costs: Option<f32>,
+    pub total_costs: Option<f32>,
+    pub producer: Option<String>,
+    pub kind_of_fabric_id: Option<String>,
+    pub date_of_purchase: Option<Date>,
+    pub hidden: bool,
+    pub new_photo: Option<String>,
+    pub preview: Option<String>,
+    pub projects: Vec<(String, Option<f32>)>,
+}
+
+/// Kanonischer Hash der semantischen Felder eines Stoffes (ohne Version/Zeit).
+fn fabric_content_hash(model: &fabric::Model) -> String {
+    crate::sync::content_hash(&serde_json::json!({
+        "name": model.name,
+        "length": model.length,
+        "width": model.width,
+        "costs": model.costs,
+        "totalCosts": model.total_costs,
+        "producer": model.producer,
+        "kindOfFabricId": model.kind_of_fabric_id,
+        "dateOfPurchase": model.date_of_purchase,
+        "hidden": model.hidden,
+    }))
+}
+
+/// Kanonischer Hash der semantischen Felder einer Datei-Zeile.
+fn file_content_hash(model: &file::Model) -> String {
+    crate::sync::content_hash(&serde_json::json!({
+        "path": model.path,
+        "previewPath": model.preview_path,
+        "displayName": model.display_name,
+        "patternId": model.pattern_id,
+        "fabricId": model.fabric_id,
+        "projectId": model.project_id,
+        "isMain": model.is_main,
+    }))
+}
+
+/// Der DB-Teil des Stoff-Speicherns, AppHandle-frei (in-memory testbar).
+///
+/// Legt die Zeile an bzw. aktualisiert sie, pflegt Foto- und Verknüpfungs-Diff
+/// und zeichnet die Änderungen für den Sync auf. Liefert die **relativen** Pfade
+/// der Dateien zurück, die der Aufrufer nach dem Commit von der Platte entfernt.
+pub(crate) async fn apply_fabric<C: ConnectionTrait>(
+    db: &C,
+    input: FabricSave,
+) -> Result<(fabric::Model, Vec<String>), MyError> {
+    let active = fabric::ActiveModel {
+        id: Set(input.id.clone()),
+        name: Set(input.name),
+        length: Set(input.length),
+        width: Set(input.width),
+        costs: Set(input.costs),
+        total_costs: Set(input.total_costs),
+        producer: Set(input.producer),
+        kind_of_fabric_id: Set(input
+            .kind_of_fabric_id
+            .filter(|s| !s.is_empty())),
+        date_of_purchase: Set(input.date_of_purchase),
+        hidden: Set(input.hidden),
+    };
+    let saved = if input.is_new {
+        active.insert(db).await?
+    } else {
+        active.update(db).await?
+    };
+    let final_id = saved.id.clone();
+    crate::sync::record_change(
+        db,
+        "fabric",
+        &final_id,
+        &fabric_content_hash(&saved),
+    )
+    .await?;
+
+    let mut to_remove: Vec<String> = vec![];
+
+    // Foto: ein neues ersetzt ein evtl. vorhandenes.
+    if let Some(photo) = input.new_photo {
+        let existing: Vec<file::Model> = File::find()
+            .filter(file::Column::FabricId.eq(Some(final_id.clone())))
+            .all(db)
+            .await?;
+        for old in &existing {
+            to_remove.push(old.path.clone());
+            if let Some(p) = &old.preview_path {
+                to_remove.push(p.clone());
+            }
+            let old_active: file::ActiveModel = old.clone().into();
+            file::Entity::delete(old_active).exec(db).await?;
+            crate::sync::mark_deleted(db, "file", &old.id).await?;
+        }
+
+        let new_file = file::ActiveModel {
+            id: Set(crate::utils::new_uuid()),
+            path: Set(photo),
+            preview_path: Set(input.preview),
+            display_name: Set(None),
+            pattern_id: Set(None),
+            fabric_id: Set(Some(final_id.clone())),
+            project_id: Set(None),
+            is_main: Set(true),
+        };
+        let saved_file = new_file.insert(db).await?;
+        crate::sync::record_change(
+            db,
+            "file",
+            &saved_file.id,
+            &file_content_hash(&saved_file),
+        )
+        .await?;
+    }
+
+    // Verknüpfungen: entfernen, was nicht mehr gewünscht ist.
+    if !input.is_new {
+        let current = FabricXProject::find()
+            .filter(fabric_x_project::Column::FabricId.eq(final_id.clone()))
+            .all(db)
+            .await?;
+        let desired: Vec<&String> =
+            input.projects.iter().map(|(p, _)| p).collect();
+        let to_delete: Vec<String> = current
+            .iter()
+            .filter(|f| !desired.contains(&&f.project_id))
+            .map(|f| f.project_id.clone())
+            .collect();
+        if !to_delete.is_empty() {
+            FabricXProject::delete_many()
+                .filter(fabric_x_project::Column::FabricId.eq(final_id.clone()))
+                .filter(
+                    fabric_x_project::Column::ProjectId
+                        .is_in(to_delete.clone()),
+                )
+                .exec(db)
+                .await?;
+            for project_id in &to_delete {
+                crate::sync::mark_deleted(
+                    db,
+                    "fabric_x_project",
+                    &format!("{final_id}|{project_id}"),
+                )
+                .await?;
+            }
+        }
+    }
+    for (project_id, length) in &input.projects {
+        let active = fabric_x_project::ActiveModel {
+            fabric_id: Set(final_id.clone()),
+            project_id: Set(project_id.clone()),
+            fabric_length: Set(*length),
+        };
+        FabricXProject::insert(active)
+            .on_conflict(
+                OnConflict::columns([
+                    fabric_x_project::Column::ProjectId,
+                    fabric_x_project::Column::FabricId,
+                ])
+                .update_column(fabric_x_project::Column::FabricLength)
+                .to_owned(),
+            )
+            .exec(db)
+            .await?;
+        crate::sync::record_change(
+            db,
+            "fabric_x_project",
+            &format!("{final_id}|{project_id}"),
+            &crate::sync::content_hash(
+                &serde_json::json!({ "fabricLength": length }),
+            ),
+        )
+        .await?;
+    }
+
+    Ok((saved, to_remove))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -516,5 +667,163 @@ mod tests {
         };
         let json_empty = serde_json::to_string(&dto_empty).expect("serialize");
         assert!(json_empty.contains("\"fotoPath\":\"\""));
+    }
+}
+
+/// In-memory-Tests für den AppHandle-freien DB-Kern (Aufgabe 3, Option B).
+#[cfg(test)]
+mod sync_tests {
+    use super::*;
+    use migration::MigratorTrait;
+    use sea_orm::{ConnectOptions, Database, DatabaseConnection};
+
+    async fn setup() -> DatabaseConnection {
+        let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
+        opt.max_connections(1);
+        let db = Database::connect(opt).await.unwrap();
+        migration::Migrator::up(&db, None).await.unwrap();
+        crate::database::ensure_local_device(&db).await.unwrap();
+        db
+    }
+
+    fn new_fabric(
+        id: &str,
+        photo: Option<&str>,
+        preview: Option<&str>,
+    ) -> FabricSave {
+        FabricSave {
+            id: id.to_string(),
+            is_new: true,
+            name: Some("Blau".to_string()),
+            length: Some(2.0),
+            width: None,
+            costs: None,
+            total_costs: None,
+            producer: None,
+            kind_of_fabric_id: None,
+            date_of_purchase: None,
+            hidden: false,
+            new_photo: photo.map(str::to_string),
+            preview: preview.map(str::to_string),
+            projects: vec![],
+        }
+    }
+
+    /// Speichern legt Zeile, Datei und Verknüpfung an, hält den Pfad relativ und
+    /// zeichnet für alle drei eine Sync-Änderung auf.
+    #[tokio::test]
+    async fn saves_row_file_and_link_with_relative_path_and_records_changes() {
+        let db = setup().await;
+        db.execute_unprepared(
+            "INSERT INTO project (id, name) VALUES ('p1', 'P')",
+        )
+        .await
+        .unwrap();
+        let mut input = new_fabric(
+            "f1",
+            Some("fabric/x.jpg"),
+            Some("fabric/x.preview.jpg"),
+        );
+        input.projects = vec![("p1".to_string(), Some(1.5))];
+
+        let (model, to_remove) = apply_fabric(&db, input).await.unwrap();
+        assert_eq!(model.id, "f1");
+        assert!(to_remove.is_empty());
+
+        // Datei-Zeile: Pfad bleibt relativ (unverändertes Format).
+        let file_row = File::find()
+            .filter(file::Column::FabricId.eq(Some("f1".to_string())))
+            .one(&db)
+            .await
+            .unwrap()
+            .expect("file row");
+        assert_eq!(file_row.path, "fabric/x.jpg");
+        assert_eq!(
+            file_row.preview_path.as_deref(),
+            Some("fabric/x.preview.jpg")
+        );
+
+        // Sync-Aufzeichnung für Stoff, Datei und Verknüpfung vorhanden.
+        assert!(!crate::sync::vector_of(&db, "fabric", "f1")
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(!crate::sync::vector_of(&db, "file", &file_row.id)
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(!crate::sync::vector_of(&db, "fabric_x_project", "f1|p1")
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    /// Ein neues Foto ersetzt das alte: der alte Pfad wird zum Aufräumen gemeldet,
+    /// die alte Datei-Zeile bekommt einen Grabstein.
+    #[tokio::test]
+    async fn replacing_a_photo_reports_old_paths_and_tombstones_the_row() {
+        let db = setup().await;
+        apply_fabric(
+            &db,
+            new_fabric(
+                "f1",
+                Some("fabric/a.jpg"),
+                Some("fabric/a.preview.jpg"),
+            ),
+        )
+        .await
+        .unwrap();
+        let old = File::find()
+            .filter(file::Column::FabricId.eq(Some("f1".to_string())))
+            .one(&db)
+            .await
+            .unwrap()
+            .expect("old file");
+        let old_id = old.id.clone();
+
+        let mut replace = new_fabric(
+            "f1",
+            Some("fabric/b.jpg"),
+            Some("fabric/b.preview.jpg"),
+        );
+        replace.is_new = false;
+        let (_, to_remove) = apply_fabric(&db, replace).await.unwrap();
+
+        assert!(to_remove.contains(&"fabric/a.jpg".to_string()));
+        assert!(to_remove.contains(&"fabric/a.preview.jpg".to_string()));
+        assert!(
+            File::find_by_id(old_id.clone())
+                .one(&db)
+                .await
+                .unwrap()
+                .is_none(),
+            "alte Datei-Zeile ist weg"
+        );
+        let tombstone: Option<i64> = db
+            .query_all_raw(sea_orm::Statement::from_string(
+                sea_orm::DbBackend::Sqlite,
+                format!(
+                    "SELECT deleted_at FROM row_meta \
+                     WHERE entity = 'file' AND row_uid = '{old_id}'"
+                ),
+            ))
+            .await
+            .unwrap()
+            .first()
+            .unwrap()
+            .try_get_by_index(0)
+            .unwrap();
+        assert!(tombstone.is_some(), "alte Datei-Zeile hat einen Grabstein");
+    }
+
+    /// Ein leerer `kind_of_fabric_id`-String wird als `NULL` gespeichert
+    /// (kein FK-Fehler) — Verhalten wie zuvor über den `From`-Pfad.
+    #[tokio::test]
+    async fn empty_kind_of_fabric_id_is_stored_as_null() {
+        let db = setup().await;
+        let mut input = new_fabric("f1", None, None);
+        input.kind_of_fabric_id = Some(String::new());
+        let (model, _) = apply_fabric(&db, input).await.unwrap();
+        assert!(model.kind_of_fabric_id.is_none());
     }
 }
