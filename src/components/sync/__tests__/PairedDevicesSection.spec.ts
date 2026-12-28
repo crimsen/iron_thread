@@ -1,8 +1,8 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PairedDevicesSection from '../PairedDevicesSection.vue';
-import { discoverPeers, listPairedDevices, onSyncStatus, syncDevice, syncStatus, unpair } from 'src/api/sync';
+import { discoverPeers, listPairedDevices, onPairingCompleted, onSyncStatus, renameDevice, syncDevice, syncStatus, unpair } from 'src/api/sync';
 import { Notify } from 'quasar';
 import type * as Quasar from 'quasar';
 
@@ -13,6 +13,8 @@ vi.mock('src/api/sync', () => ({
   syncDevice: vi.fn(),
   syncStatus: vi.fn(),
   onSyncStatus: vi.fn(),
+  onPairingCompleted: vi.fn(),
+  renameDevice: vi.fn(),
 }));
 
 vi.mock('quasar', async (importOriginal) => ({
@@ -38,17 +40,23 @@ const stubs = {
   'q-dialog': { template: '<div><slot /></div>' },
   'q-card-actions': { template: '<div><slot /></div>' },
   'q-spinner': true,
+  'q-input': {
+    props: ['modelValue'],
+    template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+  },
 };
 
 describe('PairedDevicesSection', () => {
   beforeEach(() => {
     vi.mocked(syncStatus).mockResolvedValue([]);
     vi.mocked(onSyncStatus).mockResolvedValue(vi.fn());
+    vi.mocked(onPairingCompleted).mockResolvedValue(vi.fn());
     vi.mocked(discoverPeers).mockResolvedValue([]);
     vi.mocked(listPairedDevices).mockResolvedValue([
       { deviceId: 'device-1', name: 'Nähgerät', platform: null, fingerprint: null, sas: '482731' },
     ]);
     vi.mocked(unpair).mockResolvedValue();
+    vi.mocked(renameDevice).mockResolvedValue();
     vi.mocked(syncDevice).mockResolvedValue({ blocked: null, sent: 3, applied: 2, downloaded: 2, uploaded: 3 });
     vi.mocked(Notify.create).mockClear();
   });
@@ -73,6 +81,31 @@ describe('PairedDevicesSection', () => {
     expect(item.find('.paired-device-info').exists()).toBe(true);
     expect(item.find('.paired-device-info').element.compareDocumentPosition(item.find('.device-actions').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(listPairedDevices).toHaveBeenCalledOnce();
+  });
+
+  it('refreshes paired devices periodically', async () => {
+    vi.useFakeTimers();
+    const wrapper = mount(PairedDevicesSection, { global: { stubs } });
+    await flushPromises();
+    expect(listPairedDevices).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(5000);
+    await flushPromises();
+    expect(listPairedDevices).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+    vi.useRealTimers();
+  });
+
+  it('renames a device and reloads the device list', async () => {
+    const wrapper = mount(PairedDevicesSection, { global: { stubs } });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Nähgerät'));
+    await wrapper.get('button[aria-label="Umbenennen"]').trigger('click');
+    const input = wrapper.get('input');
+    expect((input.element as HTMLInputElement).value).toBe('Nähgerät');
+    await input.setValue('Nähzimmer');
+    await wrapper.findAll('button').find((button) => button.text() === 'Speichern')!.trigger('click');
+    await vi.waitFor(() => expect(renameDevice).toHaveBeenCalledWith('device-1', 'Nähzimmer'));
+    expect(listPairedDevices).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
   });
 
   it('shows the trimmed device name with its localized platform', async () => {
@@ -125,8 +158,11 @@ describe('PairedDevicesSection', () => {
     expect(wrapper.text()).toContain('Wird synchronisiert');
     update!({ deviceId: 'device-1', state: 'ok', lastSyncedAt: Date.now() - 120000, applied: 2, sent: 3, message: null });
     await nextTick();
-    expect(wrapper.text()).toContain('Zuletzt synchronisiert vor 2 Min.');
-    expect(wrapper.text()).toContain('empfangen 2 · gesendet 3');
+    expect(wrapper.text()).toContain('Änderungen übertragen · vor 2 Min.');
+    expect(wrapper.text()).not.toContain('2 ·');
+    update!({ deviceId: 'device-1', state: 'ok', lastSyncedAt: Date.now() - 120000, applied: 0, sent: 0, message: null });
+    await nextTick();
+    expect(wrapper.text()).toContain('Auf dem neuesten Stand · vor 2 Min.');
     wrapper.unmount();
     expect(unlisten).toHaveBeenCalledOnce();
   });
@@ -134,7 +170,7 @@ describe('PairedDevicesSection', () => {
   it.each([
     ['offline', 'Offline'],
     ['blocked', 'Synchronisierung angehalten'],
-    ['error', 'Fehler: Verbindungsfehler'],
+    ['error', 'Synchronisierung fehlgeschlagen'],
   ] as const)('shows %s status', async (state, expected) => {
     const blockedDetail = 'database error: UNIQUE constraint failed: kind_of_fabric.name';
     vi.mocked(syncStatus).mockResolvedValue([{
@@ -143,7 +179,7 @@ describe('PairedDevicesSection', () => {
     }]);
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
     await vi.waitFor(() => expect(wrapper.text()).toContain(expected));
-    if (state === 'blocked') expect(wrapper.text()).not.toContain(blockedDetail);
+    if (state === 'blocked' || state === 'error') expect(wrapper.text()).not.toContain(blockedDetail);
     wrapper.unmount();
   });
 
@@ -165,14 +201,14 @@ describe('PairedDevicesSection', () => {
     await vi.waitFor(() => expect(unpair).toHaveBeenCalledWith('device-1'));
   });
 
-  it('syncs the device and reports success', async () => {
+  it('syncs the device and reports success without counts', async () => {
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
     await vi.waitFor(() => expect(wrapper.text()).toContain('Nähgerät'));
     await wrapper.get('button[aria-label="Jetzt synchronisieren"]').trigger('click');
     await vi.waitFor(() => expect(syncDevice).toHaveBeenCalledWith('device-1'));
     expect(Notify.create).toHaveBeenCalledWith(expect.objectContaining({
       type: 'positive',
-      message: 'Synchronisiert – empfangen: 2, gesendet: 3',
+      message: 'Änderungen übertragen',
     }));
     wrapper.unmount();
   });
@@ -184,19 +220,19 @@ describe('PairedDevicesSection', () => {
     await wrapper.get('button[aria-label="Jetzt synchronisieren"]').trigger('click');
     await vi.waitFor(() => expect(Notify.create).toHaveBeenCalledWith(expect.objectContaining({
       type: 'warning',
-      message: 'Synchronisierung abgebrochen: Migrationsstand unterschiedlich',
+      message: 'Synchronisierung angehalten',
     })));
     wrapper.unmount();
   });
 
-  it('shows the backend error for a failed sync', async () => {
+  it('shows a friendly error for a failed sync', async () => {
     vi.mocked(syncDevice).mockRejectedValue('Keine Adresse bekannt — Gerät im Netzwerk suchen');
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
     await vi.waitFor(() => expect(wrapper.text()).toContain('Nähgerät'));
     await wrapper.get('button[aria-label="Jetzt synchronisieren"]').trigger('click');
     await vi.waitFor(() => expect(Notify.create).toHaveBeenCalledWith(expect.objectContaining({
       type: 'negative',
-      message: 'Keine Adresse bekannt — Gerät im Netzwerk suchen',
+      message: 'Synchronisierung fehlgeschlagen.',
     })));
     wrapper.unmount();
   });

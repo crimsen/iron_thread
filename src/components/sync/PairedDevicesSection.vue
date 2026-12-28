@@ -63,6 +63,14 @@
               <q-btn
                 flat
                 round
+                icon="edit"
+                :aria-label="t('settings.pairedDevices.rename')"
+                :disable="loading || syncingDeviceIds.has(device.deviceId)"
+                @click="renameTarget = device; renameValue = device.name || ''"
+              />
+              <q-btn
+                flat
+                round
                 icon="delete_outline"
                 :aria-label="t('settings.pairedDevices.remove')"
                 :disable="loading || syncingDeviceIds.has(device.deviceId)"
@@ -104,6 +112,19 @@
         </q-card-actions>
       </q-card>
     </q-dialog>
+    <q-dialog v-model="renameOpen">
+      <q-card class="glass border-radius-all">
+        <q-card-section class="text-subtitle1 text-weight-bold">{{ t('settings.pairedDevices.renameTitle') }}</q-card-section>
+        <q-card-section>
+          <div class="q-mb-sm">{{ t('settings.pairedDevices.renamePrompt') }}</div>
+          <q-input v-model="renameValue" outlined dense autofocus />
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat no-caps :label="t('common.cancel')" @click="renameOpen = false" />
+          <q-btn no-caps unelevated color="primary" :label="t('common.save')" :loading="renaming" @click="saveDeviceName" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </q-card>
 </template>
 
@@ -111,7 +132,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Notify } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { discoverPeers, listPairedDevices, onSyncStatus, syncDevice, syncStatus, unpair, type DeviceSyncStatus, type DiscoveredDevice, type PairedDevice } from 'src/api/sync';
+import { discoverPeers, listPairedDevices, onPairingCompleted, onSyncStatus, renameDevice, syncDevice, syncStatus, unpair, type DeviceSyncStatus, type DiscoveredDevice, type PairedDevice } from 'src/api/sync';
 import PairDialog from './PairDialog.vue';
 
 const { t } = useI18n();
@@ -142,8 +163,15 @@ const peers = ref<DiscoveredDevice[]>([]);
 const syncStatuses = ref(new Map<string, DeviceSyncStatus>());
 const onlineDeviceIds = computed(() => new Set(peers.value.filter((peer) => peer.paired).map((peer) => peer.deviceId)));
 const unpairedPeers = computed(() => peers.value.filter((peer) => !peer.paired));
-const loading = ref(false);
+const loading = ref(true);
 const removing = ref(false);
+const renaming = ref(false);
+const renameTarget = ref<PairedDevice | null>(null);
+const renameValue = ref('');
+const renameOpen = computed({
+  get: () => renameTarget.value !== null,
+  set: (open: boolean) => { if (!open) renameTarget.value = null; },
+});
 const syncingDeviceIds = ref(new Set<string>());
 const dialogOpen = ref(false);
 const removeTarget = ref<PairedDevice | null>(null);
@@ -153,7 +181,10 @@ const confirmOpen = computed({
 });
 
 let discoveryTimer: ReturnType<typeof setInterval> | undefined;
+let devicesTimer: ReturnType<typeof setInterval> | undefined;
 let unlistenSyncStatus: (() => void) | undefined;
+let unlistenPairing: (() => void) | undefined;
+let stopped = false;
 const applySyncStatus = (status: DeviceSyncStatus) => {
   syncStatuses.value = new Map(syncStatuses.value).set(status.deviceId, status);
 };
@@ -163,14 +194,17 @@ const statusText = (deviceId: string) => {
   if (status.state === 'running') return t('settings.pairedDevices.syncing');
   if (status.state === 'offline') return t('settings.pairedDevices.stateOffline');
   if (status.state === 'blocked') return t('settings.pairedDevices.syncBlockedTitle');
-  if (status.state === 'error') return t('settings.pairedDevices.syncErrorStatus', { message: status.message || '' });
+  if (status.state === 'error') return t('settings.pairedDevices.syncErrorTitle');
   if (status.state === 'ok') {
     if (status.lastSyncedAt === null) return t('settings.pairedDevices.neverSynced');
     const minutes = Math.max(0, Math.floor((Date.now() - status.lastSyncedAt) / 60000));
     const elapsed = minutes < 60
       ? t('settings.pairedDevices.minutesAgo', { count: minutes })
       : t('settings.pairedDevices.hoursAgo', { count: Math.floor(minutes / 60) });
-    return `${t('settings.pairedDevices.lastSynced')} ${elapsed} · ${t('settings.pairedDevices.receivedSent', { applied: status.applied, sent: status.sent })}`;
+    const result = status.applied > 0 || status.sent > 0
+      ? t('settings.pairedDevices.syncedChanges')
+      : t('settings.pairedDevices.upToDate');
+    return `${result} · ${elapsed}`;
   }
   return '';
 };
@@ -183,13 +217,27 @@ const discover = async () => {
 };
 
 const loadDevices = async () => {
-  loading.value = true;
   try {
-    devices.value = (await listPairedDevices()) ?? [];
+    const updated = (await listPairedDevices()) ?? [];
+    if (JSON.stringify(updated) !== JSON.stringify(devices.value)) devices.value = updated;
   } catch {
     Notify.create({ type: 'negative', message: t('settings.pairedDevices.loadFailed') });
   } finally {
     loading.value = false;
+  }
+};
+
+const saveDeviceName = async () => {
+  if (!renameTarget.value || renaming.value) return;
+  renaming.value = true;
+  try {
+    await renameDevice(renameTarget.value.deviceId, renameValue.value.trim());
+    renameTarget.value = null;
+    await loadDevices();
+  } catch {
+    Notify.create({ type: 'negative', message: t('settings.pairedDevices.renameFailed') });
+  } finally {
+    renaming.value = false;
   }
 };
 
@@ -199,17 +247,19 @@ const syncDeviceNow = async (deviceId: string) => {
   try {
     const report = await syncDevice(deviceId);
     if (report.blocked !== null) {
-      Notify.create({ type: 'warning', message: t('settings.pairedDevices.syncBlocked', { reason: report.blocked }) });
+      Notify.create({ type: 'warning', message: t('settings.pairedDevices.syncBlocked') });
     } else {
       Notify.create({
         type: 'positive',
-        message: t('settings.pairedDevices.syncDone', { applied: report.applied, sent: report.sent }),
+        message: report.applied > 0 || report.sent > 0
+          ? t('settings.pairedDevices.syncedChanges')
+          : t('settings.pairedDevices.upToDate'),
       });
     }
-  } catch (error) {
+  } catch {
     Notify.create({
       type: 'negative',
-      message: typeof error === 'string' ? error : t('settings.pairedDevices.syncFailed'),
+      message: t('settings.pairedDevices.syncFailed'),
     });
   } finally {
     const next = new Set(syncingDeviceIds.value);
@@ -236,7 +286,12 @@ const removeDevice = async () => {
 onMounted(() => {
   void (async () => {
     try {
-      unlistenSyncStatus = await onSyncStatus(applySyncStatus);
+      const stopSyncStatus = await onSyncStatus(applySyncStatus);
+      if (stopped) stopSyncStatus();
+      else unlistenSyncStatus = stopSyncStatus;
+      const stopPairing = await onPairingCompleted(() => void loadDevices());
+      if (stopped) stopPairing();
+      else unlistenPairing = stopPairing;
       (await syncStatus()).forEach(applySyncStatus);
     } catch {
       // Status reporting is best-effort; device discovery and manual sync remain available.
@@ -245,10 +300,14 @@ onMounted(() => {
   void loadDevices();
   void discover();
   discoveryTimer = setInterval(() => void discover(), 4000);
+  devicesTimer = setInterval(() => void loadDevices(), 5000);
 });
 onUnmounted(() => {
+  stopped = true;
   if (discoveryTimer) clearInterval(discoveryTimer);
+  if (devicesTimer) clearInterval(devicesTimer);
   unlistenSyncStatus?.();
+  unlistenPairing?.();
 });
 </script>
 

@@ -62,6 +62,8 @@ export const listPairedDevices = (): Promise<PairedDevice[]> =>
 export const discoverPeers = (): Promise<DiscoveredDevice[]> =>
   invoke<DiscoveredDevice[]>('discover_peers');
 export const unpair = (deviceId: string): Promise<void> => invoke('unpair', { deviceId });
+export const renameDevice = (deviceId: string, name: string): Promise<void> =>
+  invoke('rename_device', { deviceId, name });
 export const beginPairing = (): Promise<PairSession> => invoke<PairSession>('pair_begin');
 export const pairQrPng = (payload: string): Promise<string> =>
   invoke<string>('pair_qr_png', { payload });

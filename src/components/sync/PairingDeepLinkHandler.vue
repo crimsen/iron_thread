@@ -2,20 +2,31 @@
   <q-dialog v-model="open" @update:model-value="onDialogUpdate">
     <q-card class="glass border-radius-all pairing-request" role="dialog" aria-modal="true" aria-labelledby="pairing-title">
       <q-card-section>
-        <div id="pairing-title" class="text-subtitle1 text-weight-bold">{{ t('settings.pairing.requestTitle') }}</div>
-        <div class="q-mt-sm">{{ t('settings.pairing.requestBody') }}</div>
-        <div v-if="address" class="text-caption q-mt-sm pairing-address">{{ address }}</div>
+        <template v-if="pairedDevice">
+          <div id="pairing-title" class="text-subtitle1 text-weight-bold">{{ t('settings.pairing.pairedTitle', { name: pairingName }) }}</div>
+          <div class="text-caption q-mt-sm">{{ pairingPlatform }}</div>
+          <div class="pair-sas q-mt-md">{{ pairedDevice.sas?.replace(/\D/g, '') }}</div>
+          <div class="text-caption q-mt-sm">{{ t('settings.pairing.pairedSasHint') }}</div>
+        </template>
+        <template v-else>
+          <div id="pairing-title" class="text-subtitle1 text-weight-bold">{{ t('settings.pairing.requestTitle') }}</div>
+          <div class="q-mt-sm">{{ t('settings.pairing.requestBody') }}</div>
+          <div v-if="address" class="text-caption q-mt-sm pairing-address">{{ address }}</div>
+        </template>
       </q-card-section>
       <q-card-actions align="right">
-        <q-btn flat :label="t('common.cancel')" :disable="busy" @click="discard" />
-        <q-btn
-          class="glass-btn glass-bg-primary glass-text"
-          :label="t('settings.pairing.confirm')"
-          no-caps
-          :loading="busy"
-          :disable="busy"
-          @click="confirm"
-        />
+        <q-btn v-if="pairedDevice" flat no-caps :label="t('settings.pairing.confirmCode')" @click="confirmCode" />
+        <template v-else>
+          <q-btn flat :label="t('common.cancel')" :disable="busy" @click="discard" />
+          <q-btn
+            class="glass-btn glass-bg-primary glass-text"
+            :label="t('settings.pairing.confirm')"
+            no-caps
+            :loading="busy"
+            :disable="busy"
+            @click="confirm"
+          />
+        </template>
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -25,13 +36,18 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
-import { acceptPairing, onPairingDeeplink, takePendingPairing } from 'src/api/sync';
+import { acceptPairing, onPairingDeeplink, takePendingPairing, type PairedDevice } from 'src/api/sync';
 
 const { t } = useI18n();
 const $q = useQuasar();
 const code = ref<string | null>(null);
 const busy = ref(false);
+const pairedDevice = ref<PairedDevice | null>(null);
 const open = computed(() => code.value !== null);
+const pairingPlatform = computed(() => pairedDevice.value?.platform
+  ? t(`settings.pairedDevices.platformNames.${pairedDevice.value.platform}`, t('settings.pairedDevices.unknownDevice'))
+  : t('settings.pairedDevices.unknownDevice'));
+const pairingName = computed(() => pairedDevice.value?.name?.trim() || pairingPlatform.value);
 const address = computed(() => {
   if (!code.value) return null;
   try {
@@ -68,7 +84,15 @@ onUnmounted(() => {
 });
 
 function discard() {
-  if (!busy.value) code.value = null;
+  if (!busy.value) {
+    code.value = null;
+    pairedDevice.value = null;
+  }
+}
+
+function confirmCode() {
+  code.value = null;
+  pairedDevice.value = null;
 }
 
 function onDialogUpdate(value: boolean) {
@@ -80,9 +104,7 @@ async function confirm() {
   if (!requestedCode || busy.value) return;
   busy.value = true;
   try {
-    const paired = await acceptPairing(requestedCode);
-    $q.notify({ type: 'positive', message: t('settings.pairing.success', { sas: paired.sas || '' }) });
-    code.value = null;
+    pairedDevice.value = await acceptPairing(requestedCode);
   } catch {
     $q.notify({ type: 'negative', message: t('settings.pairing.failed') });
     code.value = null;
@@ -100,5 +122,12 @@ async function confirm() {
 .pairing-address {
   color: var(--it-text-muted);
   overflow-wrap: anywhere;
+}
+.pair-sas {
+  color: var(--it-nav-active-text);
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
 }
 </style>

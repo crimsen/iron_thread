@@ -66,7 +66,12 @@ describe('PairingDeepLinkHandler', () => {
     await flushPromises();
 
     expect(acceptPairing).toHaveBeenCalledWith('ironthread://pair?addr=10.0.0.2');
-    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'positive' }));
+    expect(wrapper.text()).toContain('482731');
+    expect(wrapper.text()).toContain('Der Sicherheitscode muss auf beiden Geräten gleich sein');
+    const confirmButton = wrapper.findAll('button').find((button) => button.text() === 'Code stimmt');
+    expect(confirmButton).toBeDefined();
+    await confirmButton!.trigger('click');
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
   });
 
   it('discards the code when cancelled', async () => {

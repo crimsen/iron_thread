@@ -38,7 +38,6 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
-import { Notify } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { acceptPairing, beginPairing, onPairingCompleted, pairQrPng, type PairSession, type PairingCompleted } from 'src/api/sync';
@@ -112,8 +111,12 @@ const scanQr = async () => {
       return;
     }
     const paired = await acceptPairing(code);
-    message.value = t('settings.pairing.success', { sas: paired.sas || '' });
-    Notify.create({ type: 'positive', message: message.value });
+    pairingCompleted.value = {
+      deviceId: paired.deviceId,
+      name: paired.name,
+      platform: paired.platform,
+      sas: paired.sas || '',
+    };
     emit('paired');
   } catch {
     message.value = t('settings.pairing.failed');

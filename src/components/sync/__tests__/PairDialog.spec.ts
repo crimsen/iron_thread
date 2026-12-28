@@ -62,7 +62,8 @@ describe('PairDialog', () => {
 
     expect(invoke).toHaveBeenCalledWith('plugin:qr-scan|scan');
     expect(acceptPairing).toHaveBeenCalledWith('ironthread://pair?host=1.2.3.4');
-    expect(Notify.create).toHaveBeenCalledWith(expect.objectContaining({ type: 'positive' }));
+    expect(wrapper.text()).toContain('482731');
+    expect(wrapper.text()).toContain('Code stimmt');
     expect(wrapper.emitted('paired')).toHaveLength(1);
   });
 
