@@ -30,6 +30,7 @@ pub fn run() {
         // Buffer for PDFs handed over by the OS; registered before `run`, so the
         // run loop can stage into it even on a cold-start "open with".
         .manage(commands::opened_file_commands::OpenedFiles::default())
+        .manage(commands::sync_commands::SyncServer::default())
         .plugin(
             tauri_plugin_log::Builder::default()
                 .targets([
@@ -129,6 +130,9 @@ pub fn run() {
             commands::pattern_commands::attach_pdfs_to_pattern,
             commands::opened_file_commands::take_opened_files,
             commands::opened_file_commands::stage_pattern_pdf,
+            commands::sync_commands::device_fingerprint,
+            commands::sync_commands::sync_serve,
+            commands::sync_commands::sync_with,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

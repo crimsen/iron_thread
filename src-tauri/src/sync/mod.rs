@@ -7,12 +7,12 @@
 //! Aufrufstellen und der eigentliche Merge folgen in späteren Etappen.
 #![allow(dead_code)]
 
-mod changes;
-mod http;
-mod identity;
-mod media;
-mod session;
-mod tls;
+pub(crate) mod changes;
+pub(crate) mod http;
+pub(crate) mod identity;
+pub(crate) mod media;
+pub(crate) mod session;
+pub(crate) mod tls;
 
 use std::collections::BTreeMap;
 

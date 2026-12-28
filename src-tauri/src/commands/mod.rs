@@ -12,3 +12,4 @@ pub mod opened_file_commands;
 pub mod pattern_commands;
 pub mod project_commands;
 pub mod restore_commands;
+pub mod sync_commands;

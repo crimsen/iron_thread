@@ -63,7 +63,8 @@ pub struct ChangesResponse {
 }
 
 /// Ergebnis einer Sitzung.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionReport {
     /// Gesetzt, wenn abgebrochen wurde (Migrations-/Protokoll-Gate).
     pub blocked: Option<String>,
