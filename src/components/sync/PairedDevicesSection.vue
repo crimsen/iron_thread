@@ -35,7 +35,7 @@
                 {{ t('settings.pairedDevices.online') }}
               </span>
             </q-item-label>
-            <q-item-label caption>{{ device.deviceId }}</q-item-label>
+            <q-item-label caption class="paired-id">{{ device.deviceId }}</q-item-label>
             <div v-if="statusText(device.deviceId)" class="sync-status" :role="syncStatuses.get(device.deviceId)?.state === 'running' ? 'status' : undefined" :aria-live="syncStatuses.get(device.deviceId)?.state === 'running' ? 'polite' : undefined">
               <q-spinner v-if="syncStatuses.get(device.deviceId)?.state === 'running'" size="16px" class="q-mr-xs" />
               {{ statusText(device.deviceId) }}
@@ -48,7 +48,7 @@
             </div>
           </q-item-section>
           <q-item-section side>
-            <div class="row items-center no-wrap">
+            <div class="row items-center q-gutter-xs">
               <q-btn
                 flat
                 no-caps
@@ -235,6 +235,9 @@ onUnmounted(() => {
   font-size: 1.5rem;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
+}
+.paired-id {
+  overflow-wrap: anywhere;
 }
 .online-status {
   display: inline-flex;

@@ -365,7 +365,7 @@ export default {
     },
     pairing: {
       title: 'Pair a device',
-      requestTitle: 'Pairing request?',
+      requestTitle: 'Pairing request',
       requestBody: 'Pair with this device?',
       confirm: 'Pair',
       showQr: 'Show QR code',

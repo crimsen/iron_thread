@@ -367,7 +367,7 @@ export default {
     },
     pairing: {
       title: 'Gerät koppeln',
-      requestTitle: 'Kopplung anfragen?',
+      requestTitle: 'Kopplungsanfrage',
       requestBody: 'Mit diesem Gerät koppeln?',
       confirm: 'Koppeln',
       showQr: 'QR-Code anzeigen',

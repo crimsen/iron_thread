@@ -112,7 +112,7 @@ const finish = () => {
   width: min(100%, 280px);
   aspect-ratio: 1;
   object-fit: contain;
-  border-radius: var(--it-radius-md);
+  border-radius: var(--it-radius-sm);
 }
 .pair-payload {
   max-width: 100%;

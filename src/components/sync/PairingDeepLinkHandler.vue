@@ -11,6 +11,7 @@
         <q-btn
           class="glass-btn glass-bg-primary glass-text"
           :label="t('settings.pairing.confirm')"
+          no-caps
           :loading="busy"
           :disable="busy"
           @click="confirm"
@@ -93,7 +94,6 @@ async function confirm() {
 
 <style scoped lang="scss">
 .pairing-request {
-  min-width: 320px;
   max-width: 92vw;
 }
 
