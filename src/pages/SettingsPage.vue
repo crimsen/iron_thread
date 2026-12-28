@@ -596,6 +596,11 @@ onUnmounted(() => {
   max-width: 720px;
   margin: 0 auto;
 }
+@media (min-width: $breakpoint-md-min) {
+  .settings-page {
+    max-width: 1400px;
+  }
+}
 .page-title {
   font-size: 1.6rem;
   font-weight: 700;

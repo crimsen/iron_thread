@@ -28,6 +28,9 @@
   --it-border-soft: rgba(255, 255, 255, 0.2);
   --it-shadow: 0 8px 32px rgba(31, 38, 135, 0.12);
   --it-shadow-lg: 0 25px 60px rgba(0, 0, 0, 0.2);
+  // Chrome shadow: downward/rightward only (negative spread), so it cannot be
+  // clipped by the screen edges the header sits close to.
+  --it-chrome-shadow-color: rgba(24, 28, 40, 0.4);
   --it-highlight: rgba(255, 255, 255, 0.6);
 
   --it-blur: 24px;
@@ -72,6 +75,7 @@ body.body--dark {
   --it-border-soft: rgba(255, 255, 255, 0.08);
   --it-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
   --it-shadow-lg: 0 25px 60px rgba(0, 0, 0, 0.6);
+  --it-chrome-shadow-color: rgba(0, 0, 0, 0.6);
   --it-highlight: rgba(255, 255, 255, 0.22);
 
   --it-nav-active-bg: rgba(150, 120, 255, 0.26);
@@ -202,15 +206,29 @@ body {
   border-bottom-color: var(--it-border-soft);
   border-radius: 0 var(--it-radius-lg) var(--it-radius-lg) 0;
 
+  // The sidebar surface may run under a notch/cutout in landscape: the side insets
+  // only push its content (see `.q-drawer__content` below), not the surface itself.
   margin: calc(0.5rem + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) 0
-    calc(0.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))
-    calc(0.5rem + var(--safe-area-inset-left, env(safe-area-inset-left, 0px)));
+    calc(0.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))) 0.5rem;
   box-shadow:
     var(--it-shadow),
     inset 0 1px 0 var(--it-highlight);
 
   color: var(--it-text);
   text-shadow: var(--it-text-shadow);
+
+  .q-drawer__content {
+    // Keep the interactive elements inside the usable area while the surface itself
+    // extends under the inset (landscape: notch, rounded corner, cutout).
+    padding-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+    padding-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  }
+}
+
+// The overlay sidebar keeps its usual content width: it grows by the left inset
+// instead of squeezing the labels into two lines.
+.q-drawer--mobile.q-drawer--left {
+  width: calc(var(--q-drawer-width) + var(--safe-area-inset-left, env(safe-area-inset-left, 0px)));
 }
 
 // ------------------------------------------------------------
@@ -504,8 +522,28 @@ body.q-ios-padding {
   --q-safe-area-inset-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
 }
 
+// The status bar inset must not stretch the header (Quasar would add it as padding
+// and grow the toolbar by it): the whole bar moves down by the inset instead and
+// keeps its normal height.
+body.q-ios-padding .q-layout--standard .q-header > .q-toolbar:nth-child(1),
+body.q-safe-area-padding .q-layout--standard .q-header > .q-toolbar:nth-child(1) {
+  padding-top: 0 !important;
+  min-height: 48px !important;
+}
+
+// Same for the sidebar: it is already pushed below the status bar by its margin, so
+// Quasar's extra top padding would double the inset. Side insets are handled on the
+// content in the `.q-drawer` block further up (surface may run under a notch).
+body.q-ios-padding .q-layout--standard .q-drawer--top-padding .q-drawer__content,
+body.q-safe-area-padding .q-layout--standard .q-drawer--top-padding .q-drawer__content {
+  padding-top: 0 !important;
+}
+
 // Keep page content clear of the bottom navigation/gesture bar.
 .q-page-container {
+  // Quasar only accounts for the header's height (not our margins), so the header's
+  // top gap and the status bar inset have to be added here.
+  margin-top: calc(12px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
   padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   padding-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
   padding-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
@@ -530,17 +568,107 @@ body.q-ios-padding {
 }
 
 .q-header.glass {
-  // The top inset is applied by Quasar to the header toolbar (see the `safeArea` boot).
-  margin: 0.5rem calc(0.75rem + var(--safe-area-inset-right, env(safe-area-inset-right, 0px))) 0
-    calc(0.75rem + var(--safe-area-inset-left, env(safe-area-inset-left, 0px))) !important;
+  // Quasar's status bar padding is switched off above; instead the whole bar is
+  // moved down by the inset, so it keeps its normal height. The side surfaces run
+  // to the same edge as the sidebar and only their content clears the insets.
+  margin: calc(0.5rem + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) 0.5rem 0 0.5rem !important;
   border-radius: var(--it-radius) !important;
+  // Downward shadow with negative spread: it never reaches the side edges, so it
+  // cannot be cut off there (the header sits only a few px from the screen edge).
   box-shadow:
-    var(--it-shadow),
+    0 10px 22px -12px var(--it-chrome-shadow-color),
     inset 0 1px 0 var(--it-highlight) !important;
 
   .q-toolbar {
     min-height: 48px;
-    padding: 0 12px;
+    // Toolbar content clears the side insets (notch/cutout in landscape) while the
+    // header surface itself runs to the screen edge.
+    padding: 0 calc(12px + var(--safe-area-inset-right, env(safe-area-inset-right, 0px))) 0
+      calc(12px + var(--safe-area-inset-left, env(safe-area-inset-left, 0px)));
+  }
+}
+
+// Desktop: header and sidebar read as one continuous L-shaped surface. Quasar
+// places the drawer below the header (`view="hHh …"`), so both share one fill and
+// the inner corner where the content starts gets an inverted (concave) rounding.
+@media (min-width: $breakpoint-md-min) {
+  .q-header.glass,
+  .q-drawer {
+    // One surface: the same opaque fill on both parts. Opaque (not translucent) so
+    // the header's shadow cannot show through the sidebar's top edge — that leak
+    // made the two parts look like separate cards stacked on each other.
+    background:
+      linear-gradient(var(--it-surface-strong), var(--it-surface-strong)), var(--it-bg-base) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .q-header.glass {
+    // Same (edge-anchored) left/right edge as the drawer, so the L has one
+    // continuous outline; only the toolbar content clears the side insets.
+    margin-right: 0.5rem !important;
+    margin-left: 0.5rem !important;
+    border-bottom-color: transparent !important;
+    // Bottom-left stays square: it continues into the sidebar.
+    border-radius: var(--it-radius-lg) var(--it-radius-lg) var(--it-radius-lg) 0 !important;
+    box-shadow:
+      0 10px 22px -12px var(--it-chrome-shadow-color),
+      inset 0 1px 0 var(--it-highlight) !important;
+  }
+
+  .q-drawer {
+    // Quasar positions the drawer at the header's own height; the header's top
+    // margin and the status bar inset have to be added on top so both edges touch.
+    // The extra -1px makes the drawer overlap the header by one pixel: with
+    // fractional device pixel ratios (Windows 125/150%) two edges that merely touch
+    // leave a half-blended hairline.
+    margin-top: calc(
+      0.5rem - 1px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))
+    ) !important;
+    margin-left: 0.5rem !important;
+    // No border along the joint (not even a transparent one: the 1px shifts the
+    // inverted corner off the joint). The shadow only points right, matching the
+    // header's downward one, so the content-facing edges of the L both separate.
+    border-top-width: 0 !important;
+    border-right-width: 0 !important;
+    border-radius: 0 0 var(--it-radius-lg) var(--it-radius-lg) !important;
+    box-shadow: 10px 0 22px -12px var(--it-chrome-shadow-color) !important;
+    // Above the header: otherwise the header's downward shadow is painted over the
+    // sidebar's top edge and the surface looks split in two.
+    z-index: 2001 !important;
+
+    // Inverted corner: a small chrome lune that fills the joint and tapers into
+    // both chrome edges, so the surface wraps the content's rounded corner instead
+    // of stepping into it. The mask keeps only the part outside the quarter circle
+    // centred in the content area, which is exactly that lune.
+    &::after {
+      content: '';
+      position: absolute;
+      // 1px down: the drawer overlaps the header by 1px (see `margin-top`), the
+      // corner itself has to stay anchored at the header's real bottom edge.
+      top: 1px;
+      left: 100%;
+      width: var(--it-radius-lg);
+      height: var(--it-radius-lg);
+      background:
+        linear-gradient(var(--it-surface-strong), var(--it-surface-strong)), var(--it-bg-base);
+      -webkit-mask-image: radial-gradient(
+        circle at 100% 100%,
+        transparent calc(var(--it-radius-lg) - 0.5px),
+        #000 calc(var(--it-radius-lg) + 0.5px)
+      );
+      mask-image: radial-gradient(
+        circle at 100% 100%,
+        transparent calc(var(--it-radius-lg) - 0.5px),
+        #000 calc(var(--it-radius-lg) + 0.5px)
+      );
+    }
+  }
+
+  .glass-drawer .q-drawer__content {
+    // The L surface is painted by `.q-drawer` itself now.
+    background: transparent !important;
+    border-right: 0;
   }
 }
 
@@ -564,6 +692,54 @@ body.q-ios-padding {
   width: 100%;
   max-width: var(--it-content-max);
   margin: 0 auto;
+}
+
+// Settings page: one column on phones, two balanced columns on desktop. The
+// page's own max-width lives in SettingsPage.vue.
+@media (min-width: $breakpoint-md-min) {
+  .settings-page {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 16px;
+  }
+
+  .settings-page > .page-title {
+    grid-column: 1 / -1;
+  }
+
+  .settings-page > .q-card {
+    margin-top: 0;
+    min-width: 0;
+  }
+}
+
+.pattern-card {
+  container-type: inline-size;
+}
+
+.pattern-card-details {
+  min-width: 0;
+}
+
+.pattern-card-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pattern-card-fields > * {
+  min-width: 0;
+}
+
+.pattern-card .q-chip {
+  max-width: 100%;
+  white-space: normal;
+}
+
+@container (max-width: 400px) {
+  .pattern-card-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 // Master-Detail-Panel: erscheint ab md rechts neben der Liste. Die Glass-Fläche

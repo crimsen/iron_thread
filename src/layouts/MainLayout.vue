@@ -1,6 +1,6 @@
 <template>
-  <q-layout view="lHh Lpr lFf">
-    <q-header elevated class="glass border-radius-all q-ma-md">
+  <q-layout view="hHh Lpr lFf">
+    <q-header class="glass">
       <q-toolbar>
         <q-btn
           v-if="$q.screen.lt.md"

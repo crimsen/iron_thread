@@ -7,7 +7,7 @@ preview action must not trigger selection.
 -->
 <template>
   <q-card
-    class="glass q-ma-sm border-radius-all card-fill"
+    class="glass q-ma-sm border-radius-all card-fill pattern-card"
     :class="{ 'selected-card': selected }"
     v-ripple
     tabindex="0"
@@ -38,26 +38,26 @@ preview action must not trigger selection.
         </div>
       </div>
 
-      <div class="col">
-        <div class="row full-width justify-center">
-          <div class="col-6 q-px-sm q-py-xs">
+      <div class="col pattern-card-details">
+        <div class="pattern-card-fields">
+          <div class="q-px-sm q-py-xs">
             <q-input readonly :modelValue="pattern.name || '—'" :label="t('fields.name')" />
             <div v-if="pattern.sizes && pattern.sizes.length > 0" class="q-mt-xs">
               <div class="text-caption text-muted">{{ t('fields.sizes') }}</div>
               <SizeChipsView :sizes="pattern.sizes" :limit="6" collapsed />
             </div>
           </div>
-          <div class="col-6 q-px-sm q-py-xs">
+          <div class="q-px-sm q-py-xs">
             <q-input readonly :modelValue="pattern.designer" :label="t('fields.designer')" />
           </div>
-          <div class="col-6 q-px-sm q-py-xs">
+          <div class="q-px-sm q-py-xs">
             <q-input
               readonly
               :modelValue="formatCurrency(pattern.price, settings.currency, settings.locale)"
               :label="t('fields.price')"
             />
           </div>
-          <div class="col-6 q-px-sm q-py-xs">
+          <div class="q-px-sm q-py-xs">
             <q-chip
               v-if="pattern.projects && pattern.projects.length > 0"
               class="glass-bg-primary glass-text"
