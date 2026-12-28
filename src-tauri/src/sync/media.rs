@@ -1,0 +1,128 @@
+//! Sync-Engine: Medien-Abgleich (Option B, transportneutral).
+//!
+//! Dateien sind content-addressed über ihren UUID-Dateinamen. Nach dem
+//! Metadaten-Abgleich fordert jede Seite die fehlenden Dateien an; die Bytes
+//! werden über den SHA-256 geprüft und erst dann abgelegt. Hier nur die
+//! Primitive — kein Transport, kein Dateisystem-Seiteneffekt außer dem Lesen.
+//!
+//! Spezifikation: `.opencode/DESIGN-sync-optionB.md`.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use sea_orm::{ConnectionTrait, DbBackend, Statement};
+
+use crate::error::MyError;
+use crate::sync::sha256_hex;
+
+/// Alle von `file`-Zeilen referenzierten relativen Pfade (Originale + Vorschauen),
+/// dedupliziert und sortiert.
+pub async fn referenced_media<C: ConnectionTrait>(
+    db: &C,
+) -> Result<Vec<String>, MyError> {
+    let rows = db
+        .query_all_raw(Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT path, preview_path FROM file".to_owned(),
+        ))
+        .await?;
+    let mut set: BTreeSet<String> = BTreeSet::new();
+    for row in rows {
+        let path: String = row.try_get_by_index(0)?;
+        set.insert(path);
+        let preview: Option<String> = row.try_get_by_index(1)?;
+        if let Some(p) = preview {
+            set.insert(p);
+        }
+    }
+    Ok(set.into_iter().collect())
+}
+
+/// Die referenzierten Pfade, die unter `data_dir` **fehlen** — also vom Peer
+/// angefordert werden müssen.
+pub fn missing_media(data_dir: &Path, referenced: &[String]) -> Vec<String> {
+    referenced
+        .iter()
+        .filter(|rel| !data_dir.join(rel).is_file())
+        .cloned()
+        .collect()
+}
+
+/// SHA-256 (hex) einer Datei.
+pub fn file_hash(path: &Path) -> std::io::Result<String> {
+    Ok(sha256_hex(&std::fs::read(path)?))
+}
+
+/// Prüft übertragene Bytes gegen den erwarteten SHA-256 (hex).
+pub fn verify_media(bytes: &[u8], expected_hex: &str) -> bool {
+    sha256_hex(bytes) == expected_hex
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bekannter SHA-256-Testwert.
+    #[test]
+    fn sha256_known_vector() {
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    /// Hash-Prüfung akzeptiert nur passende Bytes.
+    #[test]
+    fn verify_media_checks_hash() {
+        assert!(verify_media(
+            b"abc",
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        ));
+        assert!(!verify_media(b"abc", "deadbeef"));
+    }
+
+    /// Referenzierte Pfade werden gesammelt; fehlende werden erkannt.
+    #[tokio::test]
+    async fn referenced_and_missing_media() {
+        use migration::MigratorTrait;
+        use sea_orm::{ConnectOptions, Database};
+
+        let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
+        opt.max_connections(1);
+        let db = Database::connect(opt).await.unwrap();
+        migration::Migrator::up(&db, None).await.unwrap();
+        crate::database::ensure_local_device(&db).await.unwrap();
+        db.execute_unprepared(
+            "INSERT INTO fabric (id, name) VALUES ('f', 'F')",
+        )
+        .await
+        .unwrap();
+        db.execute_unprepared(
+            "INSERT INTO file (id, path, preview_path, fabric_id, is_main) \
+             VALUES ('x', 'fabric/a.jpg', 'fabric/a.preview.jpg', 'f', 1)",
+        )
+        .await
+        .unwrap();
+
+        let referenced = referenced_media(&db).await.unwrap();
+        assert_eq!(
+            referenced,
+            vec![
+                "fabric/a.jpg".to_string(),
+                "fabric/a.preview.jpg".to_string()
+            ]
+        );
+
+        let dir = std::env::temp_dir()
+            .join(format!("it-media-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("fabric")).unwrap();
+        assert_eq!(missing_media(&dir, &referenced).len(), 2, "beide fehlen");
+
+        std::fs::write(dir.join("fabric/a.jpg"), b"x").unwrap();
+        assert_eq!(
+            missing_media(&dir, &referenced),
+            vec!["fabric/a.preview.jpg".to_string()]
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

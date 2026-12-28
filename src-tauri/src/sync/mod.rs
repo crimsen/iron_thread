@@ -8,6 +8,7 @@
 #![allow(dead_code)]
 
 mod changes;
+mod media;
 
 use std::collections::BTreeMap;
 
@@ -24,8 +25,13 @@ use crate::error::MyError;
 /// unabhängig von der Reihenfolge — aber **nur** über die semantischen Felder,
 /// ohne Version oder Zeitstempel.
 pub fn content_hash(value: &Json) -> String {
-    let canonical = canonical_json(value);
-    let digest = sha2::Sha256::digest(canonical.as_bytes());
+    sha256_hex(canonical_json(value).as_bytes())
+}
+
+/// SHA-256 (hex, klein) über beliebige Bytes — für Inhalts-Hashes und für die
+/// Integritätsprüfung übertragener Mediendateien.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = sha2::Sha256::digest(bytes);
     let mut out = String::with_capacity(digest.len() * 2);
     for b in digest.iter() {
         out.push_str(&format!("{b:02x}"));
