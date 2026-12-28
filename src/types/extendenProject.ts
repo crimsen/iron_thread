@@ -15,7 +15,8 @@ export type FabricCost = {
   cost?: number | null;
 };
 
-export type Project = Omit<OP, 'notes'> & {
+export type Project = Omit<OP, 'notes' | 'personId'> & {
+  personId: string | null;
   /** Rich-text notes as sanitized HTML, or `null` when empty. */
   notes?: string | null;
   fabrics: Array<FabricForProject>;

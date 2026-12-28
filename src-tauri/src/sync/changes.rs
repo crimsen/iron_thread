@@ -23,9 +23,10 @@ use serde_json::Value as Json;
 
 use crate::entities::{
     fabric, fabric_x_project, file, kind_of_fabric, pattern, pattern_x_project,
+    person,
     prelude::{
         Fabric, FabricXProject, File, KindOfFabric, Pattern, PatternXProject,
-        Project,
+        Person, Project,
     },
     project,
 };
@@ -272,7 +273,7 @@ fn remap_kind_ref(change: &Change, remap: &BTreeMap<String, String>) -> Change {
 /// Anwendungsrang einer Änderung: Upserts Eltern vor Kindern, Deletes umgekehrt.
 fn apply_rank(change: &Change) -> (u8, u8) {
     let depth = match change.entity.as_str() {
-        "kind_of_fabric" => 0,
+        "kind_of_fabric" | "person" => 0,
         "fabric" | "project" | "pattern" => 1,
         _ => 2, // file + Verknüpfungen; Unbekanntes scheitert in `merge_row`
     };
@@ -486,6 +487,7 @@ fn child_refs(entity: &str) -> &'static [(&'static str, &'static str)] {
             &[("file", "pattern_id"), ("pattern_x_project", "pattern_id")]
         }
         "kind_of_fabric" => &[("fabric", "kind_of_fabric_id")],
+        "person" => &[("file", "person_id"), ("project", "person_id")],
         _ => &[],
     }
 }
@@ -528,11 +530,17 @@ fn parent_refs(change: &Change) -> Vec<(&'static str, String)> {
                 out.push(("kind_of_fabric", id));
             }
         }
+        "project" => {
+            if let Some(id) = get("personId") {
+                out.push(("person", id));
+            }
+        }
         "file" => {
             for (key, table) in [
                 ("patternId", "pattern"),
                 ("fabricId", "fabric"),
                 ("projectId", "project"),
+                ("personId", "person"),
             ] {
                 if let Some(id) = get(key) {
                     out.push((table, id));
@@ -580,6 +588,7 @@ async fn missing_parent<C: ConnectionTrait>(
 mod tests {
     use super::*;
     use crate::dtos::fabric::{apply_fabric, FabricSave};
+    use crate::dtos::person::PersonSave;
     use migration::MigratorTrait;
     use sea_orm::{ActiveModelTrait, ConnectOptions, Database, PaginatorTrait};
 
@@ -768,6 +777,7 @@ mod tests {
             pattern_id: Set(None),
             fabric_id: Set(Some("fab".to_string())),
             project_id: Set(None),
+            person_id: Set(None),
             is_main: Set(false),
         })
         .exec(&b)
@@ -1167,6 +1177,153 @@ mod tests {
             "verwalteter Pfad wird übernommen"
         );
     }
+
+    fn person_save(id: &str, is_new: bool, photo: Option<&str>) -> PersonSave {
+        PersonSave {
+            id: id.to_string(),
+            is_new,
+            name: Some("Anna".to_string()),
+            notes: Some("Notiz".to_string()),
+            measurements: BTreeMap::from([
+                ("height".to_string(), 1.75),
+                ("waist".to_string(), 0.8),
+            ]),
+            new_photo: photo.map(str::to_string),
+            preview: photo.map(|p| p.replace(".jpg", ".preview.jpg")),
+            keep_photo: photo.is_none(),
+        }
+    }
+
+    /// Person + Foto + Projekt-Verknüpfung werden übertragen; Messwerte bleiben
+    /// kanonisch und die Referenzen zeigen auf Person und Foto.
+    #[tokio::test]
+    async fn person_photo_and_project_link_roundtrip() {
+        use crate::dtos::person::apply_person;
+        use crate::dtos::project::{apply_project, ProjectSave};
+
+        let a = setup().await;
+        let b = setup().await;
+        apply_person(&a, person_save("pe1", true, Some("person/a.jpg")))
+            .await
+            .unwrap();
+        apply_project(
+            &a,
+            ProjectSave {
+                id: "p1".to_string(),
+                is_new: true,
+                existed: false,
+                name: "Kleid".to_string(),
+                size: None,
+                notes: None,
+                person_id: Some("pe1".to_string()),
+                new_photos: vec![],
+                keep_photos: vec![],
+                fabrics: vec![],
+                patterns: vec![],
+            },
+        )
+        .await
+        .unwrap();
+
+        let changes =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert!(changes.iter().any(|c| c.entity == "person"));
+        assert!(changes.iter().any(|c| c.entity == "file"));
+        assert!(changes.iter().any(|c| c.entity == "project"));
+        assert_eq!(apply_changes(&b, &changes).await.unwrap(), changes.len());
+
+        let person = Person::find_by_id("pe1".to_string())
+            .one(&b)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            person.measurements.as_deref(),
+            Some(r#"{"height":1.75,"waist":0.8}"#)
+        );
+        let file = File::find()
+            .filter(file::Column::PersonId.eq(Some("pe1".to_string())))
+            .one(&b)
+            .await
+            .unwrap()
+            .expect("synced person photo");
+        assert_eq!(file.path, "person/a.jpg");
+        assert_eq!(file.preview_path.as_deref(), Some("person/a.preview.jpg"));
+        let project = Project::find_by_id("p1".to_string())
+            .one(&b)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(project.person_id.as_deref(), Some("pe1"));
+        assert_eq!(conflicts(&b).await, 0);
+    }
+
+    /// Ein Person-Grabstein entfernt beim Peer Person, Foto und Projekt-Link;
+    /// die unabhängig gesendete Projekt-Änderung läuft vor dem Löschen.
+    #[tokio::test]
+    async fn person_delete_unlinks_project_and_removes_photo_on_peer() {
+        use crate::dtos::person::{apply_person, delete_person_rows};
+        use crate::dtos::project::{apply_project, ProjectSave};
+
+        let a = setup().await;
+        let b = setup().await;
+        let mut save = person_save("pe1", true, Some("person/a.jpg"));
+        save.keep_photo = false;
+        apply_person(&a, save).await.unwrap();
+        apply_project(
+            &a,
+            ProjectSave {
+                id: "p1".to_string(),
+                is_new: true,
+                existed: false,
+                name: "Kleid".to_string(),
+                size: None,
+                notes: None,
+                person_id: Some("pe1".to_string()),
+                new_photos: vec![],
+                keep_photos: vec![],
+                fabrics: vec![],
+                patterns: vec![],
+            },
+        )
+        .await
+        .unwrap();
+        let first = to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        apply_changes(&b, &first).await.unwrap();
+        assert!(Person::find_by_id("pe1".to_string())
+            .one(&b)
+            .await
+            .unwrap()
+            .is_some());
+
+        let txn = a.begin().await.unwrap();
+        delete_person_rows(&txn, "pe1").await.unwrap();
+        txn.commit().await.unwrap();
+
+        let second =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert!(second.iter().any(|c| c.entity == "person" && c.deleted));
+        assert_eq!(apply_changes(&b, &second).await.unwrap(), second.len());
+
+        assert!(Person::find_by_id("pe1".to_string())
+            .one(&b)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(File::find()
+            .filter(file::Column::PersonId.eq(Some("pe1".to_string())))
+            .one(&b)
+            .await
+            .unwrap()
+            .is_none());
+        let project = Project::find_by_id("p1".to_string())
+            .one(&b)
+            .await
+            .unwrap()
+            .expect("project kept");
+        assert!(project.person_id.is_none());
+        assert_eq!(conflicts(&b).await, 0);
+    }
 }
 
 /// Schreibt die übernommene Version in `row_meta` (Hash, Grabstein).
@@ -1256,10 +1413,23 @@ struct FabricFields {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct PersonFields {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    measurements: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ProjectFields {
     name: String,
     size: Option<i32>,
     notes: Option<String>,
+    #[serde(default)]
+    person_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1288,6 +1458,8 @@ struct FileFields {
     pattern_id: Option<String>,
     fabric_id: Option<String>,
     project_id: Option<String>,
+    #[serde(default)]
+    person_id: Option<String>,
     is_main: bool,
 }
 
@@ -1334,6 +1506,21 @@ pub(super) async fn build_fields<C: ConnectionTrait>(
                 })
                 .ok()
             }),
+        "person" => Person::find_by_id(row_uid.to_string())
+            .one(db)
+            .await?
+            .and_then(|m| {
+                serde_json::to_value(PersonFields {
+                    name: m.name,
+                    measurements: crate::dtos::person::measurements_to_db(
+                        &crate::dtos::person::measurements_from_db(
+                            m.measurements.as_deref(),
+                        ),
+                    ),
+                    notes: m.notes,
+                })
+                .ok()
+            }),
         "project" => Project::find_by_id(row_uid.to_string())
             .one(db)
             .await?
@@ -1342,6 +1529,7 @@ pub(super) async fn build_fields<C: ConnectionTrait>(
                     name: m.name,
                     size: m.size,
                     notes: m.notes,
+                    person_id: m.person_id,
                 })
                 .ok()
             }),
@@ -1379,6 +1567,7 @@ pub(super) async fn build_fields<C: ConnectionTrait>(
                     pattern_id: m.pattern_id,
                     fabric_id: m.fabric_id,
                     project_id: m.project_id,
+                    person_id: m.person_id,
                     is_main: m.is_main,
                 })
                 .ok()
@@ -1438,6 +1627,9 @@ async fn delete_payload<C: ConnectionTrait>(
             KindOfFabric::delete_by_id(row_uid.to_string())
                 .exec(db)
                 .await?;
+        }
+        "person" => {
+            Person::delete_by_id(row_uid.to_string()).exec(db).await?;
         }
         "file" => {
             File::delete_by_id(row_uid.to_string()).exec(db).await?;
@@ -1523,6 +1715,33 @@ async fn apply_payload<C: ConnectionTrait>(
                 .exec(db)
                 .await?;
         }
+        "person" => {
+            let f: PersonFields =
+                serde_json::from_value(fields.clone()).map_err(json_err)?;
+            let measurements = crate::dtos::person::measurements_to_db(
+                &crate::dtos::person::measurements_from_db(
+                    f.measurements.as_deref(),
+                ),
+            );
+            let model = person::ActiveModel {
+                id: Set(row_uid.to_string()),
+                name: Set(f.name),
+                measurements: Set(measurements),
+                notes: Set(f.notes.filter(|s| !s.trim().is_empty())),
+            };
+            Person::insert(model)
+                .on_conflict(
+                    sea_orm::sea_query::OnConflict::column(person::Column::Id)
+                        .update_columns([
+                            person::Column::Name,
+                            person::Column::Measurements,
+                            person::Column::Notes,
+                        ])
+                        .to_owned(),
+                )
+                .exec(db)
+                .await?;
+        }
         "project" => {
             let f: ProjectFields =
                 serde_json::from_value(fields.clone()).map_err(json_err)?;
@@ -1531,6 +1750,7 @@ async fn apply_payload<C: ConnectionTrait>(
                 name: Set(f.name),
                 size: Set(f.size),
                 notes: Set(f.notes),
+                person_id: Set(f.person_id.filter(|s| !s.trim().is_empty())),
             };
             Project::insert(model)
                 .on_conflict(
@@ -1539,6 +1759,7 @@ async fn apply_payload<C: ConnectionTrait>(
                             project::Column::Name,
                             project::Column::Size,
                             project::Column::Notes,
+                            project::Column::PersonId,
                         ])
                         .to_owned(),
                 )
@@ -1613,6 +1834,7 @@ async fn apply_payload<C: ConnectionTrait>(
                 pattern_id: Set(f.pattern_id),
                 fabric_id: Set(f.fabric_id),
                 project_id: Set(f.project_id),
+                person_id: Set(f.person_id.filter(|s| !s.trim().is_empty())),
                 is_main: Set(f.is_main),
             };
             File::insert(model)
@@ -1625,6 +1847,7 @@ async fn apply_payload<C: ConnectionTrait>(
                             file::Column::PatternId,
                             file::Column::FabricId,
                             file::Column::ProjectId,
+                            file::Column::PersonId,
                             file::Column::IsMain,
                         ])
                         .to_owned(),

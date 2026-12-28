@@ -14,6 +14,7 @@ pub mod file;
 pub mod kind_of_fabric;
 pub mod pattern;
 pub mod pattern_x_project;
+pub mod person;
 pub mod project;
 #[allow(dead_code)]
 pub mod row_meta;

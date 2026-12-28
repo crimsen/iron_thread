@@ -8,6 +8,7 @@ import { useFabricXProject } from 'src/stores/fabricXProject';
 import { useKindOfFabricStore } from 'src/stores/kindOfFabricStore';
 import { usePatternStore } from 'src/stores/patternStore';
 import { useProjectStore } from 'src/stores/projectStore';
+import { usePersonStore } from 'src/stores/personStore';
 
 let unlisten: (() => void) | undefined;
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -47,6 +48,7 @@ async function refreshStores() {
       useFabricXProject().loadingFabricXProject(true),
       usePatternStore().loadPatterns(true),
       useProjectStore().loadProjects(true),
+      usePersonStore().loadPersons(true),
       useKindOfFabricStore().loadKindOfFabrics(true),
     ]);
   } catch {

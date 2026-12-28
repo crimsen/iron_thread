@@ -42,6 +42,7 @@ vi.mock('@tauri-apps/plugin-log', () => ({
 
 const sampleProject: Project = {
   id: '',
+  personId: null,
   name: 'New Project',
   size: null,
   fabrics: [],

@@ -15,12 +15,13 @@ use crate::sync::{changes::build_fields, content_hash, record_change};
 
 /// Tabelle, Entity-Name und `row_uid`-Ausdruck. Die `row_uid`-Form muss exakt
 /// der Aufzeichnung in `dtos/`/`commands/` entsprechen (`id` bzw. `a|b`).
-const ENTITIES: [(&str, &str, &str); 7] = [
+const ENTITIES: [(&str, &str, &str); 8] = [
     ("fabric", "fabric", "fabric.id"),
     ("project", "project", "project.id"),
     ("pattern", "pattern", "pattern.id"),
     ("file", "file", "file.id"),
     ("kind_of_fabric", "kind_of_fabric", "kind_of_fabric.id"),
+    ("person", "person", "person.id"),
     (
         "fabric_x_project",
         "fabric_x_project",
@@ -80,7 +81,7 @@ mod tests {
     use super::*;
     use crate::entities::{
         fabric, fabric_x_project, file, kind_of_fabric, pattern,
-        pattern_x_project, project,
+        pattern_x_project, person, project,
     };
     use crate::sync::{local_device_id, vector_of};
 
@@ -127,6 +128,16 @@ mod tests {
             name: sea_orm::Set("Kleid".into()),
             size: sea_orm::Set(Some(38)),
             notes: sea_orm::Set(None),
+            person_id: sea_orm::Set(None),
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        person::ActiveModel {
+            id: sea_orm::Set("pe1".into()),
+            name: sea_orm::Set(Some("Anna".into())),
+            measurements: sea_orm::Set(Some("{\"height\":1.75}".into())),
+            notes: sea_orm::Set(None),
         }
         .insert(db)
         .await
@@ -150,6 +161,7 @@ mod tests {
             pattern_id: sea_orm::Set(None),
             fabric_id: sea_orm::Set(Some("fa1".into())),
             project_id: sea_orm::Set(None),
+            person_id: sea_orm::Set(None),
             is_main: sea_orm::Set(true),
         }
         .insert(db)
@@ -174,12 +186,13 @@ mod tests {
         crate::sync::file_content_hash(&saved_file)
     }
 
-    const EXPECTED: [(&str, &str); 7] = [
+    const EXPECTED: [(&str, &str); 8] = [
         ("fabric", "fa1"),
         ("project", "p1"),
         ("pattern", "pa1"),
         ("file", "f1"),
         ("kind_of_fabric", "k1"),
+        ("person", "pe1"),
         ("fabric_x_project", "fa1|p1"),
         ("pattern_x_project", "pa1|p1"),
     ];
@@ -254,7 +267,7 @@ mod tests {
         let device = local_device_id(&db).await.unwrap();
         // Die Migration legt bereits Stoffarten an; alle sind unversioniert.
         let total =
-            kind_of_fabric::Entity::find().count(&db).await.unwrap() + 6; // + fabric, project, pattern, file, 2 Junctions
+            kind_of_fabric::Entity::find().count(&db).await.unwrap() + 7; // + fabric, project, pattern, file, person, 2 Junctions
 
         assert_eq!(backfill_unversioned_rows(&db).await.unwrap(), total);
 
@@ -298,6 +311,15 @@ mod tests {
         assert_eq!(
             meta_hash(&db, "file", "f1").await.flatten().unwrap(),
             file_hash
+        );
+        let person = person::Entity::find_by_id("pe1".to_string())
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            meta_hash(&db, "person", "pe1").await.flatten().unwrap(),
+            crate::dtos::person::person_content_hash(&person)
         );
     }
 

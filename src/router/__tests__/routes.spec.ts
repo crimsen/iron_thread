@@ -64,6 +64,7 @@ describe('Router-Konfiguration', () => {
         'kindOfFabrics',
         'licenses',
         'patterns',
+        'persons',
         'projects',
         'settings',
       ]);

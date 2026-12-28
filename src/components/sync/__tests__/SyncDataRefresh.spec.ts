@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   loadingFabricXProject: vi.fn(),
   loadPatterns: vi.fn(),
   loadProjects: vi.fn(),
+  loadPersons: vi.fn(),
   loadKindOfFabrics: vi.fn(),
 }));
 
@@ -29,6 +30,9 @@ vi.mock('src/stores/patternStore', () => ({
 }));
 vi.mock('src/stores/projectStore', () => ({
   useProjectStore: () => ({ loadProjects: mocks.loadProjects }),
+}));
+vi.mock('src/stores/personStore', () => ({
+  usePersonStore: () => ({ loadPersons: mocks.loadPersons }),
 }));
 vi.mock('src/stores/kindOfFabricStore', () => ({
   useKindOfFabricStore: () => ({ loadKindOfFabrics: mocks.loadKindOfFabrics }),
@@ -57,6 +61,7 @@ describe('SyncDataRefresh', () => {
     expect(mocks.loadingFabricXProject).toHaveBeenCalledExactlyOnceWith(true);
     expect(mocks.loadPatterns).toHaveBeenCalledExactlyOnceWith(true);
     expect(mocks.loadProjects).toHaveBeenCalledExactlyOnceWith(true);
+    expect(mocks.loadPersons).toHaveBeenCalledExactlyOnceWith(true);
     expect(mocks.loadKindOfFabrics).toHaveBeenCalledExactlyOnceWith(true);
     wrapper.unmount();
     expect(mocks.unlisten).toHaveBeenCalledOnce();

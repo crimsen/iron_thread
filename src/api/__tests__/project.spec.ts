@@ -16,6 +16,7 @@ const mockedInvoke = vi.mocked(invoke);
 
 const sample: Project = {
   id: '1',
+  personId: null,
   name: 'Test Project',
   size: 2,
   fabrics: [],

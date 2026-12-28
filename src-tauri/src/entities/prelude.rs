@@ -7,4 +7,5 @@ pub use super::file::Entity as File;
 pub use super::kind_of_fabric::Entity as KindOfFabric;
 pub use super::pattern::Entity as Pattern;
 pub use super::pattern_x_project::Entity as PatternXProject;
+pub use super::person::Entity as Person;
 pub use super::project::Entity as Project;

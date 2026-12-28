@@ -77,6 +77,7 @@ vi.mock('src/components/generic/GenericInputs.vue', () => ({
 describe('ProjectPage.vue', () => {
   const sampleProject: Project = {
     id: '1',
+    personId: null,
     name: 'Test Projekt',
     size: 15,
     fabrics: [],

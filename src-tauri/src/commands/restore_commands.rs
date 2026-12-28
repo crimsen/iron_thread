@@ -47,8 +47,8 @@ const FORMAT_ID: &str = "iron-thread-backup";
 /// The only supported manifest schema version.
 const SUPPORTED_FORMAT_VERSION: u32 = 1;
 /// Media subdirectories allowed in the archive (fixed by the format).
-const MEDIA_SUBDIRS: [&str; 4] =
-    ["fabric", "project", "pattern", "pattern-thumbs"];
+const MEDIA_SUBDIRS: [&str; 5] =
+    ["fabric", "project", "pattern", "pattern-thumbs", "person"];
 
 /// Safety bounds for the untrusted archive.
 const MAX_ENTRIES: usize = 200_000;
@@ -213,7 +213,7 @@ fn is_safe_relative(rel: &str) -> bool {
 /// Whether `rel` is one of the expected top-level archive entries.
 ///
 /// Allowed: `manifest.json`, `iron_thread.db`, `settings.json`, and
-/// `media/<fabric|project|pattern|pattern-thumbs>/…`.
+/// `media/<fabric|project|pattern|pattern-thumbs|person>/…`.
 fn is_allowed_entry(rel: &str) -> bool {
     match rel {
         MANIFEST_NAME | DB_NAME | SETTINGS_NAME => true,
@@ -1829,6 +1829,7 @@ mod tests {
         assert!(is_allowed_entry("iron_thread.db"));
         assert!(is_allowed_entry("settings.json"));
         assert!(is_allowed_entry("media/fabric/a.jpg"));
+        assert!(is_allowed_entry("media/person/a.jpg"));
         assert!(is_allowed_entry("media/pattern-thumbs/p.x.thumb.png"));
         // Rejected.
         assert!(!is_allowed_entry("media/evil/a.jpg"));

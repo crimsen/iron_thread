@@ -403,6 +403,7 @@ pub(crate) async fn apply_fabric<C: ConnectionTrait>(
             pattern_id: Set(None),
             fabric_id: Set(Some(final_id.clone())),
             project_id: Set(None),
+            person_id: Set(None),
             is_main: Set(true),
         };
         let saved_file = new_file.insert(db).await?;

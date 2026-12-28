@@ -32,6 +32,11 @@ const routes: RouteRecordRaw[] = [
         name: 'projects',
         component: () => import('pages/ProjectPage.vue'),
       },
+      {
+        path: 'persons',
+        name: 'persons',
+        component: () => import('pages/PersonPage.vue'),
+      },
       /**
        * Route zur Verwaltung der Stoffarten (Kind of Fabrics).
        * Erreichbar unter `/kind-of-fabrics` mit dem Routen-Namen `kindOfFabrics`.

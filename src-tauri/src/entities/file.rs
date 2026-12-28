@@ -4,6 +4,7 @@
 //! - `fabric_id` set → Fabric photo
 //! - `project_id` set → Project photo (`is_main = 1` = Hauptfoto)
 //! - `pattern_id` set → Pattern PDF
+//! - `person_id` set → Person photo
 
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,7 @@ pub struct Model {
     pub pattern_id: Option<String>,
     pub fabric_id: Option<String>,
     pub project_id: Option<String>,
+    pub person_id: Option<String>,
     pub is_main: bool,
 }
 
@@ -51,6 +53,7 @@ pub enum Column {
     PatternId,
     FabricId,
     ProjectId,
+    PersonId,
     IsMain,
 }
 
@@ -71,6 +74,7 @@ pub enum Relation {
     Fabric,
     Project,
     Pattern,
+    Person,
 }
 
 impl ColumnTrait for Column {
@@ -86,6 +90,7 @@ impl ColumnTrait for Column {
             Self::PatternId => ColumnType::String(StringLen::None).def().null(),
             Self::FabricId => ColumnType::String(StringLen::None).def().null(),
             Self::ProjectId => ColumnType::String(StringLen::None).def().null(),
+            Self::PersonId => ColumnType::String(StringLen::None).def().null(),
             Self::IsMain => ColumnType::Boolean.def(),
         }
     }
@@ -106,6 +111,10 @@ impl RelationTrait for Relation {
                 .from(Column::PatternId)
                 .to(super::pattern::Column::Id)
                 .into(),
+            Self::Person => Entity::belongs_to(super::person::Entity)
+                .from(Column::PersonId)
+                .to(super::person::Column::Id)
+                .into(),
         }
     }
 }
@@ -125,6 +134,12 @@ impl Related<super::project::Entity> for Entity {
 impl Related<super::pattern::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::Pattern.def()
+    }
+}
+
+impl Related<super::person::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::Person.def()
     }
 }
 

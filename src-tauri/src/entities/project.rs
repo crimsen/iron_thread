@@ -34,6 +34,7 @@ pub struct Model {
     pub name: String,
     pub size: Option<i32>,
     pub notes: Option<String>,
+    pub person_id: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -42,6 +43,7 @@ pub enum Column {
     Name,
     Size,
     Notes,
+    PersonId,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -61,6 +63,7 @@ pub enum Relation {
     FabricXProject,
     File,
     PatternXProject,
+    Person,
 }
 
 impl ColumnTrait for Column {
@@ -71,6 +74,7 @@ impl ColumnTrait for Column {
             Self::Name => ColumnType::String(StringLen::None).def(),
             Self::Size => ColumnType::Integer.def().null(),
             Self::Notes => ColumnType::Text.def().null(),
+            Self::PersonId => ColumnType::String(StringLen::None).def().null(),
         }
     }
 }
@@ -85,6 +89,10 @@ impl RelationTrait for Relation {
             Self::PatternXProject => {
                 Entity::has_many(super::pattern_x_project::Entity).into()
             }
+            Self::Person => Entity::belongs_to(super::person::Entity)
+                .from(Column::PersonId)
+                .to(super::person::Column::Id)
+                .into(),
         }
     }
 }
@@ -104,6 +112,12 @@ impl Related<super::file::Entity> for Entity {
 impl Related<super::pattern_x_project::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::PatternXProject.def()
+    }
+}
+
+impl Related<super::person::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::Person.def()
     }
 }
 

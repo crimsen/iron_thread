@@ -2,7 +2,8 @@
 //!
 //! The frontend passes the absolute path of a managed original; this command copies
 //! it to a user-chosen destination via the native save dialog. Only a real, regular
-//! original directly inside the canonical `$APPDATA/{fabric,project,pattern}`
+//! original directly inside the canonical
+//! `$APPDATA/{fabric,project,pattern,person}`
 //! directories is accepted — never an arbitrary path, a symlink escaping those
 //! directories, a derived preview/thumbnail or a file with a non-media extension.
 //!
@@ -40,7 +41,7 @@ use crate::utils::fotos::relativize_path;
 
 /// Managed subdirectories that hold copyable originals (never `pattern-thumbs`).
 #[cfg(desktop)]
-const MANAGED_SUBDIRS: [&str; 3] = ["fabric", "project", "pattern"];
+const MANAGED_SUBDIRS: [&str; 4] = ["fabric", "project", "pattern", "person"];
 
 /// Max length of a sanitized suggested file name.
 #[cfg(desktop)]
@@ -134,7 +135,7 @@ async fn save_media_copy_impl(
 /// path. `base` must already be canonical (the app data dir).
 ///
 /// Rejects anything that is not a regular file directly inside
-/// `base/{fabric,project,pattern}` (a symlink resolving outside is therefore
+/// `base/{fabric,project,pattern,person}` (a symlink resolving outside is therefore
 /// rejected), a derived preview/thumbnail, a hidden/partial file and any
 /// non-media extension.
 #[cfg(desktop)]
@@ -403,12 +404,15 @@ mod tests {
     #[test]
     fn accepts_a_managed_original() {
         let base = test_base();
-        let original = base.join("fabric").join("abc.jpg");
-        fs::write(&original, b"photo").unwrap();
+        for sub in ["fabric", "person"] {
+            let original = base.join(sub).join("abc.jpg");
+            fs::write(&original, b"photo").unwrap();
 
-        let canonical = canonical_managed_original(&base, &original).unwrap();
+            let canonical =
+                canonical_managed_original(&base, &original).unwrap();
 
-        assert_eq!(canonical, original.canonicalize().unwrap());
+            assert_eq!(canonical, original.canonicalize().unwrap());
+        }
         fs::remove_dir_all(&base).ok();
     }
 

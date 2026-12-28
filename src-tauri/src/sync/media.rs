@@ -48,13 +48,14 @@ pub fn safe_media_path(data_dir: &Path, relative: &str) -> Option<PathBuf> {
 }
 
 /// Die einzigen Unterverzeichnisse, in denen die App Medien ablegt
-/// (`saveFileToDisk`/`takePhotoToDisk`, `pattern`-PDFs).
-const MEDIA_DIRS: [&str; 3] = ["fabric", "project", "pattern"];
+/// (`saveFileToDisk`/`takePhotoToDisk`, `pattern`-PDFs, Personen-Fotos).
+const MEDIA_DIRS: [&str; 4] = ["fabric", "project", "pattern", "person"];
 
 /// Ist `relative` ein Pfad, den die App selbst als Medium verwaltet?
 ///
-/// Nur `fabric/…`, `project/…` und `pattern/…` — nie `device-key.pem`,
-/// `device-cert.pem`, `device-id`, `iron_thread.db` oder Ausbrüche.
+/// Nur `fabric/…`, `project/…`, `pattern/…` und `person/…` — nie
+/// `device-key.pem`, `device-cert.pem`, `device-id`, `iron_thread.db` oder
+/// Ausbrüche.
 pub fn is_managed_media_path(relative: &str) -> bool {
     let rel = Path::new(relative);
     if relative.is_empty() || rel.is_absolute() {
@@ -244,13 +245,15 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// Nur `fabric`/`project`/`pattern` sind Medien — nie Schlüssel, ID oder DB.
+    /// Nur `fabric`/`project`/`pattern`/`person` sind Medien — nie Schlüssel, ID
+    /// oder DB.
     #[test]
     fn managed_media_paths_only() {
         assert!(is_managed_media_path("fabric/a.jpg"));
         assert!(is_managed_media_path("fabric/a.preview.jpg"));
         assert!(is_managed_media_path("project/p.jpg"));
         assert!(is_managed_media_path("pattern/p.pdf"));
+        assert!(is_managed_media_path("person/p.jpg"));
         for bad in [
             "",
             "device-key.pem",

@@ -532,6 +532,7 @@ pub(crate) async fn apply_pattern<C: ConnectionTrait>(
             pattern_id: Set(Some(final_id.clone())),
             fabric_id: Set(None),
             project_id: Set(None),
+            person_id: Set(None),
             is_main: Set(false),
         };
         let saved_file = new_file.insert(db).await?;
@@ -974,6 +975,7 @@ mod tests {
                 pattern_id: Some("1".to_string()),
                 fabric_id: None,
                 project_id: None,
+                person_id: None,
                 is_main: true,
             },
             file::Model {
@@ -984,6 +986,7 @@ mod tests {
                 pattern_id: Some("1".to_string()),
                 fabric_id: None,
                 project_id: None,
+                person_id: None,
                 is_main: false,
             },
         ];

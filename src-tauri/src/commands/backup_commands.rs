@@ -729,6 +729,7 @@ mod tests {
                 pattern_id: Some("1".to_string()),
                 fabric_id: None,
                 project_id: None,
+                person_id: None,
                 is_main: false,
             },
             file::Model {
@@ -739,6 +740,7 @@ mod tests {
                 pattern_id: None,
                 fabric_id: Some("1".to_string()),
                 project_id: None,
+                person_id: None,
                 is_main: false,
             },
             // No preview.
@@ -750,6 +752,7 @@ mod tests {
                 pattern_id: None,
                 fabric_id: None,
                 project_id: Some("1".to_string()),
+                person_id: None,
                 is_main: true,
             },
             // Duplicate path must be collapsed.
@@ -761,6 +764,7 @@ mod tests {
                 pattern_id: None,
                 fabric_id: Some("2".to_string()),
                 project_id: None,
+                person_id: None,
                 is_main: false,
             },
         ];

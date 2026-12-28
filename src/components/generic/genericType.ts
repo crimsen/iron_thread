@@ -10,6 +10,7 @@ export type FieldConfigFabric = {
   key: string;
   label: string;
   type: 'text' | 'number' | 'date' | 'fotoPath' | 'KindOfFabricSelect';
+  subdir?: string;
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;
@@ -29,12 +30,24 @@ export type FieldConfigProject = {
     | 'ModifyFabrics'
     | 'ProjectPatterns'
     | 'FabricCosts'
-    | 'notes';
+    | 'notes'
+    | 'PersonSelect';
+  subdir?: string;
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;
   /** Feld nimmt im zweispaltigen Dialog die volle Zeile ein (Fotos, Listen, Notizen). */
   wide?: boolean;
+};
+
+export type FieldConfigPerson = {
+  key: string;
+  label: string;
+  type: 'text' | 'fotoPath' | 'notes' | 'measurements';
+  readonly?: boolean;
+  wide?: boolean;
+  subdir?: string;
+  suggestions?: SuggestionSource;
 };
 
 /** Field configuration for Pattern input forms. */

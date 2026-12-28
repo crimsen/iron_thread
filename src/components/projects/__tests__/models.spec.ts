@@ -34,8 +34,9 @@ describe('Project Models', () => {
   });
 
   it('schema enthält Projekt-Formularfelder inkl. Fabrics und Patterns', () => {
-    expect(schema).toHaveLength(7);
+    expect(schema).toHaveLength(8);
     const keys = schema.map((f) => f.key);
+    expect(keys).toContain('personId');
     expect(keys).toContain('fabrics');
     expect(keys).toContain('fabricCosts');
     expect(keys).toContain('patterns');

@@ -27,7 +27,7 @@
           <div v-if="field.type == 'fotoPath'" class="column items-center">
             <GenericPhoto
               v-model="modelCopy[field.key]"
-              subdir="fabric"
+              :subdir="field.subdir || 'fabric'"
               :readonly="readonly"
               @update:file="updateFile"
               @update:path="setSinglePath"
@@ -52,6 +52,19 @@
             v-model="modelCopy[field.key]"
             :readonly="readonly"
           />
+          <PersonSelect
+            v-else-if="field.type == 'PersonSelect'"
+            v-model="modelCopy[field.key]"
+            :label="t(field.label)"
+            :readonly="readonly || field.readonly === true"
+          />
+          <div v-else-if="field.type == 'measurements'" class="q-pa-sm">
+            <BodyMeasurements
+              v-model="modelCopy[field.key]"
+              :readonly="readonly || field.readonly === true"
+              @update:invalid="setFieldInvalid"
+            />
+          </div>
           <FabricSelect
             v-else-if="field.type == 'ModifyFabrics'"
             v-model="modelCopy[field.key]"
@@ -209,7 +222,7 @@
           >
           </q-btn>
           <q-btn
-            class="glass-btn glass-bg-negative glass-text border-radius-all"
+            class="glass-btn glass-text border-radius-all"
             :label="t('common.cancel')"
             @click="emits('cancel')"
           />
@@ -238,6 +251,7 @@ import type {
   FieldConfigKindOfFabric,
   FieldConfigProject,
   FieldConfigPattern,
+  FieldConfigPerson,
 } from './genericType';
 import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
@@ -245,6 +259,8 @@ import FabricSelect from '../fabrics/FabricSelect.vue';
 import ProjectPatternsField from '../patterns/ProjectPatternsField.vue';
 import SizeInput from '../patterns/SizeInput.vue';
 import NotesEditor from './NotesEditor.vue';
+import BodyMeasurements from 'src/components/persons/BodyMeasurements.vue';
+import PersonSelect from 'src/components/persons/PersonSelect.vue';
 import { useSettingsStore } from 'src/stores/settingsStore';
 import {
   formatCurrency,
@@ -555,6 +571,7 @@ const props = defineProps<{
     | FieldConfigFabric[]
     | FieldConfigProject[]
     | FieldConfigPattern[]
+    | FieldConfigPerson[]
     | FieldConfigKindOfFabric[];
   title?: string;
   deletable?: boolean;
@@ -602,10 +619,13 @@ const saveModelValue = async () => {
       copy[field.key] = parseDateText(String(copy[field.key] ?? '')) ?? null;
   }
   // Single photo (fabric): native captured path takes precedence, else the picked file.
+  const photoField = (props.schema as { type: string; key: string; subdir?: string }[]).find(
+    (field) => field.type === 'fotoPath',
+  );
   if (capturedSinglePath.value) {
     copy.newFotoPath = capturedSinglePath.value;
   } else if (file.value) {
-    copy.newFotoPath = await savePhotoToDisk(file.value, 'fabric');
+    copy.newFotoPath = await savePhotoToDisk(file.value, photoField?.subdir || 'fabric');
   }
   // Multiple photos (project): native captured paths + streamed gallery files.
   const newPaths = [...capturedMultiPaths.value];

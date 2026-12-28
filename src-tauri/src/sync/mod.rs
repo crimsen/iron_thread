@@ -284,6 +284,7 @@ pub fn file_content_hash(model: &crate::entities::file::Model) -> String {
         "patternId": model.pattern_id,
         "fabricId": model.fabric_id,
         "projectId": model.project_id,
+        "personId": model.person_id,
         "isMain": model.is_main,
     }))
 }

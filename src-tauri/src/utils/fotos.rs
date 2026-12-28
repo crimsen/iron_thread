@@ -27,8 +27,8 @@ pub const PREVIEW_MAX_DIMENSION: u32 = 1600;
 pub const PREVIEW_JPEG_QUALITY: u8 = 85;
 
 /// Subdirectories under the app data dir that hold managed files.
-const MANAGED_SUBDIRS: [&str; 4] =
-    ["fabric", "project", "pattern", "pattern-thumbs"];
+const MANAGED_SUBDIRS: [&str; 5] =
+    ["fabric", "project", "pattern", "pattern-thumbs", "person"];
 
 /// Absolute path of the app data dir (best effort).
 fn base_dir(app: &AppHandle) -> Option<PathBuf> {

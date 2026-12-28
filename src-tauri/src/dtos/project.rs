@@ -23,7 +23,7 @@ use sea_orm::{
     ActiveValue::{NotSet, Set},
     DbConn, FromQueryResult,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_with::{serde_as, DefaultOnError, NoneAsEmptyString, PickFirst};
 use tauri::AppHandle;
 
@@ -71,6 +71,18 @@ pub struct PatternForProject {
     pub size: Option<String>,
 }
 
+fn deserialize_optional_id<'de, D>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = Option::<String>::deserialize(deserializer)?;
+    Ok(value
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty()))
+}
+
 #[serde_as]
 #[derive(Debug, Clone, Deserialize, Serialize, Default, FromQueryResult)]
 #[serde(rename_all = "camelCase")]
@@ -83,6 +95,8 @@ pub struct ProjectDTO {
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     pub notes: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_id")]
+    pub person_id: Option<String>,
     #[sea_orm(skip)]
     #[serde_as(as = "DefaultOnError")]
     #[serde(default)]
@@ -122,6 +136,7 @@ impl From<ProjectDTO> for ActiveModel {
             name: Set(value.name),
             size: Set(value.size),
             notes: Set(value.notes.filter(|s| !s.trim().is_empty())),
+            person_id: Set(value.person_id.filter(|s| !s.trim().is_empty())),
         }
     }
 }
@@ -133,6 +148,7 @@ impl From<Model> for ProjectDTO {
             name: value.name,
             size: value.size,
             notes: value.notes,
+            person_id: value.person_id,
             ..Default::default()
         }
     }
@@ -310,6 +326,7 @@ impl ProjectDTO {
             name: self.name.clone(),
             size: self.size,
             notes: self.notes.clone(),
+            person_id: self.person_id.clone(),
             new_photos,
             keep_photos,
             fabrics: self
@@ -346,6 +363,7 @@ pub(crate) struct ProjectSave {
     pub name: String,
     pub size: Option<i32>,
     pub notes: Option<String>,
+    pub person_id: Option<String>,
     /// (relativer Originalpfad, relativer Vorschaupfad)
     pub new_photos: Vec<(String, Option<String>)>,
     pub keep_photos: Vec<String>,
@@ -356,11 +374,12 @@ pub(crate) struct ProjectSave {
 }
 
 /// Kanonischer Hash der semantischen Felder eines Projekts.
-fn project_content_hash(model: &project::Model) -> String {
+pub(crate) fn project_content_hash(model: &project::Model) -> String {
     crate::sync::content_hash(&serde_json::json!({
         "name": model.name,
         "size": model.size,
         "notes": model.notes,
+        "personId": model.person_id,
     }))
 }
 
@@ -377,6 +396,7 @@ pub(crate) async fn apply_project<C: ConnectionTrait>(
         name: Set(input.name),
         size: Set(input.size),
         notes: Set(input.notes.filter(|s| !s.trim().is_empty())),
+        person_id: Set(input.person_id.filter(|s| !s.trim().is_empty())),
     };
     let saved = if input.is_new {
         active.insert(db).await?
@@ -404,6 +424,7 @@ pub(crate) async fn apply_project<C: ConnectionTrait>(
             pattern_id: Set(None),
             fabric_id: Set(None),
             project_id: Set(Some(final_id.clone())),
+            person_id: Set(None),
             is_main: Set(index == 0),
         };
         let saved_file = new_file.insert(db).await?;
@@ -729,6 +750,7 @@ mod tests {
             name: "Roundtrip".to_string(),
             size: Some(100),
             notes: None,
+            person_id: Some("pe1".to_string()),
             fabrics: vec![],
             patterns: vec![],
             foto_paths: vec!["/orig.jpg".to_string()],
@@ -748,12 +770,60 @@ mod tests {
             json.contains("\"newFotoPaths\":[\"/new.jpg\"]"),
             "got: {json}"
         );
+        assert!(json.contains("\"personId\":\"pe1\""), "got: {json}");
 
         let deserialized: ProjectDTO = serde_json::from_str(&json)
             .expect("ProjectDTO should deserialize roundtrip");
         assert_eq!(deserialized.foto_paths, vec!["/orig.jpg"]);
         assert_eq!(deserialized.foto_preview_paths, vec!["/orig.preview.jpg"]);
         assert_eq!(deserialized.new_foto_paths, vec!["/new.jpg"]);
+        assert_eq!(deserialized.person_id.as_deref(), Some("pe1"));
+    }
+
+    /// `personId` accepts null/absent/blank as None and plain id strings as Some;
+    /// it serializes as a plain string|null (never an empty string).
+    #[test]
+    fn test_project_dto_person_id_null_absent_blank_and_plain() {
+        for json in [
+            r#"{ "id": "1", "name": "P", "personId": null }"#,
+            r#"{ "id": "1", "name": "P" }"#,
+            r#"{ "id": "1", "name": "P", "personId": "" }"#,
+            r#"{ "id": "1", "name": "P", "personId": "   " }"#,
+        ] {
+            let dto: ProjectDTO =
+                serde_json::from_str(json).expect("deserialize");
+            assert!(dto.person_id.is_none(), "expected None for {json}");
+        }
+        let dto: ProjectDTO = serde_json::from_str(
+            r#"{ "id": "1", "name": "P", "personId": "pe1" }"#,
+        )
+        .expect("deserialize");
+        assert_eq!(dto.person_id.as_deref(), Some("pe1"));
+
+        let none = ProjectDTO {
+            id: "1".to_string(),
+            name: "P".to_string(),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&none).expect("serialize");
+        assert!(json.contains("\"personId\":null"), "got: {json}");
+        assert!(!json.contains("\"personId\":\"\""), "got: {json}");
+    }
+
+    /// The project content hash changes when `person_id` changes.
+    #[test]
+    fn project_content_hash_includes_person_id() {
+        let mut model = project::Model {
+            id: "p1".to_string(),
+            name: "Kleid".to_string(),
+            size: None,
+            notes: None,
+            person_id: None,
+        };
+        let without = project_content_hash(&model);
+        model.person_id = Some("pe1".to_string());
+        let with = project_content_hash(&model);
+        assert_ne!(without, with);
     }
 
     /// The chosen project size (`pattern_x_project.size`) must survive a later
@@ -861,6 +931,7 @@ mod sync_tests {
             name: "Kleid".to_string(),
             size: None,
             notes: None,
+            person_id: None,
             new_photos: vec![],
             keep_photos: vec![],
             fabrics: vec![],
