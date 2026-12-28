@@ -223,6 +223,13 @@ impl SyncRuntime {
             SyncState::Error => self.note_failure(device_id),
             _ => {}
         }
+        log::info!(
+            "sync {device_id}: {:?} applied={} sent={} msg={:?}",
+            status.state,
+            status.applied,
+            status.sent,
+            status.message
+        );
         self.publish(status);
         result
     }

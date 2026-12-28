@@ -284,6 +284,10 @@ async fn pair_handler(
         }
     };
     if !ok {
+        log::warn!(
+            "pairing rejected: bad/expired token (claimed device {})",
+            req.device_id
+        );
         return Json(PairResponse::error(
             &state,
             "ungültiges oder abgelaufenes Token".into(),
@@ -332,6 +336,7 @@ async fn pair_handler(
         return Json(PairResponse::error(&state, format!("device: {e}")));
     }
 
+    log::info!("pairing accepted: device {}", req.device_id);
     let our_id = local_device_id(&state.db).await.unwrap_or_default();
     Json(PairResponse {
         device_id: our_id,
