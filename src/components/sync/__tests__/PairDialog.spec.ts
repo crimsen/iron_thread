@@ -1,7 +1,7 @@
 import { mount, flushPromises } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
-import { acceptPairing, beginPairing, pairQrPng } from 'src/api/sync';
+import { acceptPairing, beginPairing, onPairingCompleted, pairQrPng } from 'src/api/sync';
 import { Notify } from 'quasar';
 import type * as Quasar from 'quasar';
 import PairDialog from '../PairDialog.vue';
@@ -12,6 +12,7 @@ vi.mock('src/api/sync', () => ({
   beginPairing: vi.fn(),
   pairQrPng: vi.fn(),
   acceptPairing: vi.fn(),
+  onPairingCompleted: vi.fn(),
 }));
 
 vi.mock('quasar', async (importOriginal) => ({
@@ -42,6 +43,7 @@ describe('PairDialog', () => {
     vi.mocked(acceptPairing).mockReset();
     vi.mocked(beginPairing).mockReset();
     vi.mocked(pairQrPng).mockReset();
+    vi.mocked(onPairingCompleted).mockReset();
     vi.mocked(Notify.create).mockClear();
   });
 
@@ -83,5 +85,43 @@ describe('PairDialog', () => {
 
     expect(acceptPairing).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain('Kein passender QR-Code erkannt');
+  });
+
+  it('shows the SAS on the QR display and unlistens when confirmed', async () => {
+    let completed: ((pairing: { deviceId: string; name: string | null; platform: string | null; sas: string }) => void) | undefined;
+    const unlisten = vi.fn();
+    vi.mocked(beginPairing).mockResolvedValue({ payload: 'pair payload', fingerprint: 'fp', addr: 'addr' });
+    vi.mocked(pairQrPng).mockResolvedValue('data:image/png;base64,qr');
+    vi.mocked(onPairingCompleted).mockImplementation(async (callback) => {
+      completed = callback;
+      return unlisten;
+    });
+    const wrapper = mountDialog();
+    await wrapper.findAll('button').find((button) => button.text().includes('QR-Code anzeigen'))!.trigger('click');
+    await flushPromises();
+
+    completed?.({ deviceId: 'd2', name: 'Nähgerät', platform: null, sas: '48-2731' });
+    await flushPromises();
+    expect(wrapper.text()).toContain('482731');
+    expect(wrapper.text()).toContain('Nähgerät wurde gekoppelt');
+
+    await wrapper.findAll('button').find((button) => button.text().includes('Code stimmt'))!.trigger('click');
+    expect(wrapper.emitted('paired')).toHaveLength(1);
+    expect(unlisten).toHaveBeenCalledOnce();
+  });
+
+  it('unlistens when the dialog is closed', async () => {
+    const unlisten = vi.fn();
+    vi.mocked(beginPairing).mockResolvedValue({ payload: 'pair payload', fingerprint: 'fp', addr: 'addr' });
+    vi.mocked(pairQrPng).mockResolvedValue('data:image/png;base64,qr');
+    vi.mocked(onPairingCompleted).mockResolvedValue(unlisten);
+    const wrapper = mountDialog();
+    await wrapper.findAll('button').find((button) => button.text().includes('QR-Code anzeigen'))!.trigger('click');
+    await flushPromises();
+    await wrapper.findAll('button').find((button) => button.attributes('aria-label') === 'Schließen')?.trigger('click');
+    // Stub buttons do not forward attributes, so close by updating the dialog model.
+    await wrapper.setProps({ modelValue: false });
+    await flushPromises();
+    expect(unlisten).toHaveBeenCalledOnce();
   });
 });

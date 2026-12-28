@@ -1,6 +1,16 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
+export interface PairingCompleted {
+  deviceId: string;
+  name: string | null;
+  platform: string | null;
+  sas: string;
+}
+
+export const onPairingCompleted = (callback: (pairing: PairingCompleted) => void) =>
+  listen<PairingCompleted>('pairing-completed', (event) => callback(event.payload));
+
 export interface PairedDevice {
   deviceId: string;
   name: string | null;

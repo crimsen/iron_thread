@@ -14,7 +14,13 @@
           <q-spinner size="24px" />
           <span>{{ t('common.loading') }}</span>
         </div>
-        <template v-if="qrImage">
+        <template v-if="pairingCompleted">
+          <div class="text-subtitle1 text-weight-medium">{{ t('settings.pairing.pairedTitle', { name: pairingName }) }}</div>
+          <div class="pair-sas">{{ pairingCompleted.sas.replace(/\D/g, '') }}</div>
+          <div class="field-caption">{{ t('settings.pairing.pairedSasHint') }}</div>
+          <q-btn color="primary" no-caps :label="t('settings.pairing.confirmCode')" @click="confirmPairing" />
+        </template>
+        <template v-else-if="qrImage">
           <img class="pair-qr" :src="qrImage" :alt="t('settings.pairing.qrAlt')" />
           <div class="field-caption">{{ t('settings.pairing.scanHint') }}</div>
           <div class="pair-payload">{{ payload }}</div>
@@ -31,11 +37,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { Notify } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { invoke } from '@tauri-apps/api/core';
-import { acceptPairing, beginPairing, pairQrPng, type PairSession } from 'src/api/sync';
+import { acceptPairing, beginPairing, onPairingCompleted, pairQrPng, type PairSession, type PairingCompleted } from 'src/api/sync';
 
 const props = defineProps<{ modelValue: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; paired: [] }>();
@@ -47,6 +53,16 @@ const qrImage = ref('');
 const payload = ref('');
 const session = ref<PairSession | null>(null);
 const message = ref('');
+const pairingCompleted = ref<PairingCompleted | null>(null);
+let unlistenPairing: (() => void) | undefined;
+const stopPairingListener = () => {
+  unlistenPairing?.();
+  unlistenPairing = undefined;
+};
+const pairingName = computed(() => pairingCompleted.value?.name?.trim()
+  || (pairingCompleted.value?.platform
+    ? t(`settings.pairedDevices.platformNames.${pairingCompleted.value.platform}`, t('settings.pairedDevices.unknownDevice'))
+    : t('settings.pairedDevices.unknownDevice')));
 watch(() => props.modelValue, (value) => { open.value = value; });
 watch(open, (value) => emit('update:modelValue', value));
 
@@ -56,8 +72,11 @@ const reset = () => {
   payload.value = '';
   session.value = null;
   message.value = '';
+  pairingCompleted.value = null;
+  stopPairingListener();
 };
-watch(open, (value) => { if (value) reset(); });
+watch(open, (value) => { if (value) reset(); else stopPairingListener(); });
+onUnmounted(stopPairingListener);
 
 const showQr = async () => {
   step.value = 'show';
@@ -65,6 +84,11 @@ const showQr = async () => {
   try {
     session.value = await beginPairing();
     payload.value = session.value.payload;
+    const unlisten = await onPairingCompleted((pairing) => {
+      pairingCompleted.value = pairing;
+    });
+    if (open.value && step.value === 'show') unlistenPairing = unlisten;
+    else unlisten();
     qrImage.value = await pairQrPng(payload.value);
   } catch {
     message.value = t('settings.pairing.failed');
@@ -99,9 +123,11 @@ const scanQr = async () => {
 };
 
 const finish = () => {
+  stopPairingListener();
   emit('paired');
   open.value = false;
 };
+const confirmPairing = () => finish();
 </script>
 
 <style scoped lang="scss">
@@ -119,5 +145,11 @@ const finish = () => {
   overflow-wrap: anywhere;
   font-size: 0.75rem;
   color: var(--it-text-secondary);
+}
+.pair-sas {
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
 }
 </style>
