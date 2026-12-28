@@ -130,18 +130,89 @@ pub async fn apply_changes(
     // der Menge egal (Kind darf vor dem Elternteil eintreffen).
     txn.execute_unprepared("PRAGMA defer_foreign_keys = ON")
         .await?;
+    // Presets haben je Gerät eigene UUIDs; gleiche Presets werden auf die lokale
+    // Zeile umgebogen (statt am UNIQUE(name) zu scheitern).
+    let remap = kind_remap(&txn, changes).await?;
     // Trotzdem geordnet anwenden: Grabsteine löschen hart und kaskadieren, also
     // zuerst alle Upserts (Eltern → Kinder), dann die Deletes (Kinder → Eltern).
-    let mut ordered: Vec<&Change> = changes.iter().collect();
-    ordered.sort_by_key(|c| apply_rank(c));
+    let mut ordered: Vec<Change> =
+        changes.iter().map(|c| remap_kind_ref(c, &remap)).collect();
+    ordered.sort_by_key(apply_rank);
     let mut applied = 0usize;
-    for change in ordered {
+    for change in &ordered {
+        if change.entity == "kind_of_fabric"
+            && remap.contains_key(&change.row_uid)
+        {
+            // Die lokale Stoffart bleibt; nur die Vektor-Sicht angleichen.
+            advance_seen(&txn, &change.vector).await?;
+            continue;
+        }
         if merge_row(&txn, change).await? {
             applied += 1;
         }
     }
     txn.commit().await?;
     Ok(applied)
+}
+
+/// Ordnet eingehende `kind_of_fabric`-IDs lokalen Zeilen zu.
+///
+/// `name` ist UNIQUE, aber jedes Gerät vergibt für ein Preset eine eigene UUID.
+/// Eine eingehende Zeile, die lokal (noch) nicht per `id` existiert, wird über
+/// `preset_key` (wenn beide gesetzt) bzw. `name` auf die lokale Zeile gemappt.
+async fn kind_remap<C: ConnectionTrait>(
+    db: &C,
+    changes: &[Change],
+) -> Result<BTreeMap<String, String>, MyError> {
+    let local = KindOfFabric::find().all(db).await?;
+    let mut remap = BTreeMap::new();
+    for change in changes {
+        if change.entity != "kind_of_fabric" || change.deleted {
+            continue;
+        }
+        if local.iter().any(|k| k.id == change.row_uid) {
+            continue; // Zeile gibt es lokal schon → normaler Merge
+        }
+        let Some(json) = change.fields.as_ref() else {
+            continue;
+        };
+        let Ok(fields) = serde_json::from_value::<KindFields>(json.clone())
+        else {
+            continue;
+        };
+        let hit = local.iter().find(|k| {
+            let same_preset = matches!(
+                (k.preset_key.as_deref(), fields.preset_key.as_deref()),
+                (Some(a), Some(b)) if a == b
+            );
+            same_preset || k.name == fields.name
+        });
+        if let Some(k) = hit {
+            remap.insert(change.row_uid.clone(), k.id.clone());
+        }
+    }
+    Ok(remap)
+}
+
+/// Schreibt eine umgebogene Stoffart-Referenz in die Felder um; nur `fabric`
+/// referenziert eine `kind_of_fabric`.
+fn remap_kind_ref(change: &Change, remap: &BTreeMap<String, String>) -> Change {
+    let mut out = change.clone();
+    if remap.is_empty() || out.entity != "fabric" {
+        return out;
+    }
+    let Some(fields) = out.fields.as_mut().and_then(Json::as_object_mut) else {
+        return out;
+    };
+    let mapped = fields
+        .get("kindOfFabricId")
+        .and_then(|v| v.as_str())
+        .and_then(|id| remap.get(id))
+        .cloned();
+    if let Some(local) = mapped {
+        fields.insert("kindOfFabricId".to_string(), Json::String(local));
+    }
+    out
 }
 
 /// Anwendungsrang einer Änderung: Upserts Eltern vor Kindern, Deletes umgekehrt.
@@ -456,7 +527,7 @@ mod tests {
     use super::*;
     use crate::dtos::fabric::{apply_fabric, FabricSave};
     use migration::MigratorTrait;
-    use sea_orm::{ConnectOptions, Database};
+    use sea_orm::{ActiveModelTrait, ConnectOptions, Database, PaginatorTrait};
 
     async fn setup() -> DatabaseConnection {
         let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
@@ -770,6 +841,132 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, vec!["X".to_string(), "Y".to_string()]);
+    }
+
+    /// `id` der geseedeten Stoffart dieses Namens.
+    async fn kind_id(db: &DatabaseConnection, name: &str) -> String {
+        KindOfFabric::find()
+            .filter(kind_of_fabric::Column::Name.eq(name))
+            .one(db)
+            .await
+            .unwrap()
+            .unwrap()
+            .id
+    }
+
+    /// Zahl der lokalen Stoffarten dieses Namens.
+    async fn kind_count(db: &DatabaseConnection, name: &str) -> u64 {
+        KindOfFabric::find()
+            .filter(kind_of_fabric::Column::Name.eq(name))
+            .count(db)
+            .await
+            .unwrap()
+    }
+
+    /// Presets tragen je Gerät eigene UUIDs, `name` ist aber UNIQUE: die
+    /// eingehende Stoffart wird über `preset_key`/`name` auf die lokale Zeile
+    /// umgebogen statt am `UNIQUE(name)` zu scheitern.
+    #[tokio::test]
+    async fn same_preset_with_other_id_maps_to_local_kind() {
+        let a = setup().await;
+        let b = setup().await;
+        // Beide Geräte haben die geseedete Stoffart, aber mit eigener UUID.
+        let ka = kind_id(&a, "Baumwollwebware").await;
+        let kb = kind_id(&b, "Baumwollwebware").await;
+        assert_ne!(ka, kb, "je Gerät eigene UUID");
+
+        for (db, kind, fab, fab_name) in
+            [(&a, &ka, "fa", "A-Stoff"), (&b, &kb, "fb", "B-Stoff")]
+        {
+            crate::sync::record_change(db, "kind_of_fabric", kind, "hk")
+                .await
+                .unwrap();
+            let mut save = fabric(fab, true, fab_name);
+            save.kind_of_fabric_id = Some(kind.clone());
+            apply_fabric(db, save).await.unwrap();
+        }
+
+        for _ in 0..2 {
+            let ab =
+                to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+            apply_changes(&b, &ab).await.unwrap();
+            let ba =
+                to_send(&b, &device_seen(&a).await.unwrap()).await.unwrap();
+            apply_changes(&a, &ba).await.unwrap();
+        }
+
+        for (db, fab, kind) in [(&b, "fa", &kb), (&a, "fb", &ka)] {
+            assert_eq!(
+                kind_count(db, "Baumwollwebware").await,
+                1,
+                "keine zweite Zeile gleichen Namens"
+            );
+            let f = Fabric::find_by_id(fab.to_string())
+                .one(db)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                f.kind_of_fabric_id.as_deref(),
+                Some(kind.as_str()),
+                "Referenz auf die lokale Stoffart umgeschrieben"
+            );
+            assert_eq!(conflicts(db).await, 0);
+        }
+
+        // Ein Grabstein auf das Peer-Preset entfernt die lokale Stoffart nicht.
+        crate::sync::mark_deleted(&a, "kind_of_fabric", &ka)
+            .await
+            .unwrap();
+        let from_a =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert_eq!(
+            from_a
+                .iter()
+                .filter(|c| c.entity == "kind_of_fabric" && c.deleted)
+                .count(),
+            1,
+            "Grabstein für das Peer-Preset"
+        );
+        apply_changes(&b, &from_a).await.unwrap();
+        assert_eq!(kind_count(&b, "Baumwollwebware").await, 1);
+        let f = Fabric::find_by_id("fa".to_string())
+            .one(&b)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            f.kind_of_fabric_id.as_deref(),
+            Some(kb.as_str()),
+            "Referenz bleibt auf der lokalen Stoffart"
+        );
+    }
+
+    /// Unterschiedliche Namen: die eingehende Stoffart wird normal übernommen.
+    #[tokio::test]
+    async fn different_preset_names_are_adopted() {
+        let a = setup().await;
+        let b = setup().await;
+        for (db, kind, name) in [(&a, "ka", "Wolle"), (&b, "kb", "Kaschmir")] {
+            kind_of_fabric::ActiveModel {
+                id: Set(kind.to_string()),
+                name: Set(name.to_string()),
+                preset_key: Set(None),
+            }
+            .insert(db)
+            .await
+            .unwrap();
+            crate::sync::record_change(db, "kind_of_fabric", kind, name)
+                .await
+                .unwrap();
+        }
+
+        let changes =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(apply_changes(&b, &changes).await.unwrap(), 1);
+        assert_eq!(kind_count(&b, "Wolle").await, 1);
+        assert_eq!(kind_count(&b, "Kaschmir").await, 1);
     }
 
     /// Ein eingehender `file`-Pfad außerhalb der verwalteten Medien wird nicht
