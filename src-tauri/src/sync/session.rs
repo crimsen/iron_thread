@@ -15,7 +15,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::MyError;
 use crate::sync::changes::{apply_changes, device_seen, to_send, Change};
-use crate::sync::media::{missing_media, referenced_media, store_media};
+use crate::sync::media::{
+    is_managed_media_path, missing_media, referenced_media,
+    referenced_media_set, safe_media_path, store_media,
+};
 use crate::sync::{local_device_id, sha256_hex};
 
 /// Protokoll-Version; weicht sie ab, wird nicht synchronisiert.
@@ -254,10 +257,20 @@ pub async fn run_session<P: Peer>(
         }
     }
 
-    // Vom Peer gewünschte Medien schicken, soweit wir sie haben.
+    // Vom Peer gewünschte Medien schicken, soweit wir sie haben — aber nur
+    // verwaltete und von uns selbst referenzierte Pfade (der Peer kontrolliert
+    // `media_wanted`; Key/DB dürfen nie hochgeladen werden).
+    let referenced = referenced_media_set(db).await?;
     let mut uploaded = 0;
     for path in &changes.media_wanted {
-        let full = data_dir.join(path);
+        if !(is_managed_media_path(path) && referenced.contains(path)) {
+            log::warn!("skip media outside the managed set: {path}");
+            continue;
+        }
+        let Some(full) = safe_media_path(data_dir, path) else {
+            log::warn!("skip unsafe media path: {path}");
+            continue;
+        };
         if full.is_file() {
             let bytes = std::fs::read(&full)?;
             peer.put_media(path, &sha256_hex(&bytes), &bytes).await?;
@@ -386,6 +399,81 @@ mod tests {
         assert!(cdir.join("fabric/x.jpg").is_file(), "Medien übertragen");
         assert_eq!(std::fs::read(cdir.join("fabric/x.jpg")).unwrap(), b"PHOTO");
         assert_eq!(report.downloaded, 1);
+    }
+
+    /// Peer, der `media_wanted` frei bestimmt (kompromittierte Gegenstelle).
+    struct WantedPeer {
+        db: DatabaseConnection,
+        dir: PathBuf,
+        wanted: Vec<String>,
+        uploaded: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl Peer for WantedPeer {
+        async fn digest(
+            &self,
+            req: DigestRequest,
+        ) -> Result<DigestResponse, MyError> {
+            Ok(digest_reply(&self.db, req).await)
+        }
+        async fn send_changes(
+            &self,
+            req: ChangesRequest,
+        ) -> Result<ChangesResponse, MyError> {
+            let mut reply = changes_reply(&self.db, &self.dir, req).await;
+            reply.media_wanted = self.wanted.clone();
+            Ok(reply)
+        }
+        async fn get_media(
+            &self,
+            _relative: &str,
+        ) -> Result<Option<(String, Vec<u8>)>, MyError> {
+            Ok(None)
+        }
+        async fn put_media(
+            &self,
+            relative: &str,
+            _sha256: &str,
+            _bytes: &[u8],
+        ) -> Result<(), MyError> {
+            self.uploaded.lock().unwrap().push(relative.to_string());
+            Ok(())
+        }
+    }
+
+    /// Angeforderte Medien werden nur hochgeladen, wenn sie verwaltet **und**
+    /// lokal referenziert sind — `device-key.pem` & Co. bleiben hier.
+    #[tokio::test]
+    async fn only_referenced_managed_media_is_uploaded() {
+        let server = setup().await;
+        let client = setup().await;
+        let cdir = temp_dir("client");
+        std::fs::create_dir_all(cdir.join("fabric")).unwrap();
+        std::fs::write(cdir.join("fabric/x.jpg"), b"PHOTO").unwrap();
+        std::fs::write(cdir.join("device-key.pem"), b"SECRET").unwrap();
+        apply_fabric(&client, fabric_with_photo()).await.unwrap();
+
+        let peer = WantedPeer {
+            db: server,
+            dir: temp_dir("server"),
+            wanted: vec![
+                "device-key.pem".to_string(),
+                "iron_thread.db".to_string(),
+                "fabric/x.jpg".to_string(),
+            ],
+            uploaded: std::sync::Mutex::new(vec![]),
+        };
+        let report = run_session(&peer, &client, &cdir).await.unwrap();
+
+        assert!(report.blocked.is_none(), "{:?}", report.blocked);
+        assert_eq!(report.uploaded, 1);
+        assert_eq!(
+            *peer.uploaded.lock().unwrap(),
+            vec!["fabric/x.jpg".to_string()],
+            "nur das referenzierte Medium"
+        );
+
+        std::fs::remove_dir_all(&cdir).ok();
     }
 
     /// Ein abweichender Migrationsstand blockiert die Sitzung.

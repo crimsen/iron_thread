@@ -30,7 +30,7 @@ use tokio_rustls::TlsAcceptor;
 
 use crate::error::MyError;
 use crate::sync::identity::DeviceIdentity;
-use crate::sync::media::{safe_media_path, store_media};
+use crate::sync::media::{is_referenced_media, safe_media_path, store_media};
 use crate::sync::session::{
     changes_reply, digest_reply, ChangesRequest, ChangesResponse,
     DigestRequest, DigestResponse, Peer,
@@ -338,6 +338,15 @@ async fn get_media(
     State(state): State<Arc<ServerState>>,
     UrlPath(path): UrlPath<String>,
 ) -> Result<(HeaderMap, Vec<u8>), StatusCode> {
+    // Fail closed: nur Medien, die diese Instanz selbst in `file` referenziert.
+    match is_referenced_media(&state.db, &path).await {
+        Ok(true) => {}
+        Ok(false) => return Err(StatusCode::NOT_FOUND),
+        Err(e) => {
+            log::warn!("get_media lookup failed: {e}");
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    }
     let full =
         safe_media_path(&state.dir, &path).ok_or(StatusCode::BAD_REQUEST)?;
     if !full.is_file() {
@@ -358,6 +367,15 @@ async fn put_media(
     headers: HeaderMap,
     body: Bytes,
 ) -> StatusCode {
+    // Fail closed: nur referenzierte Medien dürfen geschrieben werden.
+    match is_referenced_media(&state.db, &path).await {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::BAD_REQUEST,
+        Err(e) => {
+            log::warn!("put_media lookup failed: {e}");
+            return StatusCode::INTERNAL_SERVER_ERROR;
+        }
+    }
     let Some(sha) = headers.get(SHA_HEADER).and_then(|v| v.to_str().ok())
     else {
         return StatusCode::BAD_REQUEST;
@@ -627,7 +645,35 @@ mod tests {
         tls.write_all(request.as_bytes()).await.unwrap();
         let mut buf = Vec::new();
         tls.read_to_end(&mut buf).await.unwrap();
-        String::from_utf8_lossy(&buf)
+        status_of(&buf)
+    }
+
+    /// Rohes `PUT /media/…` über TLS (mit SHA-Header) — liefert den Status.
+    async fn raw_put(
+        addr: SocketAddr,
+        config: Arc<rustls::ClientConfig>,
+        target: &str,
+        sha: &str,
+        body: &[u8],
+    ) -> u16 {
+        let connector = tokio_rustls::TlsConnector::from(config);
+        let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let name = rustls::pki_types::ServerName::IpAddress(addr.ip().into());
+        let mut tls = connector.connect(name, stream).await.unwrap();
+        let head = format!(
+            "PUT {target} HTTP/1.1\r\nHost: iron-thread\r\n{SHA_HEADER}: {sha}\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        tls.write_all(head.as_bytes()).await.unwrap();
+        tls.write_all(body).await.unwrap();
+        let mut buf = Vec::new();
+        tls.read_to_end(&mut buf).await.unwrap();
+        status_of(&buf)
+    }
+
+    fn status_of(response: &[u8]) -> u16 {
+        String::from_utf8_lossy(response)
             .split_whitespace()
             .nth(1)
             .and_then(|s| s.parse().ok())
@@ -851,7 +897,7 @@ mod tests {
         assert!(error.contains("403"), "{error}");
     }
 
-    /// Medienpfade dürfen `data_dir` nicht verlassen (400, keine Datei außen).
+    /// Medienpfade dürfen `data_dir` nicht verlassen (404, keine Datei außen).
     #[tokio::test]
     async fn media_path_traversal_is_rejected() {
         let server_db = setup().await;
@@ -868,13 +914,116 @@ mod tests {
             tls::client_config(&client_id, &server_id.fingerprint).unwrap();
         assert_eq!(
             raw_status(addr, config.clone(), "/media/%2e%2e%2fevil").await,
-            400
+            404
         );
         assert_eq!(
             raw_status(addr, config, "/media/%2fetc%2fpasswd").await,
-            400
+            404
         );
         assert!(!base.join("evil").exists(), "nichts außerhalb abgelegt");
+
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// Identität und DB liegen im selben Verzeichnis, sind aber **keine** Medien:
+    /// weder lesbar noch überschreibbar.
+    #[tokio::test]
+    async fn credentials_and_db_are_not_media() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        allow(&server_db, "client-device", &client_id.fingerprint, false).await;
+
+        let base = temp_dir("guard");
+        let dir = base.join("data");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("device-key.pem"), b"SECRET").unwrap();
+        std::fs::write(dir.join("iron_thread.db"), b"SQLITE").unwrap();
+        let (addr, server_id) =
+            start_server(server_db, dir.clone(), None).await;
+        let config =
+            tls::client_config(&client_id, &server_id.fingerprint).unwrap();
+
+        assert_eq!(
+            raw_status(addr, config.clone(), "/media/device-key.pem").await,
+            404
+        );
+        assert_eq!(
+            raw_status(addr, config.clone(), "/media/iron_thread.db").await,
+            404
+        );
+        assert_eq!(
+            raw_put(
+                addr,
+                config,
+                "/media/device-key.pem",
+                &sha256_hex(b"PWNED"),
+                b"PWNED"
+            )
+            .await,
+            400
+        );
+        assert_eq!(
+            std::fs::read(dir.join("device-key.pem")).unwrap(),
+            b"SECRET",
+            "Key unverändert"
+        );
+
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// Referenzierte Medien werden geliefert, aber nie überschrieben.
+    #[tokio::test]
+    async fn referenced_media_is_served_but_not_overwritten() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        allow(&server_db, "client-device", &client_id.fingerprint, false).await;
+
+        let base = temp_dir("referenced");
+        let dir = base.join("data");
+        std::fs::create_dir_all(dir.join("fabric")).unwrap();
+        std::fs::write(dir.join("fabric/a.jpg"), b"PHOTO").unwrap();
+        server_db
+            .execute_unprepared(
+                "INSERT INTO fabric (id, name) VALUES ('f', 'F')",
+            )
+            .await
+            .unwrap();
+        server_db
+            .execute_unprepared(
+                "INSERT INTO file (id, path, preview_path, fabric_id, is_main) \
+                 VALUES ('fx', 'fabric/a.jpg', NULL, 'f', 1)",
+            )
+            .await
+            .unwrap();
+
+        let (addr, server_id) =
+            start_server(server_db, dir.clone(), None).await;
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
+
+        let (sha, bytes) = peer
+            .get_media("fabric/a.jpg")
+            .await
+            .unwrap()
+            .expect("referenziertes Medium wird geliefert");
+        assert_eq!(bytes, b"PHOTO");
+        assert_eq!(sha, sha256_hex(b"PHOTO"));
+
+        // Anderer Inhalt (mit passendem Hash) ⇒ abgelehnt, Datei unverändert.
+        let err = peer
+            .put_media("fabric/a.jpg", &sha256_hex(b"OTHER"), b"OTHER")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("400"), "{err}");
+        assert_eq!(std::fs::read(dir.join("fabric/a.jpg")).unwrap(), b"PHOTO");
+
+        // Gleicher Inhalt ⇒ No-op ohne Fehler.
+        peer.put_media("fabric/a.jpg", &sha, b"PHOTO")
+            .await
+            .unwrap();
 
         std::fs::remove_dir_all(&base).ok();
     }

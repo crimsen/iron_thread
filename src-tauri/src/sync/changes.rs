@@ -30,6 +30,7 @@ use crate::entities::{
     project,
 };
 use crate::error::MyError;
+use crate::sync::media::is_managed_media_path;
 use crate::sync::{dominates, now_ms, vector_of};
 
 /// Eine Zeilenänderung, wie sie über den Transport geht.
@@ -198,10 +199,11 @@ async fn merge_row<C: ConnectionTrait>(
         && change.content_hash.as_deref()
             == local_meta.as_ref().and_then(|m| m.content_hash.as_deref());
 
+    let mut written = true;
     if change.deleted {
         delete_payload(db, &change.entity, &change.row_uid).await?;
     } else if !same_content {
-        apply_payload(
+        written = apply_payload(
             db,
             &change.entity,
             &change.row_uid,
@@ -220,7 +222,7 @@ async fn merge_row<C: ConnectionTrait>(
     union_row_version(db, &change.entity, &change.row_uid, &change.vector)
         .await?;
     advance_seen(db, &change.vector).await?;
-    Ok(true)
+    Ok(written)
 }
 
 /// Hält eine parallele Änderung (unterschiedlicher Inhalt) fest.
@@ -477,6 +479,69 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, vec!["X".to_string(), "Y".to_string()]);
+    }
+
+    /// Ein eingehender `file`-Pfad außerhalb der verwalteten Medien wird nicht
+    /// persistiert (kein Fremdpfad in der DB), ein gültiger schon.
+    #[tokio::test]
+    async fn unmanaged_incoming_file_paths_are_rejected() {
+        let db = setup().await;
+        let mut change = Change {
+            entity: "file".to_string(),
+            row_uid: "fx".to_string(),
+            fields: Some(serde_json::json!({
+                "path": "../../x.jpg",
+                "previewPath": null,
+                "displayName": null,
+                "patternId": null,
+                "fabricId": null,
+                "projectId": null,
+                "isMain": true,
+            })),
+            vector: BTreeMap::from([("peer".to_string(), 1)]),
+            content_hash: Some("h1".to_string()),
+            deleted: false,
+        };
+
+        assert_eq!(apply_changes(&db, &[change.clone()]).await.unwrap(), 0);
+        assert!(
+            File::find_by_id("fx".to_string())
+                .one(&db)
+                .await
+                .unwrap()
+                .is_none(),
+            "Ausbruch nicht abgelegt"
+        );
+
+        let mut fields = change.fields.clone().unwrap();
+        fields["path"] = Json::String("other/x.jpg".to_string());
+        change.fields = Some(fields);
+        change.vector = BTreeMap::from([("peer".to_string(), 2)]);
+        change.content_hash = Some("h2".to_string());
+        assert_eq!(apply_changes(&db, &[change.clone()]).await.unwrap(), 0);
+        assert!(
+            File::find_by_id("fx".to_string())
+                .one(&db)
+                .await
+                .unwrap()
+                .is_none(),
+            "fremdes Verzeichnis nicht abgelegt"
+        );
+
+        let mut fields = change.fields.clone().unwrap();
+        fields["path"] = Json::String("fabric/x.jpg".to_string());
+        change.fields = Some(fields);
+        change.vector = BTreeMap::from([("peer".to_string(), 3)]);
+        change.content_hash = Some("h3".to_string());
+        assert_eq!(apply_changes(&db, &[change]).await.unwrap(), 1);
+        assert!(
+            File::find_by_id("fx".to_string())
+                .one(&db)
+                .await
+                .unwrap()
+                .is_some(),
+            "verwalteter Pfad wird übernommen"
+        );
     }
 }
 
@@ -789,13 +854,14 @@ async fn delete_payload<C: ConnectionTrait>(
 }
 
 /// Legt eine Zeile an bzw. überschreibt sie mit den eingehenden Feldern
-/// (Upsert ohne Cascade-Effekt auf Kinder).
+/// (Upsert ohne Cascade-Effekt auf Kinder). `false`, wenn die Zeile wegen
+/// unerlaubter Medienpfade verworfen wurde.
 async fn apply_payload<C: ConnectionTrait>(
     db: &C,
     entity: &str,
     row_uid: &str,
     fields: Option<&Json>,
-) -> Result<(), MyError> {
+) -> Result<bool, MyError> {
     let fields = fields
         .ok_or_else(|| MyError::Validation("change without fields".into()))?;
     match entity {
@@ -906,6 +972,15 @@ async fn apply_payload<C: ConnectionTrait>(
         "file" => {
             let f: FileFields =
                 serde_json::from_value(fields.clone()).map_err(json_err)?;
+            // Der Peer kontrolliert die Pfade — nur verwaltete Medien ablegen.
+            if !is_managed_media_path(&f.path)
+                || f.preview_path
+                    .as_deref()
+                    .is_some_and(|p| !is_managed_media_path(p))
+            {
+                log::warn!("reject file change with unmanaged path: {row_uid}");
+                return Ok(false);
+            }
             let model = file::ActiveModel {
                 id: Set(row_uid.to_string()),
                 path: Set(f.path),
@@ -979,5 +1054,5 @@ async fn apply_payload<C: ConnectionTrait>(
             return Err(MyError::Validation(format!("unknown entity {other}")))
         }
     }
-    Ok(())
+    Ok(true)
 }

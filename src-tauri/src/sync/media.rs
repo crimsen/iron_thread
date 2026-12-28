@@ -7,7 +7,7 @@
 //!
 //! Spezifikation: `.opencode/DESIGN-sync-optionB.md`.
 
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use sea_orm::{ConnectionTrait, DbBackend, Statement};
@@ -47,18 +47,38 @@ pub fn safe_media_path(data_dir: &Path, relative: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Alle von `file`-Zeilen referenzierten relativen Pfade (Originale + Vorschauen),
-/// dedupliziert und sortiert.
-pub async fn referenced_media<C: ConnectionTrait>(
+/// Die einzigen Unterverzeichnisse, in denen die App Medien ablegt
+/// (`saveFileToDisk`/`takePhotoToDisk`, `pattern`-PDFs).
+const MEDIA_DIRS: [&str; 3] = ["fabric", "project", "pattern"];
+
+/// Ist `relative` ein Pfad, den die App selbst als Medium verwaltet?
+///
+/// Nur `fabric/…`, `project/…` und `pattern/…` — nie `device-key.pem`,
+/// `device-cert.pem`, `device-id`, `iron_thread.db` oder Ausbrüche.
+pub fn is_managed_media_path(relative: &str) -> bool {
+    let rel = Path::new(relative);
+    if relative.is_empty() || rel.is_absolute() {
+        return false;
+    }
+    let mut parts = rel.components();
+    let Some(Component::Normal(first)) = parts.next() else {
+        return false;
+    };
+    MEDIA_DIRS.iter().any(|d| first == std::ffi::OsStr::new(d))
+        && parts.all(|c| matches!(c, Component::Normal(_)))
+}
+
+/// Alle von `file`-Zeilen referenzierten relativen Pfade (Originale + Vorschauen).
+pub async fn referenced_media_set<C: ConnectionTrait>(
     db: &C,
-) -> Result<Vec<String>, MyError> {
+) -> Result<HashSet<String>, MyError> {
     let rows = db
         .query_all_raw(Statement::from_string(
             DbBackend::Sqlite,
             "SELECT path, preview_path FROM file".to_owned(),
         ))
         .await?;
-    let mut set: BTreeSet<String> = BTreeSet::new();
+    let mut set: HashSet<String> = HashSet::new();
     for row in rows {
         let path: String = row.try_get_by_index(0)?;
         set.insert(path);
@@ -67,7 +87,27 @@ pub async fn referenced_media<C: ConnectionTrait>(
             set.insert(p);
         }
     }
-    Ok(set.into_iter().collect())
+    Ok(set)
+}
+
+/// Nur verwaltete **und** von der eigenen DB referenzierte Medien — fail closed.
+pub async fn is_referenced_media<C: ConnectionTrait>(
+    db: &C,
+    relative: &str,
+) -> Result<bool, MyError> {
+    Ok(is_managed_media_path(relative)
+        && referenced_media_set(db).await?.contains(relative))
+}
+
+/// Alle von `file`-Zeilen referenzierten relativen Pfade (Originale + Vorschauen),
+/// dedupliziert und sortiert.
+pub async fn referenced_media<C: ConnectionTrait>(
+    db: &C,
+) -> Result<Vec<String>, MyError> {
+    let mut all: Vec<String> =
+        referenced_media_set(db).await?.into_iter().collect();
+    all.sort();
+    Ok(all)
 }
 
 /// Die referenzierten Pfade, die unter `data_dir` **fehlen** — also vom Peer
@@ -76,7 +116,8 @@ pub fn missing_media(data_dir: &Path, referenced: &[String]) -> Vec<String> {
     referenced
         .iter()
         .filter(|rel| {
-            safe_media_path(data_dir, rel).is_some_and(|p| !p.is_file())
+            is_managed_media_path(rel)
+                && safe_media_path(data_dir, rel).is_some_and(|p| !p.is_file())
         })
         .cloned()
         .collect()
@@ -93,7 +134,8 @@ pub fn verify_media(bytes: &[u8], expected_hex: &str) -> bool {
 }
 
 /// Legt empfangene Medienbytes ab — **erst nach** erfolgreicher Hash-Prüfung,
-/// und atomar (Temp + Rename).
+/// nur für verwaltete Medienpfade, atomar (Temp + Rename) und **ohne** eine
+/// vorhandene Datei zu ersetzen.
 pub fn store_media(
     data_dir: &Path,
     relative: &str,
@@ -105,13 +147,30 @@ pub fn store_media(
             "media hash mismatch for {relative}"
         )));
     }
+    if !is_managed_media_path(relative) {
+        return Err(MyError::Validation(format!(
+            "unmanaged media path {relative}"
+        )));
+    }
     let path = safe_media_path(data_dir, relative).ok_or_else(|| {
         MyError::Validation(format!("unsafe media path {relative}"))
     })?;
+    if path.is_file() {
+        // Nie überschreiben: gleicher Inhalt ist ein No-op, anderer ein Fehler.
+        return if file_hash(&path)? == expected_hex {
+            Ok(())
+        } else {
+            Err(MyError::Validation(format!(
+                "media exists with different content {relative}"
+            )))
+        };
+    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("part");
+    // Eindeutiger Temp-Name im Zielverzeichnis, damit parallele Übertragungen
+    // sich nicht dieselbe `.part`-Datei teilen; Rename ist atomar.
+    let tmp = path.with_file_name(format!(".{}.part", uuid::Uuid::new_v4()));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, &path)?;
     Ok(())
@@ -182,6 +241,66 @@ mod tests {
             missing_media(&dir, &referenced),
             vec!["fabric/a.preview.jpg".to_string()]
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Nur `fabric`/`project`/`pattern` sind Medien — nie Schlüssel, ID oder DB.
+    #[test]
+    fn managed_media_paths_only() {
+        assert!(is_managed_media_path("fabric/a.jpg"));
+        assert!(is_managed_media_path("fabric/a.preview.jpg"));
+        assert!(is_managed_media_path("project/p.jpg"));
+        assert!(is_managed_media_path("pattern/p.pdf"));
+        for bad in [
+            "",
+            "device-key.pem",
+            "device-cert.pem",
+            "device-id",
+            "iron_thread.db",
+            "settings.json",
+            "/fabric/a.jpg",
+            "../fabric/a.jpg",
+            "fabric/../../device-key.pem",
+            "fabric/../device-key.pem",
+            "other/a.jpg",
+            "fabrics/a.jpg",
+        ] {
+            assert!(!is_managed_media_path(bad), "{bad} ist kein Medium");
+        }
+    }
+
+    /// Ablage überschreibt nie: gleicher Inhalt ist ein No-op, anderer ein
+    /// Fehler; Identitätsdateien bleiben unerreichbar.
+    #[test]
+    fn store_media_never_overwrites() {
+        let dir = std::env::temp_dir()
+            .join(format!("it-store-{}", uuid::Uuid::new_v4()));
+        let sha_one = sha256_hex(b"one");
+
+        store_media(&dir, "fabric/a.jpg", b"one", &sha_one).unwrap();
+        store_media(&dir, "fabric/a.jpg", b"one", &sha_one).unwrap(); // No-op
+        assert!(
+            store_media(&dir, "fabric/a.jpg", b"two", &sha256_hex(b"two"))
+                .is_err(),
+            "vorhandene Datei nicht ersetzen"
+        );
+        assert_eq!(std::fs::read(dir.join("fabric/a.jpg")).unwrap(), b"one");
+
+        assert!(
+            store_media(&dir, "device-key.pem", b"x", &sha256_hex(b"x"))
+                .is_err(),
+            "Identitätsdateien sind keine Medien"
+        );
+        assert!(!dir.join("device-key.pem").exists());
+        let leftovers = std::fs::read_dir(dir.join("fabric"))
+            .unwrap()
+            .filter(|e| {
+                e.as_ref().unwrap().path().extension()
+                    == Some(std::ffi::OsStr::new("part"))
+            })
+            .count();
+        assert_eq!(leftovers, 0, "keine Temp-Reste");
+
         std::fs::remove_dir_all(&dir).ok();
     }
 
