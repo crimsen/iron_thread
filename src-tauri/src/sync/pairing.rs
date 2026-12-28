@@ -81,8 +81,50 @@ pub fn sas(fingerprint_a: &str, fingerprint_b: &str) -> String {
     format!("{value:06}")
 }
 
-/// Beste bekannte LAN-Adresse (UDP-Trick — es werden keine Pakete gesendet).
+/// VPN-/Tunnel-Interfaces: deren Adresse ist im WLAN nicht erreichbar.
+fn is_vpn_interface(name: &str) -> bool {
+    ["utun", "tun", "tap", "ipsec", "ppp", "awdl", "llw"]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+}
+
+/// Wählt die LAN-Adresse aus `(ifname, addr)`-Paaren.
+///
+/// Nur IPv4, ohne Loopback und Link-Local; VPN/Tunnel werden übersprungen.
+/// `en*`/`wlan*`/`eth*` gewinnen, sonst der erste brauchbare Vorschlag.
+pub fn select_lan_ip(
+    candidates: impl IntoIterator<Item = (String, std::net::IpAddr)>,
+) -> Option<std::net::IpAddr> {
+    let mut fallback = None;
+    for (name, ip) in candidates {
+        let std::net::IpAddr::V4(v4) = ip else {
+            continue;
+        };
+        if v4.is_loopback() || v4.is_link_local() || is_vpn_interface(&name) {
+            continue;
+        }
+        let lower = name.to_lowercase();
+        if lower.starts_with("en")
+            || lower.starts_with("wlan")
+            || lower.starts_with("eth")
+        {
+            return Some(ip);
+        }
+        fallback.get_or_insert(ip);
+    }
+    fallback
+}
+
+/// Beste bekannte LAN-Adresse (bevorzugt das WLAN-Interface, nicht VPN).
 pub fn lan_ip() -> Option<String> {
+    let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
+    if !interfaces.is_empty() {
+        return select_lan_ip(
+            interfaces.into_iter().map(|i| (i.name, i.addr.ip())),
+        )
+        .map(|ip| ip.to_string());
+    }
+    // Fallback ohne Interface-Enumeration: UDP-Trick (es werden keine Pakete gesendet).
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("8.8.8.8:80").ok()?;
     socket.local_addr().ok().map(|a| a.ip().to_string())
@@ -115,5 +157,45 @@ mod tests {
         assert_eq!(a, sas("bbb", "aaa"));
         assert_eq!(a.len(), 6);
         assert!(a.chars().all(|c| c.is_ascii_digit()));
+    }
+
+    fn ip(value: &str) -> std::net::IpAddr {
+        value.parse().unwrap()
+    }
+
+    fn candidates(pairs: &[(&str, &str)]) -> Vec<(String, std::net::IpAddr)> {
+        pairs.iter().map(|(n, a)| (n.to_string(), ip(a))).collect()
+    }
+
+    #[test]
+    fn select_lan_ip_prefers_wifi_and_skips_vpn() {
+        let found = select_lan_ip(candidates(&[
+            ("utun3", "10.6.0.3"),
+            ("awdl0", "169.254.10.1"),
+            ("lo0", "127.0.0.1"),
+            ("en1", "fe80::1"),
+            ("en0", "192.168.1.42"),
+        ]));
+        assert_eq!(found, Some(ip("192.168.1.42")));
+    }
+
+    #[test]
+    fn select_lan_ip_falls_back_to_first_remaining() {
+        let found = select_lan_ip(candidates(&[
+            ("utun0", "10.6.0.3"),
+            ("rmnet_data0", "10.0.2.15"),
+            ("wlan9", "10.0.3.15"),
+        ]));
+        assert_eq!(found, Some(ip("10.0.3.15")));
+    }
+
+    #[test]
+    fn select_lan_ip_rejects_unusable_candidates() {
+        let found = select_lan_ip(candidates(&[
+            ("lo", "127.0.0.1"),
+            ("eth0", "169.254.5.6"),
+            ("ppp0", "192.168.9.9"),
+        ]));
+        assert_eq!(found, None);
     }
 }

@@ -51,6 +51,9 @@ pub fn run() {
                     log::LevelFilter::Warn
                 })
                 // .level_for("iron_thread", log::LevelFilter::Debug)
+                // mDNS logs every packet at debug/info; that floods the device log.
+                .level_for("mdns_sd", log::LevelFilter::Warn)
+                .level_for("if_addrs", log::LevelFilter::Warn)
                 .build(),
         )
         .plugin(tauri_plugin_sql::Builder::new().build())

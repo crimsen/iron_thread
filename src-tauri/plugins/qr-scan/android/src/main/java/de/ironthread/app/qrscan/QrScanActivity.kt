@@ -123,6 +123,8 @@ class QrScanActivity : ComponentActivity() {
                 // ML Kit delivers on the main thread, so setResult/finish are safe here.
                 barcodes.firstNotNullOfOrNull { it.rawValue }?.let(::finishWith)
             }
+            // A failed frame is not an error: keep scanning the next one.
+            .addOnFailureListener { /* ignore */ }
             .addOnCompleteListener { proxy.close() }
     }
 

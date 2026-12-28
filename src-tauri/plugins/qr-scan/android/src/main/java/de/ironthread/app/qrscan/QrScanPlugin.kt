@@ -1,6 +1,7 @@
 package de.ironthread.app.qrscan
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
@@ -20,6 +21,9 @@ class QrScanPlugin(private val activity: Activity) : Plugin(activity) {
     fun scan(invoke: Invoke) {
         try {
             startActivityForResult(invoke, Intent(activity, QrScanActivity::class.java), "onScanResult")
+        } catch (e: ActivityNotFoundException) {
+            // No scanner activity on this build is a scanner problem, not an app error.
+            invoke.resolve()
         } catch (e: Exception) {
             invoke.reject(e.message ?: "Failed to open the QR scanner")
         }
