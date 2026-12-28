@@ -1,6 +1,7 @@
 use crate::DbState;
 use sea_orm::{
     ActiveModelTrait, ActiveValue, EntityTrait, IntoActiveModel, ModelTrait,
+    TransactionTrait,
 };
 use tauri::State;
 
@@ -52,13 +53,31 @@ pub async fn save_kind_of_fabric(
         ActiveValue::NotSet => true,
     };
     if id_is_empty {
-        log::debug!("insert new kind_of_fabric");
         active_model.id = ActiveValue::Set(crate::utils::new_uuid());
-        active_model.insert(db).await.map_err(|e| e.to_string())
+    }
+
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    let saved = if id_is_empty {
+        log::debug!("insert new kind_of_fabric");
+        active_model.insert(&txn).await
     } else {
         log::debug!("update active model");
-        active_model.update(db).await.map_err(|e| e.to_string())
+        active_model.update(&txn).await
     }
+    .map_err(|e| e.to_string())?;
+    crate::sync::record_change(
+        &txn,
+        "kind_of_fabric",
+        &saved.id,
+        &crate::sync::content_hash(&serde_json::json!({
+            "name": saved.name,
+            "presetKey": saved.preset_key,
+        })),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    txn.commit().await.map_err(|e| e.to_string())?;
+    Ok(saved)
 }
 
 /// Löscht eine `kind_of_fabric` (Stoffart) anhand ihrer ID.
@@ -73,12 +92,20 @@ pub async fn delete_kind_of_fabric(
 ) -> Result<String, String> {
     log::debug!("delete kind_of_fabric with id: {}", kind_of_fabric_id);
     let db = &db_state.db;
-    let kind_of_fabric = KindOfFabric::find_by_id(kind_of_fabric_id.clone())
-        .one(db)
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    let found = KindOfFabric::find_by_id(kind_of_fabric_id.clone())
+        .one(&txn)
         .await
-        .map_err(|e| e.to_string());
-    if let Ok(Some(kind_of_fabric)) = kind_of_fabric {
-        let _ = kind_of_fabric.delete(db).await.map_err(|e| e.to_string());
+        .map_err(|e| e.to_string())?;
+    if let Some(kind_of_fabric) = found {
+        kind_of_fabric
+            .delete(&txn)
+            .await
+            .map_err(|e| e.to_string())?;
+        crate::sync::mark_deleted(&txn, "kind_of_fabric", &kind_of_fabric_id)
+            .await
+            .map_err(|e| e.to_string())?;
     }
+    txn.commit().await.map_err(|e| e.to_string())?;
     Ok(kind_of_fabric_id)
 }

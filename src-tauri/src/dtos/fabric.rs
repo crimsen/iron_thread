@@ -326,7 +326,7 @@ pub(crate) struct FabricSave {
 }
 
 /// Kanonischer Hash der semantischen Felder eines Stoffes (ohne Version/Zeit).
-fn fabric_content_hash(model: &fabric::Model) -> String {
+pub(crate) fn fabric_content_hash(model: &fabric::Model) -> String {
     crate::sync::content_hash(&serde_json::json!({
         "name": model.name,
         "length": model.length,

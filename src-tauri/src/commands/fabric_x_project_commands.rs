@@ -1,4 +1,4 @@
-use sea_orm::{ActiveModelTrait, EntityTrait, TryIntoModel};
+use sea_orm::{ActiveModelTrait, EntityTrait, TransactionTrait};
 use tauri::{command, State};
 
 use crate::{
@@ -32,19 +32,29 @@ pub async fn save_fabric_x_project(
     let active_model: fabric_x_project::ActiveModel =
         fabric_x_project_data.clone().into();
     let existing = FabricXProject::find_by_id((
-        fabric_x_project_data.fabric_id,
-        fabric_x_project_data.project_id,
+        fabric_x_project_data.fabric_id.clone(),
+        fabric_x_project_data.project_id.clone(),
     ))
     .one(db)
     .await
     .map_err(|e| e.to_string())?;
-    if existing.is_some() {
-        let saved_model =
-            active_model.save(db).await.map_err(|e| e.to_string())?;
-        saved_model.try_into_model().map_err(|e| e.to_string())
+
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    let model = if existing.is_some() {
+        active_model.update(&txn).await.map_err(|e| e.to_string())?
     } else {
-        let saved_model =
-            active_model.insert(db).await.map_err(|e| e.to_string())?;
-        saved_model.try_into_model().map_err(|e| e.to_string())
-    }
+        active_model.insert(&txn).await.map_err(|e| e.to_string())?
+    };
+    crate::sync::record_change(
+        &txn,
+        "fabric_x_project",
+        &format!("{}|{}", model.fabric_id, model.project_id),
+        &crate::sync::content_hash(
+            &serde_json::json!({ "fabricLength": model.fabric_length }),
+        ),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    txn.commit().await.map_err(|e| e.to_string())?;
+    Ok(model)
 }

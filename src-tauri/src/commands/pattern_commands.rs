@@ -8,11 +8,14 @@ use tauri::{AppHandle, State};
 
 use crate::dtos::pattern::PatternDTO;
 use crate::dtos::pdf_import::StagedPdf;
-use crate::entities::prelude::Pattern;
+use crate::entities::{
+    file, pattern_x_project,
+    prelude::{File, Pattern, PatternXProject},
+};
 use crate::error::MyError;
 use crate::utils::fotos::delete_files_for_pattern;
 use crate::DbState;
-use sea_orm::EntityTrait;
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, TransactionTrait};
 
 /// Retrieve all patterns with their associated files and project assignments.
 #[tauri::command]
@@ -95,16 +98,45 @@ pub async fn delete_pattern(
 ) -> Result<String, String> {
     let db = &db_state.db;
 
-    // 1. Delete associated files from disk (DB cascade handles the file records)
+    // 1. Dateien von der Platte entfernen (wie bisher).
     delete_files_for_pattern(pattern_id.clone(), db, &app)
         .await
         .map_err(|e| e.to_string())?;
 
-    // 2. Delete the pattern itself — FK cascade removes file + pattern_x_project records
-    Pattern::delete_by_id(pattern_id.clone())
-        .exec(db)
+    // 2. Kinder tombstonen, dann das Muster (FK-Cascade räumt die Zeilen).
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    let files: Vec<file::Model> = File::find()
+        .filter(file::Column::PatternId.eq(Some(pattern_id.clone())))
+        .all(&txn)
         .await
         .map_err(|e| e.to_string())?;
+    for f in &files {
+        crate::sync::mark_deleted(&txn, "file", &f.id)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let links: Vec<pattern_x_project::Model> = PatternXProject::find()
+        .filter(pattern_x_project::Column::PatternId.eq(pattern_id.clone()))
+        .all(&txn)
+        .await
+        .map_err(|e| e.to_string())?;
+    for l in &links {
+        crate::sync::mark_deleted(
+            &txn,
+            "pattern_x_project",
+            &format!("{pattern_id}|{}", l.project_id),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    crate::sync::mark_deleted(&txn, "pattern", &pattern_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    Pattern::delete_by_id(pattern_id.clone())
+        .exec(&txn)
+        .await
+        .map_err(|e| e.to_string())?;
+    txn.commit().await.map_err(|e| e.to_string())?;
 
     log::debug!("delete_pattern: deleted pattern {}", pattern_id);
     Ok(pattern_id)
