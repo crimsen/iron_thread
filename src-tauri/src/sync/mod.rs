@@ -8,6 +8,7 @@
 #![allow(dead_code)]
 
 mod changes;
+mod http;
 mod identity;
 mod media;
 mod session;
