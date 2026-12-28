@@ -16,7 +16,7 @@
         </div>
         <template v-if="pairingCompleted">
           <div class="text-subtitle1 text-weight-medium">{{ t('settings.pairing.pairedTitle', { name: pairingName }) }}</div>
-          <div class="pair-sas">{{ pairingCompleted.sas.replace(/\D/g, '') }}</div>
+          <div class="pair-sas" :aria-label="t('settings.pairing.sasLabel', { sas: pairingCompleted.sas.replace(/\D/g, '').split('').join(' ') })">{{ pairingCompleted.sas.replace(/\D/g, '') }}</div>
           <div class="field-caption">{{ t('settings.pairing.pairedSasHint') }}</div>
           <q-btn color="primary" no-caps :label="t('settings.pairing.confirmCode')" @click="confirmPairing" />
         </template>
@@ -159,7 +159,7 @@ const confirmPairing = () => finish();
   top: 50%;
   left: 50%;
   display: grid;
-  width: 19%;
+  width: 15%;
   aspect-ratio: 1;
   place-items: center;
   padding: 5px;

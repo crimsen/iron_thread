@@ -5,13 +5,12 @@
         <template v-if="pairedDevice">
           <div id="pairing-title" class="text-subtitle1 text-weight-bold">{{ t('settings.pairing.pairedTitle', { name: pairingName }) }}</div>
           <div class="text-caption q-mt-sm">{{ pairingPlatform }}</div>
-          <div class="pair-sas q-mt-md">{{ pairedDevice.sas?.replace(/\D/g, '') }}</div>
+          <div class="pair-sas q-mt-md" :aria-label="t('settings.pairing.sasLabel', { sas: (pairedDevice.sas?.replace(/\D/g, '') ?? '').split('').join(' ') })">{{ pairedDevice.sas?.replace(/\D/g, '') }}</div>
           <div class="text-caption q-mt-sm">{{ t('settings.pairing.pairedSasHint') }}</div>
         </template>
         <template v-else>
           <div id="pairing-title" class="text-subtitle1 text-weight-bold">{{ t('settings.pairing.requestTitle') }}</div>
           <div class="q-mt-sm">{{ t('settings.pairing.requestBody') }}</div>
-          <div v-if="address" class="text-caption q-mt-sm pairing-address">{{ address }}</div>
         </template>
       </q-card-section>
       <q-card-actions align="right">
@@ -48,15 +47,6 @@ const pairingPlatform = computed(() => pairedDevice.value?.platform
   ? t(`settings.pairedDevices.platformNames.${pairedDevice.value.platform}`, t('settings.pairedDevices.unknownDevice'))
   : t('settings.pairedDevices.unknownDevice'));
 const pairingName = computed(() => pairedDevice.value?.name?.trim() || pairingPlatform.value);
-const address = computed(() => {
-  if (!code.value) return null;
-  try {
-    return new URL(code.value).searchParams.get('addr') || null;
-  } catch {
-    return null;
-  }
-});
-
 let unlisten: (() => void) | undefined;
 let stopped = false;
 let linkVersion = 0;
@@ -119,10 +109,6 @@ async function confirm() {
   max-width: 92vw;
 }
 
-.pairing-address {
-  color: var(--it-text-muted);
-  overflow-wrap: anywhere;
-}
 .pair-sas {
   color: var(--it-nav-active-text);
   font-size: 2rem;

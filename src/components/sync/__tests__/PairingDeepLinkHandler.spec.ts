@@ -47,7 +47,7 @@ describe('PairingDeepLinkHandler', () => {
     unlisten.mockReset();
   });
 
-  it('shows confirmation for a pending code and accepts only after confirmation', async () => {
+  it('hides the network address and accepts only after confirmation', async () => {
     vi.mocked(takePendingPairing).mockResolvedValue('ironthread://pair?addr=10.0.0.2');
     vi.mocked(acceptPairing).mockResolvedValue({
       deviceId: 'd1',
@@ -60,7 +60,7 @@ describe('PairingDeepLinkHandler', () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain('Mit diesem Gerät koppeln?');
-    expect(wrapper.text()).toContain('10.0.0.2');
+    expect(wrapper.text()).not.toContain('10.0.0.2');
     expect(acceptPairing).not.toHaveBeenCalled();
     await wrapper.findAll('button').find((button) => button.text() === 'Koppeln')!.trigger('click');
     await flushPromises();
@@ -87,7 +87,7 @@ describe('PairingDeepLinkHandler', () => {
     await flushPromises();
     emitLink?.('ironthread://pair?addr=10.0.0.3');
     await flushPromises();
-    expect(wrapper.text()).toContain('10.0.0.3');
+    expect(wrapper.text()).not.toContain('10.0.0.3');
     wrapper.unmount();
     expect(unlisten).toHaveBeenCalledOnce();
   });

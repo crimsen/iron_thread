@@ -35,19 +35,10 @@
                 {{ t('settings.pairedDevices.online') }}
               </span>
             </q-item-label>
-            <q-item-label caption class="paired-id">{{ deviceCaption(device) }}</q-item-label>
-            <div v-if="statusText(device.deviceId)" class="sync-status" :role="['running', 'blocked'].includes(syncStatuses.get(device.deviceId)?.state ?? '') ? 'status' : undefined" :aria-live="['running', 'blocked'].includes(syncStatuses.get(device.deviceId)?.state ?? '') ? 'polite' : undefined">
+            <q-item-label v-if="deviceCaption(device)" caption class="paired-id">{{ deviceCaption(device) }}</q-item-label>
+            <div v-if="statusText(device.deviceId)" class="sync-status" role="status" aria-live="polite">
               <q-spinner v-if="syncStatuses.get(device.deviceId)?.state === 'running'" size="16px" class="q-mr-xs" />
               {{ statusText(device.deviceId) }}
-              <span v-if="syncStatuses.get(device.deviceId)?.state === 'blocked'" class="sync-status-hint">
-                {{ t('settings.pairedDevices.syncBlockedHint') }}
-              </span>
-            </div>
-            <div v-if="device.sas" class="q-mt-sm">
-              <span class="field-caption">{{ t('settings.pairedDevices.sasHint') }}</span>
-              <div class="paired-sas" :aria-label="t('settings.pairedDevices.sasLabel', { sas: device.sas })">
-                {{ device.sas }}
-              </div>
             </div>
             <div class="device-actions row items-center q-gutter-xs">
               <q-btn
@@ -113,11 +104,11 @@
       </q-card>
     </q-dialog>
     <q-dialog v-model="renameOpen">
-      <q-card class="glass border-radius-all">
-        <q-card-section class="text-subtitle1 text-weight-bold">{{ t('settings.pairedDevices.renameTitle') }}</q-card-section>
+      <q-card class="glass border-radius-all" role="dialog" aria-modal="true" aria-labelledby="rename-title">
+        <q-card-section id="rename-title" class="text-subtitle1 text-weight-bold">{{ t('settings.pairedDevices.renameTitle') }}</q-card-section>
         <q-card-section>
           <div class="q-mb-sm">{{ t('settings.pairedDevices.renamePrompt') }}</div>
-          <q-input v-model="renameValue" outlined dense autofocus />
+          <q-input v-model="renameValue" outlined dense autofocus :aria-label="t('settings.pairedDevices.renameTitle')" />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat no-caps :label="t('common.cancel')" @click="renameOpen = false" />
@@ -155,9 +146,9 @@ const platformName = (platform: string | null) => {
 const deviceTitle = (device: PairedDevice) =>
   device.name?.trim() || platformName(device.platform) || t('settings.pairedDevices.unknownDevice');
 const deviceCaption = (device: PairedDevice) =>
-  device.name?.trim()
-    ? platformName(device.platform)
-    : `${device.deviceId.slice(0, 8)}…`;
+  device.name?.trim() ? platformName(device.platform)
+    : platformName(device.platform) ? ''
+      : `${device.deviceId.slice(0, 8)}…`;
 const devices = ref<PairedDevice[]>([]);
 const peers = ref<DiscoveredDevice[]>([]);
 const syncStatuses = ref(new Map<string, DeviceSyncStatus>());
@@ -312,12 +303,6 @@ onUnmounted(() => {
 </script>
 
 <style scoped lang="scss">
-.paired-sas {
-  color: var(--it-nav-active-text);
-  font-size: 1.5rem;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.08em;
-}
 .paired-id {
   overflow-wrap: anywhere;
   word-break: normal;
@@ -357,9 +342,5 @@ onUnmounted(() => {
   color: var(--it-text-muted);
   font-size: 0.875rem;
   margin-top: 4px;
-}
-.sync-status-hint {
-  display: block;
-  font-size: 0.75rem;
 }
 </style>

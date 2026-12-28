@@ -76,7 +76,7 @@ describe('PairedDevicesSection', () => {
   it('renders paired devices from the API', async () => {
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
     await vi.waitFor(() => expect(wrapper.text()).toContain('Nähgerät'));
-    expect(wrapper.text()).toContain('482731');
+    expect(wrapper.text()).not.toContain('482731');
     const item = wrapper.get('.paired-device-item');
     expect(item.find('.paired-device-info').exists()).toBe(true);
     expect(item.find('.paired-device-info').element.compareDocumentPosition(item.find('.device-actions').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -121,13 +121,13 @@ describe('PairedDevicesSection', () => {
     wrapper.unmount();
   });
 
-  it('shows the platform name and short ID when no device name is available', async () => {
+  it('shows only the platform name when no device name is available', async () => {
     vi.mocked(listPairedDevices).mockResolvedValue([
       { deviceId: '01a2bc12-3456-7890-abcd-ef0123456789', name: null, platform: 'android', fingerprint: null, sas: null },
     ]);
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
     await vi.waitFor(() => expect(wrapper.text()).toContain('Android-Gerät'));
-    expect(wrapper.get('.paired-id').text()).toBe('01a2bc12…');
+    expect(wrapper.find('.paired-id').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('01a2bc12-3456-7890-abcd-ef0123456789');
     wrapper.unmount();
   });
@@ -156,6 +156,8 @@ describe('PairedDevicesSection', () => {
     update!({ deviceId: 'device-1', state: 'running', lastSyncedAt: null, applied: 0, sent: 0, message: null });
     await nextTick();
     expect(wrapper.text()).toContain('Wird synchronisiert');
+    expect(wrapper.get('.sync-status').attributes('role')).toBe('status');
+    expect(wrapper.get('.sync-status').attributes('aria-live')).toBe('polite');
     update!({ deviceId: 'device-1', state: 'ok', lastSyncedAt: Date.now() - 120000, applied: 2, sent: 3, message: null });
     await nextTick();
     expect(wrapper.text()).toContain('Änderungen übertragen · vor 2 Min.');
@@ -179,6 +181,8 @@ describe('PairedDevicesSection', () => {
     }]);
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
     await vi.waitFor(() => expect(wrapper.text()).toContain(expected));
+    expect(wrapper.get('.sync-status').attributes('role')).toBe('status');
+    expect(wrapper.get('.sync-status').attributes('aria-live')).toBe('polite');
     if (state === 'blocked' || state === 'error') expect(wrapper.text()).not.toContain(blockedDetail);
     wrapper.unmount();
   });
