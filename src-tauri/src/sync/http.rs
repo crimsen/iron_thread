@@ -215,10 +215,27 @@ async fn changes_handler(
     State(state): State<Arc<ServerState>>,
     Json(req): Json<ChangesRequest>,
 ) -> Json<ChangesResponse> {
+    let peer_id = req.device_id.clone();
     let resp = changes_reply(&state.db, &state.dir, req).await;
-    if resp.applied > 0 {
+    if resp.error.is_none() {
+        // An incoming session means the peer is reachable and active: publish an
+        // "ok" status so a device that only receives (one-way sync) is not shown
+        // as offline.
         if let Some(app) = &state.app {
-            let _ = app.emit("data-changed", ());
+            let status = crate::sync::autosync::DeviceSyncStatus {
+                device_id: peer_id,
+                state: crate::sync::autosync::SyncState::Ok,
+                last_synced_at: Some(crate::sync::now_ms()),
+                applied: resp.applied as i64,
+                sent: 0,
+                message: None,
+            };
+            let _ = app.emit("sync-status", &status);
+        }
+        if resp.applied > 0 {
+            if let Some(app) = &state.app {
+                let _ = app.emit("data-changed", ());
+            }
         }
     }
     Json(resp)

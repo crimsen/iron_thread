@@ -163,6 +163,7 @@ pub fn run() {
             commands::sync_commands::sync_status,
             commands::sync_commands::list_paired_devices,
             commands::sync_commands::unpair,
+            commands::sync_commands::rename_device,
             commands::sync_commands::pair_begin,
             commands::sync_commands::pair_accept,
             commands::sync_commands::pair_qr_png,

@@ -329,6 +329,31 @@ pub async fn unpair(
     Ok(())
 }
 
+/// Benennt ein gekoppeltes Gerät um (nur Anzeigename). iOS/Android geben den
+/// vom Nutzer gesetzten Gerätenamen nicht an Apps heraus, daher manuell.
+#[tauri::command]
+pub async fn rename_device(
+    db_state: State<'_, DbState>,
+    device_id: String,
+    name: String,
+) -> Result<(), MyError> {
+    let trimmed = name.trim();
+    let value = if trimmed.is_empty() {
+        Value::String(None)
+    } else {
+        Value::from(trimmed)
+    };
+    db_state
+        .db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "UPDATE device SET name = ? WHERE device_id = ? AND is_local = 0",
+            [value, Value::from(device_id.as_str())],
+        ))
+        .await?;
+    Ok(())
+}
+
 /// Findet Geräte im LAN per mDNS und frischt die Adresse bekannter Geräte auf.
 #[tauri::command]
 pub async fn discover_peers(
