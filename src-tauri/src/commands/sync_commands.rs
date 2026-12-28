@@ -64,6 +64,29 @@ pub struct SyncServer(pub Mutex<Option<SyncServerInfo>>);
 #[derive(Default)]
 pub struct PairingState(pub Arc<Mutex<Option<String>>>);
 
+/// Verwalteter Zustand: per Deep-Link (`ironthread://pair?...`) empfangene
+/// Kopplungs-URL, bis das Frontend sie abholt. Ein Kaltstart liefert den Link
+/// vor dem ersten Abruf, deshalb wird er gepuffert.
+#[derive(Default)]
+pub struct PendingPairing(pub Mutex<Option<String>>);
+
+impl PendingPairing {
+    /// Nimmt die gemerkte URL und leert den Speicher.
+    fn drain(&self) -> Option<String> {
+        self.0.lock().unwrap().take()
+    }
+}
+
+/// Nimmt die per Deep-Link empfangene Kopplungs-URL (Kaltstart-Pfad).
+///
+/// Der Frontend-Warmstart kommt über das Event `pairing-deeplink`.
+#[tauri::command]
+pub fn take_pending_pairing(
+    state: State<'_, PendingPairing>,
+) -> Option<String> {
+    state.drain()
+}
+
 /// Verwalteter Zustand: die laufende mDNS-Discovery (Ankündigen + Browsen).
 #[derive(Default)]
 pub struct DiscoveryState(pub Mutex<Option<Discovery>>);
@@ -417,4 +440,19 @@ pub async fn pair_qr_png(payload: String) -> Result<String, MyError> {
 #[tauri::command]
 pub async fn decode_qr(path: String) -> Result<Option<String>, MyError> {
     crate::sync::qr::decode_file(std::path::Path::new(&path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAIRING_CODE: &str = "ironthread://pair?v=1&did=did-1&fp=abc123&tok=tok-1&addr=192.168.1.5:40000";
+
+    #[test]
+    fn pending_pairing_drains() {
+        let state = PendingPairing::default();
+        *state.0.lock().unwrap() = Some(PAIRING_CODE.to_string());
+        assert_eq!(state.drain().as_deref(), Some(PAIRING_CODE));
+        assert!(state.drain().is_none());
+    }
 }

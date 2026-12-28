@@ -60,6 +60,21 @@ pub fn parse_payload(text: &str) -> Result<PairPayload, MyError> {
     })
 }
 
+/// Erkennt einen `ironthread://pair?...`-Deep-Link und liefert ihn unverändert
+/// zurück (das Frontend bestätigt die Kopplung).
+///
+/// Genutzt im Run-Loop (`RunEvent::Opened`), um einen per Kamera-App gescannten
+/// QR von einer „open with"-PDF zu unterscheiden.
+pub fn code_from_url(url: &tauri::Url) -> Option<String> {
+    if !url.scheme().eq_ignore_ascii_case(SCHEME) {
+        return None;
+    }
+    if url.host_str() != Some("pair") && !url.path().contains("pair") {
+        return None;
+    }
+    Some(url.to_string())
+}
+
 /// Neues Einmal-Token (128 Bit, hex).
 pub fn new_token() -> String {
     format!(
@@ -149,6 +164,25 @@ mod tests {
     fn parse_rejects_foreign_input() {
         assert!(parse_payload("https://example.com").is_err());
         assert!(parse_payload("ironthread://pair?did=1").is_err());
+    }
+
+    #[test]
+    fn code_from_url_accepts_pairing_link() {
+        let code = "ironthread://pair?v=1&did=did-1&fp=abc123&tok=tok-1&addr=192.168.1.5:40000";
+        let url = tauri::Url::parse(code).unwrap();
+        assert_eq!(code_from_url(&url).as_deref(), Some(code));
+    }
+
+    #[test]
+    fn code_from_url_rejects_other_urls() {
+        for raw in [
+            "https://example.com/pair",
+            "ironthread://other",
+            "file:///tmp/pattern.pdf",
+        ] {
+            let url = tauri::Url::parse(raw).unwrap();
+            assert!(code_from_url(&url).is_none(), "{raw}");
+        }
     }
 
     #[test]

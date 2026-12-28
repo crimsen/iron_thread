@@ -367,6 +367,9 @@ export default {
     },
     pairing: {
       title: 'Gerät koppeln',
+      requestTitle: 'Kopplung anfragen?',
+      requestBody: 'Mit diesem Gerät koppeln?',
+      confirm: 'Koppeln',
       showQr: 'QR-Code anzeigen',
       scanQr: 'QR-Code scannen',
       scanHint: 'Diesen Code auf dem anderen Gerät scannen',
@@ -374,7 +377,7 @@ export default {
       done: 'Fertig',
       noQr: 'Kein passender QR-Code erkannt.',
       failed: 'Kopplung konnte nicht abgeschlossen werden.',
-      success: 'Gerät gekoppelt. Prüfe den Sicherheitscode {sas} auf beiden Geräten.',
+      success: 'Gekoppelt. Sicherheitscode {sas} auf beiden Geräten vergleichen.',
     },
     backup: 'Backup & Wiederherstellung',
     backupCreate: 'Backup erstellen',

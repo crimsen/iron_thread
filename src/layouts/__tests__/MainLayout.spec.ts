@@ -11,6 +11,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import MainLayout from 'src/layouts/MainLayout.vue';
 
+vi.mock('src/api/sync', () => ({
+  takePendingPairing: vi.fn().mockResolvedValue(null),
+  onPairingDeeplink: vi.fn().mockResolvedValue(vi.fn()),
+  acceptPairing: vi.fn(),
+}));
+
 // useQuasar wird nicht über den echten Quasar-Plugin benötigt.
 vi.mock('quasar', () => ({
   useQuasar: () => ({

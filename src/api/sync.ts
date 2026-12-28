@@ -54,6 +54,10 @@ export const pairQrPng = (payload: string): Promise<string> =>
   invoke<string>('pair_qr_png', { payload });
 export const acceptPairing = (code: string): Promise<PairedDevice> =>
   invoke<PairedDevice>('pair_accept', { code });
+export const takePendingPairing = (): Promise<string | null> =>
+  invoke<string | null>('take_pending_pairing');
+export const onPairingDeeplink = (callback: (code: string) => void) =>
+  listen<string>('pairing-deeplink', (event) => callback(event.payload));
 export const decodeQr = (path: string): Promise<string | null> =>
   invoke<string | null>('decode_qr', { path });
 export const syncDevice = (deviceId: string): Promise<SessionReport> =>

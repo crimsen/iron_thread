@@ -365,6 +365,9 @@ export default {
     },
     pairing: {
       title: 'Pair a device',
+      requestTitle: 'Pairing request?',
+      requestBody: 'Pair with this device?',
+      confirm: 'Pair',
       showQr: 'Show QR code',
       scanQr: 'Scan QR code',
       scanHint: 'Scan this code on the other device',
@@ -372,7 +375,7 @@ export default {
       done: 'Done',
       noQr: 'No matching QR code was found.',
       failed: 'Could not complete pairing.',
-      success: 'Device paired. Check that security code {sas} matches on both devices.',
+      success: 'Paired. Compare security code {sas} on both devices.',
     },
     backup: 'Backup & Restore',
     backupCreate: 'Create backup',

@@ -1,7 +1,11 @@
 use sea_orm::DatabaseConnection;
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+use tauri::Emitter;
 use tauri::Manager;
 use tauri_plugin_log::{Target, TargetKind};
 use tauri_plugin_multicast_lock::MulticastLockExt;
+
+use commands::sync_commands::PendingPairing;
 
 pub struct DbState {
     pub db: DatabaseConnection,
@@ -31,6 +35,8 @@ pub fn run() {
         // Buffer for PDFs handed over by the OS; registered before `run`, so the
         // run loop can stage into it even on a cold-start "open with".
         .manage(commands::opened_file_commands::OpenedFiles::default())
+        // Buffer für per Deep-Link empfangene Kopplungs-URLs (Kaltstart).
+        .manage(PendingPairing::default())
         .manage(commands::sync_commands::SyncServer::default())
         .manage(commands::sync_commands::PairingState::default())
         .manage(commands::sync_commands::DiscoveryState::default())
@@ -149,6 +155,7 @@ pub fn run() {
             commands::pattern_commands::attach_pdfs_to_pattern,
             commands::opened_file_commands::take_opened_files,
             commands::opened_file_commands::stage_pattern_pdf,
+            commands::sync_commands::take_pending_pairing,
             commands::sync_commands::device_fingerprint,
             commands::sync_commands::sync_serve,
             commands::sync_commands::sync_with,
@@ -168,16 +175,36 @@ pub fn run() {
             // The OS hands over opened files as `RunEvent::Opened` (macOS/iOS/Android).
             // Staging runs off the run-loop thread; the frontend is woken by the
             // emitted event and drains the buffer itself.
+            // An `ironthread://pair?...` deep link is a pairing code, not a file: it is
+            // buffered (cold start) and announced, never staged as a PDF.
             #[cfg(any(
                 target_os = "macos",
                 target_os = "ios",
                 target_os = "android"
             ))]
             if let tauri::RunEvent::Opened { urls } = &_event {
-                commands::opened_file_commands::stage_opened_urls(
-                    _app,
-                    urls.clone(),
-                );
+                let mut files = Vec::with_capacity(urls.len());
+                for url in urls {
+                    match crate::sync::pairing::code_from_url(url) {
+                        None => files.push(url.clone()),
+                        Some(code) => {
+                            if let Some(state) =
+                                _app.try_state::<PendingPairing>()
+                            {
+                                *state.0.lock().unwrap() = Some(code.clone());
+                            }
+                            if let Err(e) = _app.emit("pairing-deeplink", code)
+                            {
+                                log::warn!("pairing: emit failed: {}", e);
+                            }
+                        }
+                    }
+                }
+                if !files.is_empty() {
+                    commands::opened_file_commands::stage_opened_urls(
+                        _app, files,
+                    );
+                }
             }
             // Zurück im Vordergrund (App-Resume / Fenster fokussiert): sofort
             // alle gekoppelten Geräte abgleichen.
