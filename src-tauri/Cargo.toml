@@ -55,6 +55,7 @@ axum = "0.8.9"
 hyper = { version = "1.13.1", features = ["http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["tokio", "server-auto"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
+rustls-pemfile = "2.2.0"
 
 # Native "Save as" dialog for the desktop backup export. Desktop-only: mobile keeps
 # the existing cache + share-sheet flow and must not pull in rfd/GTK.
