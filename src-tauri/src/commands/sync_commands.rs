@@ -162,7 +162,11 @@ pub async fn sync_with(
     let sock: std::net::SocketAddr = addr
         .parse()
         .map_err(|_| MyError::Validation(format!("bad address {addr}")))?;
-    let peer = http::HttpPeer::new(&fingerprint, sock)?;
+    let peer = http::HttpPeer::new(
+        &identity::load_or_create(&dir)?,
+        &fingerprint,
+        sock,
+    )?;
     session::run_session(&peer, &db_state.db, &dir).await
 }
 
@@ -194,7 +198,11 @@ pub async fn sync_device(
     let sock: std::net::SocketAddr = addr
         .parse()
         .map_err(|_| MyError::Validation(format!("bad address {addr}")))?;
-    let peer = http::HttpPeer::new(&fingerprint, sock)?;
+    let peer = http::HttpPeer::new(
+        &identity::load_or_create(&dir)?,
+        &fingerprint,
+        sock,
+    )?;
     session::run_session(&peer, &db_state.db, &dir).await
 }
 
@@ -306,13 +314,14 @@ pub async fn pair_accept(
 ) -> Result<PairedDevice, MyError> {
     let payload = pairing::parse_payload(&code)?;
     let our_dir = data_dir(&app)?;
-    let our_fingerprint = identity::load_or_create(&our_dir)?.fingerprint;
+    let our_identity = identity::load_or_create(&our_dir)?;
+    let our_fingerprint = our_identity.fingerprint.clone();
     let our_id = crate::sync::local_device_id(&db_state.db).await?;
 
     let sock: std::net::SocketAddr = payload.addr.parse().map_err(|_| {
         MyError::Validation(format!("bad address {}", payload.addr))
     })?;
-    let peer = http::HttpPeer::new(&payload.fingerprint, sock)?;
+    let peer = http::HttpPeer::new(&our_identity, &payload.fingerprint, sock)?;
     let response = peer
         .pair(&payload.token, &our_id, &our_fingerprint, None)
         .await?;
@@ -322,6 +331,11 @@ pub async fn pair_accept(
     if response.fingerprint != payload.fingerprint {
         return Err(MyError::Validation(
             "Fingerprint weicht vom QR-Code ab".into(),
+        ));
+    }
+    if response.device_id != payload.device_id {
+        return Err(MyError::Validation(
+            "Geräte-ID weicht vom QR-Code ab".into(),
         ));
     }
 

@@ -10,10 +10,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
-use axum::extract::{Path as UrlPath, State};
+use axum::extract::{
+    DefaultBodyLimit, Extension, Path as UrlPath, Request, State,
+};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use hyper::service::{service_fn, Service as _};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder as AutoBuilder;
 use hyper_util::service::TowerToHyperService;
@@ -24,7 +29,8 @@ use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
 use crate::error::MyError;
-use crate::sync::media::store_media;
+use crate::sync::identity::DeviceIdentity;
+use crate::sync::media::{safe_media_path, store_media};
 use crate::sync::session::{
     changes_reply, digest_reply, ChangesRequest, ChangesResponse,
     DigestRequest, DigestResponse, Peer,
@@ -34,6 +40,8 @@ use crate::sync::{local_device_id, pairing, sha256_hex, tls};
 const SHA_HEADER: &str = "x-media-sha256";
 const CONTENT_TYPE: &str = "content-type";
 const JSON: &str = "application/json";
+/// Obergrenze für ein übertragenes Medium (Originalfoto in voller Qualität).
+const MAX_MEDIA_BYTES: usize = 50 * 1024 * 1024;
 
 /// Gemeinsamer Server-Zustand (Sync + Kopplung).
 pub struct ServerState {
@@ -45,18 +53,22 @@ pub struct ServerState {
     pub pairing_token: Arc<Mutex<Option<String>>>,
 }
 
+/// SHA-256-Fingerprint des Client-Zertifikats dieser Verbindung. Einzige
+/// Identität der Gegenseite — nie IP, SNI, Header oder Body.
+#[derive(Clone, Debug)]
+pub struct TlsPeerFingerprint(pub String);
+
+/// Der (per Allowlist geprüfte) Fingerprint der Gegenseite dieses Requests.
+#[derive(Clone, Debug)]
+pub struct AuthorizedPeer(pub String);
+
 /// Serviert die Sync-API über TLS, bis der Prozess endet.
 pub async fn serve_tls(
     listener: TcpListener,
     tls: Arc<rustls::ServerConfig>,
     state: Arc<ServerState>,
 ) -> Result<(), MyError> {
-    let app = Router::new()
-        .route("/sync/digest", post(digest_handler))
-        .route("/sync/changes", post(changes_handler))
-        .route("/pair", post(pair_handler))
-        .route("/media/{*path}", get(get_media).put(put_media))
-        .with_state(state);
+    let app = router(state);
 
     let acceptor = TlsAcceptor::from(tls);
     loop {
@@ -64,18 +76,106 @@ pub async fn serve_tls(
         let acceptor = acceptor.clone();
         let app = app.clone();
         tokio::spawn(async move {
-            match acceptor.accept(stream).await {
-                Ok(tls_stream) => {
-                    let io = TokioIo::new(tls_stream);
-                    let svc = TowerToHyperService::new(app);
-                    let _ = AutoBuilder::new(TokioExecutor::new())
-                        .serve_connection_with_upgrades(io, svc)
-                        .await;
+            let tls_stream = match acceptor.accept(stream).await {
+                Ok(s) => s,
+                Err(e) => {
+                    log::warn!("tls accept failed: {e}");
+                    return;
                 }
-                Err(e) => log::warn!("tls accept failed: {e}"),
-            }
+            };
+            // Client-Zertifikat ist Pflicht (mTLS): ohne Leaf gibt es keine
+            // Identität, also keine Verbindung.
+            let Some(leaf) = tls_stream
+                .get_ref()
+                .1
+                .peer_certificates()
+                .and_then(|c| c.first())
+                .cloned()
+            else {
+                return;
+            };
+            let peer = TlsPeerFingerprint(sha256_hex(leaf.as_ref()));
+            let tower = TowerToHyperService::new(app);
+            let service = service_fn(
+                move |mut req: axum::http::Request<hyper::body::Incoming>| {
+                    req.extensions_mut().insert(peer.clone());
+                    let tower = tower.clone();
+                    async move { tower.call(req).await }
+                },
+            );
+            let _ = AutoBuilder::new(TokioExecutor::new())
+                .serve_connection_with_upgrades(
+                    TokioIo::new(tls_stream),
+                    service,
+                )
+                .await;
         });
     }
+}
+
+/// `/pair` autorisiert über das Einmal-Token, alles andere nur für gekoppelte
+/// Geräte.
+fn router(state: Arc<ServerState>) -> Router {
+    let media = Router::new()
+        .route("/media/{*path}", get(get_media).put(put_media))
+        .layer(DefaultBodyLimit::max(MAX_MEDIA_BYTES));
+
+    let protected = Router::new()
+        .route("/sync/digest", post(digest_handler))
+        .route("/sync/changes", post(changes_handler))
+        .merge(media)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_paired,
+        ))
+        .with_state(state.clone());
+
+    Router::new()
+        .route("/pair", post(pair_handler))
+        .layer(middleware::from_fn(require_tls_peer))
+        .with_state(state)
+        .merge(protected)
+}
+
+/// Kopplung braucht keine Allowlist, aber zwingend ein Client-Zertifikat.
+async fn require_tls_peer(
+    req: Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    if req.extensions().get::<TlsPeerFingerprint>().is_none() {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(next.run(req).await)
+}
+
+/// Nur Geräte aus der Allowlist (gekoppelt, nicht entkoppelt) dürfen
+/// synchronisieren. Fehlt die Identität oder schlägt die DB fehl: 403.
+async fn require_paired(
+    State(state): State<Arc<ServerState>>,
+    mut req: Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    let Some(TlsPeerFingerprint(peer)) =
+        req.extensions().get::<TlsPeerFingerprint>().cloned()
+    else {
+        return Err(StatusCode::FORBIDDEN);
+    };
+    let allowed = state
+        .db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "SELECT 1 FROM device WHERE public_key = ? \
+             AND is_local = 0 AND revoked = 0 LIMIT 1",
+            [Value::from(peer.as_str())],
+        ))
+        .await
+        .map(|rows| !rows.is_empty())
+        .unwrap_or(false);
+    if !allowed {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    req.extensions_mut().insert(AuthorizedPeer(peer));
+    Ok(next.run(req).await)
 }
 
 async fn digest_handler(
@@ -123,22 +223,85 @@ impl PairResponse {
     }
 }
 
+/// Prüft, ob der Upsert einen bestehenden Pin überschreiben würde.
+///
+/// `device_id` mit anderem Zertifikat, ein Zertifikat unter anderer `device_id`
+/// oder ein entkoppeltes Gerät werden abgelehnt.
+async fn pairing_conflict(
+    db: &DatabaseConnection,
+    device_id: &str,
+    fingerprint: &str,
+) -> Result<Option<&'static str>, MyError> {
+    let rows = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "SELECT device_id, public_key, revoked FROM device \
+             WHERE device_id = ? OR public_key = ?",
+            [Value::from(device_id), Value::from(fingerprint)],
+        ))
+        .await?;
+    for row in rows {
+        let id: String = row.try_get_by_index(0)?;
+        let key: Option<String> = row.try_get_by_index(1)?;
+        let revoked: bool = row.try_get_by_index(2)?;
+        if id != device_id {
+            return Ok(Some(
+                "dieses Zertifikat gehört bereits zu einem anderen Gerät",
+            ));
+        }
+        if revoked {
+            return Ok(Some("dieses Gerät wurde entkoppelt"));
+        }
+        if key.as_deref() != Some(fingerprint) {
+            return Ok(Some(
+                "dieses Gerät ist bereits mit einem anderen Zertifikat gekoppelt",
+            ));
+        }
+    }
+    Ok(None)
+}
+
 async fn pair_handler(
     State(state): State<Arc<ServerState>>,
+    Extension(TlsPeerFingerprint(peer)): Extension<TlsPeerFingerprint>,
     Json(req): Json<PairRequest>,
 ) -> Json<PairResponse> {
-    let valid = {
-        let guard = state.pairing_token.lock().unwrap();
-        guard.as_deref() == Some(req.token.as_str())
+    // Einmal-Token: prüfen und im selben Lock verbrauchen (kein await dazwischen).
+    let ok = {
+        let mut guard = state.pairing_token.lock().unwrap();
+        if guard.as_deref() == Some(req.token.as_str()) {
+            *guard = None;
+            true
+        } else {
+            false
+        }
     };
-    if !valid {
+    if !ok {
         return Json(PairResponse::error(
             &state,
             "ungültiges oder abgelaufenes Token".into(),
         ));
     }
 
-    // Gegenstelle in die Allowlist aufnehmen (Upsert).
+    // Identität kommt ausschließlich aus dem TLS-Zertifikat.
+    if !req.fingerprint.is_empty() && req.fingerprint != peer {
+        return Json(PairResponse::error(
+            &state,
+            "Fingerprint weicht vom TLS-Zertifikat ab".into(),
+        ));
+    }
+
+    match pairing_conflict(&state.db, &req.device_id, &peer).await {
+        Ok(None) => {}
+        Ok(Some(message)) => {
+            return Json(PairResponse::error(&state, message.to_string()));
+        }
+        Err(e) => {
+            return Json(PairResponse::error(&state, format!("device: {e}")));
+        }
+    }
+
+    // Gegenstelle in die Allowlist aufnehmen (Upsert, Pin bleibt der TLS-Wert).
     let name_value = match &req.name {
         Some(n) => Value::from(n.as_str()),
         None => Value::String(None),
@@ -150,12 +313,11 @@ async fn pair_handler(
             "INSERT INTO device \
                (device_id, name, public_key, is_local, local_seq, revoked) \
              VALUES (?, ?, ?, 0, 0, 0) \
-             ON CONFLICT(device_id) DO UPDATE SET \
-               name = excluded.name, public_key = excluded.public_key",
+             ON CONFLICT(device_id) DO UPDATE SET name = excluded.name",
             [
                 Value::from(req.device_id.as_str()),
                 name_value,
-                Value::from(req.fingerprint.as_str()),
+                Value::from(peer.as_str()),
             ],
         ))
         .await;
@@ -163,14 +325,11 @@ async fn pair_handler(
         return Json(PairResponse::error(&state, format!("device: {e}")));
     }
 
-    // Token ist einmalig.
-    *state.pairing_token.lock().unwrap() = None;
-
     let our_id = local_device_id(&state.db).await.unwrap_or_default();
     Json(PairResponse {
         device_id: our_id,
         fingerprint: state.fingerprint.clone(),
-        sas: pairing::sas(&state.fingerprint, &req.fingerprint),
+        sas: pairing::sas(&state.fingerprint, &peer),
         error: None,
     })
 }
@@ -179,7 +338,8 @@ async fn get_media(
     State(state): State<Arc<ServerState>>,
     UrlPath(path): UrlPath<String>,
 ) -> Result<(HeaderMap, Vec<u8>), StatusCode> {
-    let full = state.dir.join(&path);
+    let full =
+        safe_media_path(&state.dir, &path).ok_or(StatusCode::BAD_REQUEST)?;
     if !full.is_file() {
         return Err(StatusCode::NOT_FOUND);
     }
@@ -202,6 +362,15 @@ async fn put_media(
     else {
         return StatusCode::BAD_REQUEST;
     };
+    let declared = headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<usize>().ok());
+    if declared.is_some_and(|len| len > MAX_MEDIA_BYTES)
+        || body.len() > MAX_MEDIA_BYTES
+    {
+        return StatusCode::PAYLOAD_TOO_LARGE;
+    }
     match store_media(&state.dir, &path, &body, sha) {
         Ok(()) => StatusCode::NO_CONTENT,
         Err(e) => {
@@ -211,7 +380,8 @@ async fn put_media(
     }
 }
 
-/// Ein Peer über HTTPS, der nur das gepinnte Zertifikat akzeptiert.
+/// Ein Peer über HTTPS: präsentiert die eigene Identität und akzeptiert nur das
+/// gepinnte Zertifikat.
 pub struct HttpPeer {
     client: reqwest::Client,
     base: String,
@@ -219,10 +389,11 @@ pub struct HttpPeer {
 
 impl HttpPeer {
     pub fn new(
+        identity: &DeviceIdentity,
         pinned_fingerprint: &str,
         addr: SocketAddr,
     ) -> Result<Self, MyError> {
-        let config = tls::client_config(pinned_fingerprint)?;
+        let config = tls::client_config(identity, pinned_fingerprint)?;
         let client = reqwest::Client::builder()
             .use_preconfigured_tls((*config).clone())
             .build()
@@ -368,10 +539,11 @@ mod tests {
     use crate::dtos::fabric::{apply_fabric, FabricSave};
     use crate::entities::prelude::Fabric;
     use crate::sync::identity;
-    use crate::sync::session::run_session;
+    use crate::sync::session::{run_session, PROTOCOL_VERSION};
     use migration::MigratorTrait;
     use sea_orm::{ConnectOptions, Database, EntityTrait};
     use std::path::PathBuf;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     async fn setup() -> DatabaseConnection {
         let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
@@ -387,20 +559,82 @@ mod tests {
             .join(format!("it-http-{tag}-{}", uuid::Uuid::new_v4()))
     }
 
-    fn server_state(
-        db: DatabaseConnection,
-        dir: PathBuf,
-        fingerprint: String,
-    ) -> Arc<ServerState> {
-        Arc::new(ServerState {
-            db,
-            dir,
-            fingerprint,
-            pairing_token: Arc::new(Mutex::new(None)),
-        })
+    /// Trägt eine Gegenstelle in die Allowlist ein (wie nach der Kopplung).
+    async fn allow(
+        db: &DatabaseConnection,
+        device_id: &str,
+        fingerprint: &str,
+        revoked: bool,
+    ) {
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO device \
+               (device_id, public_key, is_local, local_seq, revoked) \
+             VALUES (?, ?, 0, 0, ?)",
+            [
+                Value::from(device_id),
+                Value::from(fingerprint),
+                Value::from(revoked),
+            ],
+        ))
+        .await
+        .unwrap();
     }
 
-    /// Echte Sitzung über HTTPS (TLS + Pinning) auf einem Socket.
+    /// Startet den Sync-Server auf einem Socket; liefert Adresse + Identität.
+    async fn start_server(
+        db: DatabaseConnection,
+        dir: PathBuf,
+        token: Option<String>,
+    ) -> (SocketAddr, DeviceIdentity) {
+        let id = identity::load_or_create(&temp_dir("id")).unwrap();
+        let tls_config = tls::server_config(&id).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let state = Arc::new(ServerState {
+            db,
+            dir,
+            fingerprint: id.fingerprint.clone(),
+            pairing_token: Arc::new(Mutex::new(token)),
+        });
+        tokio::spawn(serve_tls(listener, tls_config, state));
+        (addr, id)
+    }
+
+    fn digest_request() -> DigestRequest {
+        DigestRequest {
+            device_id: "client-device".to_string(),
+            app_version: "test".to_string(),
+            migration_version: None,
+            protocol_version: PROTOCOL_VERSION,
+            vector: Default::default(),
+        }
+    }
+
+    /// Schickt eine rohe HTTP/1.1-Anfrage über TLS und liefert den Status-Code.
+    async fn raw_status(
+        addr: SocketAddr,
+        config: Arc<rustls::ClientConfig>,
+        target: &str,
+    ) -> u16 {
+        let connector = tokio_rustls::TlsConnector::from(config);
+        let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let name = rustls::pki_types::ServerName::IpAddress(addr.ip().into());
+        let mut tls = connector.connect(name, stream).await.unwrap();
+        let request = format!(
+            "GET {target} HTTP/1.1\r\nHost: iron-thread\r\nConnection: close\r\n\r\n"
+        );
+        tls.write_all(request.as_bytes()).await.unwrap();
+        let mut buf = Vec::new();
+        tls.read_to_end(&mut buf).await.unwrap();
+        String::from_utf8_lossy(&buf)
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .expect("Status-Zeile")
+    }
+
+    /// Echte Sitzung über HTTPS (mTLS + Pinning) auf einem Socket.
     #[tokio::test]
     async fn https_session_over_socket_converges() {
         let server_db = setup().await;
@@ -431,18 +665,13 @@ mod tests {
         .await
         .unwrap();
 
-        let server_id = identity::load_or_create(&temp_dir("id")).unwrap();
-        let tls_config = tls::server_config(&server_id).unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let state = server_state(
-            server_db,
-            sdir.clone(),
-            server_id.fingerprint.clone(),
-        );
-        tokio::spawn(serve_tls(listener, tls_config, state));
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        allow(&server_db, "client-device", &client_id.fingerprint, false).await;
+        let (addr, server_id) = start_server(server_db, sdir, None).await;
 
-        let peer = HttpPeer::new(&server_id.fingerprint, addr).unwrap();
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
         let report = run_session(&peer, &client_db, &cdir).await.unwrap();
 
         assert!(report.blocked.is_none(), "{:?}", report.blocked);
@@ -461,45 +690,192 @@ mod tests {
         );
     }
 
-    /// Kopplung über HTTPS: Token wird geprüft, die Gegenstelle landet in `device`.
+    /// Kopplung über HTTPS: Token wird geprüft, das TLS-Zertifikat wird gepinnt.
     #[tokio::test]
     async fn pairing_adds_the_peer_to_the_allowlist() {
         let server_db = setup().await;
-        let server_id = identity::load_or_create(&temp_dir("id")).unwrap();
-        let tls_config = tls::server_config(&server_id).unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
         let token = pairing::new_token();
-        let state = server_state(
+        let (addr, server_id) = start_server(
             server_db.clone(),
             temp_dir("server"),
-            server_id.fingerprint.clone(),
-        );
-        *state.pairing_token.lock().unwrap() = Some(token.clone());
-        tokio::spawn(serve_tls(listener, tls_config, state));
+            Some(token.clone()),
+        )
+        .await;
 
-        let peer = HttpPeer::new(&server_id.fingerprint, addr).unwrap();
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
         let response = peer
-            .pair(&token, "peer-device", "peer-fingerprint", Some("Handy"))
+            .pair(&token, "peer-device", &client_id.fingerprint, Some("Handy"))
             .await
             .unwrap();
         assert!(response.error.is_none(), "{:?}", response.error);
         assert_eq!(response.fingerprint, server_id.fingerprint);
         assert_eq!(
             response.sas,
-            pairing::sas(&server_id.fingerprint, "peer-fingerprint")
+            pairing::sas(&server_id.fingerprint, &client_id.fingerprint)
         );
 
-        // Peer ist in der Allowlist des Servers.
+        // Peer ist mit dem TLS-Fingerprint in der Allowlist des Servers.
         let rows = server_db
-            .query_all_raw(Statement::from_string(
+            .query_all_raw(Statement::from_sql_and_values(
                 DbBackend::Sqlite,
-                "SELECT name FROM device WHERE device_id = 'peer-device'"
-                    .to_owned(),
+                "SELECT public_key, name FROM device WHERE device_id = 'peer-device'",
+                [],
             ))
             .await
             .unwrap();
         assert_eq!(rows.len(), 1);
+        let pinned: Option<String> = rows[0].try_get_by_index(0).unwrap();
+        assert_eq!(pinned.as_deref(), Some(client_id.fingerprint.as_str()));
+        let name: Option<String> = rows[0].try_get_by_index(1).unwrap();
+        assert_eq!(name.as_deref(), Some("Handy"));
+    }
+
+    /// Das Kopplungs-Token ist einmalig.
+    #[tokio::test]
+    async fn pairing_token_is_single_use() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        let token = pairing::new_token();
+        let (addr, server_id) =
+            start_server(server_db, temp_dir("server"), Some(token.clone()))
+                .await;
+
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
+        let first = peer
+            .pair(&token, "peer-device", &client_id.fingerprint, None)
+            .await
+            .unwrap();
+        assert!(first.error.is_none(), "{:?}", first.error);
+
+        let second = peer
+            .pair(&token, "peer-device", &client_id.fingerprint, None)
+            .await
+            .unwrap();
+        assert!(second.error.is_some(), "Token ist verbraucht");
+    }
+
+    /// Ein abweichender Fingerprint im Body wird abgelehnt (TLS gilt).
+    #[tokio::test]
+    async fn pairing_rejects_body_fingerprint_mismatch() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        let token = pairing::new_token();
+        let (addr, server_id) =
+            start_server(server_db, temp_dir("server"), Some(token.clone()))
+                .await;
+
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
+        let response = peer
+            .pair(&token, "peer-device", "fremder-fingerprint", None)
+            .await
+            .unwrap();
+        assert!(response.error.is_some(), "{:?}", response.error);
+    }
+
+    /// Ohne Client-Zertifikat kommt keine Verbindung zustande.
+    #[tokio::test]
+    async fn requests_without_client_certificate_fail() {
+        let server_db = setup().await;
+        let (addr, server_id) =
+            start_server(server_db, temp_dir("server"), None).await;
+
+        let config =
+            tls::client_config_without_identity(&server_id.fingerprint)
+                .unwrap();
+        let client = reqwest::Client::builder()
+            .use_preconfigured_tls((*config).clone())
+            .build()
+            .unwrap();
+        let result = client
+            .post(format!("https://{addr}/sync/digest"))
+            .header(CONTENT_TYPE, JSON)
+            .body(serde_json::to_vec(&digest_request()).unwrap())
+            .send()
+            .await;
+        assert!(result.is_err(), "Server verlangt ein Client-Zertifikat");
+    }
+
+    /// Gekoppeltes Gerät (revoked = 0) darf synchronisieren.
+    #[tokio::test]
+    async fn paired_client_gets_digest() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        allow(&server_db, "client-device", &client_id.fingerprint, false).await;
+        let (addr, server_id) =
+            start_server(server_db, temp_dir("server"), None).await;
+
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
+        let response = peer.digest(digest_request()).await.unwrap();
+        assert!(!response.device_id.is_empty(), "Server hat geantwortet");
+    }
+
+    /// Nicht gekoppeltes Gerät wird abgewiesen (403).
+    #[tokio::test]
+    async fn unpaired_client_is_forbidden() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        let (addr, server_id) =
+            start_server(server_db, temp_dir("server"), None).await;
+
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
+        let error =
+            peer.digest(digest_request()).await.unwrap_err().to_string();
+        assert!(error.contains("403"), "{error}");
+    }
+
+    /// Entkoppeltes Gerät wird abgewiesen (403).
+    #[tokio::test]
+    async fn revoked_client_is_forbidden() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        allow(&server_db, "client-device", &client_id.fingerprint, true).await;
+        let (addr, server_id) =
+            start_server(server_db, temp_dir("server"), None).await;
+
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
+        let error =
+            peer.digest(digest_request()).await.unwrap_err().to_string();
+        assert!(error.contains("403"), "{error}");
+    }
+
+    /// Medienpfade dürfen `data_dir` nicht verlassen (400, keine Datei außen).
+    #[tokio::test]
+    async fn media_path_traversal_is_rejected() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        allow(&server_db, "client-device", &client_id.fingerprint, false).await;
+
+        let base = temp_dir("media");
+        let dir = base.join("data");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (addr, server_id) = start_server(server_db, dir, None).await;
+
+        let config =
+            tls::client_config(&client_id, &server_id.fingerprint).unwrap();
+        assert_eq!(
+            raw_status(addr, config.clone(), "/media/%2e%2e%2fevil").await,
+            400
+        );
+        assert_eq!(
+            raw_status(addr, config, "/media/%2fetc%2fpasswd").await,
+            400
+        );
+        assert!(!base.join("evil").exists(), "nichts außerhalb abgelegt");
+
+        std::fs::remove_dir_all(&base).ok();
     }
 }

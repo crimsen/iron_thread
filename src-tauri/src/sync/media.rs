@@ -8,12 +8,44 @@
 //! Spezifikation: `.opencode/DESIGN-sync-optionB.md`.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use sea_orm::{ConnectionTrait, DbBackend, Statement};
 
 use crate::error::MyError;
 use crate::sync::sha256_hex;
+
+/// Prüft einen relativen Medienpfad und hängt ihn an `data_dir`.
+///
+/// Der Pfad kommt von der Gegenseite (URL) oder aus der DB und darf das
+/// Datenverzeichnis nie verlassen: leer, absolut, `..` oder Präfixe werden
+/// abgelehnt. Defense in depth: einen bereits existierenden Pfad kanonisieren
+/// und gegen das kanonisierte `data_dir` prüfen (fängt Symlinks).
+pub fn safe_media_path(data_dir: &Path, relative: &str) -> Option<PathBuf> {
+    let rel = Path::new(relative);
+    if relative.is_empty() || rel.is_absolute() {
+        return None;
+    }
+    if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+        return None;
+    }
+    let path = data_dir.join(rel);
+
+    if let Ok(root) = data_dir.canonicalize() {
+        let probe = if path.exists() {
+            Some(path.as_path())
+        } else {
+            path.parent().filter(|p| p.exists())
+        };
+        if let Some(probe) = probe {
+            match probe.canonicalize() {
+                Ok(real) if real.starts_with(&root) => {}
+                _ => return None,
+            }
+        }
+    }
+    Some(path)
+}
 
 /// Alle von `file`-Zeilen referenzierten relativen Pfade (Originale + Vorschauen),
 /// dedupliziert und sortiert.
@@ -39,11 +71,13 @@ pub async fn referenced_media<C: ConnectionTrait>(
 }
 
 /// Die referenzierten Pfade, die unter `data_dir` **fehlen** — also vom Peer
-/// angefordert werden müssen.
+/// angefordert werden müssen. Unerlaubte Pfade (aus der DB) werden verworfen.
 pub fn missing_media(data_dir: &Path, referenced: &[String]) -> Vec<String> {
     referenced
         .iter()
-        .filter(|rel| !data_dir.join(rel).is_file())
+        .filter(|rel| {
+            safe_media_path(data_dir, rel).is_some_and(|p| !p.is_file())
+        })
         .cloned()
         .collect()
 }
@@ -71,7 +105,9 @@ pub fn store_media(
             "media hash mismatch for {relative}"
         )));
     }
-    let path = data_dir.join(relative);
+    let path = safe_media_path(data_dir, relative).ok_or_else(|| {
+        MyError::Validation(format!("unsafe media path {relative}"))
+    })?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -147,5 +183,33 @@ mod tests {
             vec!["fabric/a.preview.jpg".to_string()]
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Medienpfade dürfen das Datenverzeichnis nicht verlassen.
+    #[test]
+    fn safe_media_path_rejects_escapes() {
+        let base = std::env::temp_dir()
+            .join(format!("it-safe-{}", uuid::Uuid::new_v4()));
+        let dir = base.join("data");
+        std::fs::create_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            safe_media_path(&dir, "fabric/a.jpg"),
+            Some(dir.join("fabric/a.jpg"))
+        );
+        assert!(safe_media_path(&dir, "").is_none(), "leer");
+        assert!(safe_media_path(&dir, "/etc/passwd").is_none(), "absolut");
+        assert!(safe_media_path(&dir, "../evil").is_none(), "..");
+        assert!(
+            safe_media_path(&dir, "fabric/../../evil").is_none(),
+            ".. in der Mitte"
+        );
+        assert!(
+            store_media(&dir, "../evil", b"abc", &sha256_hex(b"abc")).is_err(),
+            "Ablage lehnt unerlaubte Pfade ab"
+        );
+        assert!(!base.join("evil").exists());
+
+        std::fs::remove_dir_all(&base).ok();
     }
 }
