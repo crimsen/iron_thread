@@ -197,6 +197,15 @@ impl SyncRuntime {
         ));
         let result = self.connect_and_sync(addr, fingerprint).await;
 
+        // Übernommene Peer-Änderungen (oder geladene Medien) → UI lädt Stores neu.
+        if let Ok(report) = &result {
+            if report.applied > 0 || report.downloaded > 0 {
+                if let Some(app) = &self.app {
+                    let _ = app.emit("data-changed", ());
+                }
+            }
+        }
+
         let status = match &result {
             Ok(report) => match &report.blocked {
                 Some(msg) => DeviceSyncStatus::new(
@@ -417,6 +426,7 @@ mod tests {
             dir,
             fingerprint: id.fingerprint.clone(),
             pairing_token: Arc::new(Mutex::new(None)),
+            app: None,
         });
         tokio::spawn(serve_tls(listener, tls_config, state));
         addr

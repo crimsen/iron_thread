@@ -25,6 +25,7 @@ use hyper_util::service::TowerToHyperService;
 use sea_orm::{
     ConnectionTrait, DatabaseConnection, DbBackend, Statement, Value,
 };
+use tauri::Emitter;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
@@ -51,6 +52,9 @@ pub struct ServerState {
     pub fingerprint: String,
     /// Einmal-Token des aktuell laufenden Kopplungs-Vorgangs: (Token, Ablauf in ms).
     pub pairing_token: Arc<Mutex<Option<(String, i64)>>>,
+    /// Tauri-Handle für Events (`data-changed` bei übernommenen Änderungen).
+    /// `None` in Tests.
+    pub app: Option<tauri::AppHandle>,
 }
 
 /// SHA-256-Fingerprint des Client-Zertifikats dieser Verbindung. Einzige
@@ -189,7 +193,13 @@ async fn changes_handler(
     State(state): State<Arc<ServerState>>,
     Json(req): Json<ChangesRequest>,
 ) -> Json<ChangesResponse> {
-    Json(changes_reply(&state.db, &state.dir, req).await)
+    let resp = changes_reply(&state.db, &state.dir, req).await;
+    if resp.applied > 0 {
+        if let Some(app) = &state.app {
+            let _ = app.emit("data-changed", ());
+        }
+    }
+    Json(resp)
 }
 
 /// Body einer Kopplungs-Anfrage (vom scannenden Gerät).
@@ -633,6 +643,7 @@ mod tests {
             dir,
             fingerprint: id.fingerprint.clone(),
             pairing_token: Arc::new(Mutex::new(token)),
+            app: None,
         });
         tokio::spawn(serve_tls(listener, tls_config, state));
         (addr, id)

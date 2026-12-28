@@ -145,6 +145,7 @@ async fn ensure_server(
         dir,
         fingerprint: id.fingerprint.clone(),
         pairing_token: pairing_state.0.clone(),
+        app: Some(app.clone()),
     });
     tauri::async_runtime::spawn(async move {
         if let Err(e) = http::serve_tls(listener, tls_config, state).await {

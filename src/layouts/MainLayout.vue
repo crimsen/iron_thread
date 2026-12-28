@@ -45,6 +45,7 @@
     <!-- Global choice dialog for PDFs handed over by the OS -->
     <OpenedPdfDialog />
     <PairingDeepLinkHandler />
+    <SyncDataRefresh />
   </q-layout>
 </template>
 
@@ -63,6 +64,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import OpenedPdfDialog from 'src/components/patterns/OpenedPdfDialog.vue';
 import PairingDeepLinkHandler from 'src/components/sync/PairingDeepLinkHandler.vue';
+import SyncDataRefresh from 'src/components/sync/SyncDataRefresh.vue';
 
 const $q = useQuasar();
 

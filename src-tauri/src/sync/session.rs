@@ -63,6 +63,8 @@ pub struct ChangesResponse {
     pub changes: Vec<Change>,
     pub media_wanted: Vec<String>,
     pub error: Option<String>,
+    /// Zahl der tatsächlich angewandten Änderungen (0 bei Fehler/Protokoll).
+    pub applied: usize,
 }
 
 /// Ergebnis einer Sitzung.
@@ -174,18 +176,23 @@ pub async fn changes_reply(
             changes: vec![],
             media_wanted: vec![],
             error: Some("Protokoll-Version passt nicht.".to_string()),
+            applied: 0,
         };
     }
 
-    if let Err(e) = apply_changes(db, &req.changes).await {
-        return ChangesResponse {
-            device_id,
-            protocol_version: PROTOCOL_VERSION,
-            changes: vec![],
-            media_wanted: vec![],
-            error: Some(e.to_string()),
-        };
-    }
+    let applied = match apply_changes(db, &req.changes).await {
+        Ok(applied) => applied,
+        Err(e) => {
+            return ChangesResponse {
+                device_id,
+                protocol_version: PROTOCOL_VERSION,
+                changes: vec![],
+                media_wanted: vec![],
+                error: Some(e.to_string()),
+                applied: 0,
+            };
+        }
+    };
 
     let changes = to_send(db, &req.vector).await.unwrap_or_default();
     let media_wanted = missing_media(
@@ -198,6 +205,7 @@ pub async fn changes_reply(
         changes,
         media_wanted,
         error: None,
+        applied,
     }
 }
 
