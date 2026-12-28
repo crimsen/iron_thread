@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 
 export interface PairedDevice {
   deviceId: string;
@@ -28,6 +29,20 @@ export interface SessionReport {
   downloaded: number;
   uploaded: number;
 }
+
+export interface DeviceSyncStatus {
+  deviceId: string;
+  state: 'idle' | 'running' | 'ok' | 'offline' | 'blocked' | 'error';
+  lastSyncedAt: number | null;
+  applied: number;
+  sent: number;
+  message: string | null;
+}
+
+export const syncStatus = (): Promise<DeviceSyncStatus[]> =>
+  invoke<DeviceSyncStatus[]>('sync_status');
+export const onSyncStatus = (callback: (status: DeviceSyncStatus) => void) =>
+  listen<DeviceSyncStatus>('sync-status', (event) => callback(event.payload));
 
 export const listPairedDevices = (): Promise<PairedDevice[]> =>
   invoke<PairedDevice[]>('list_paired_devices');

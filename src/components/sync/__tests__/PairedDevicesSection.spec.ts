@@ -1,7 +1,8 @@
 import { mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PairedDevicesSection from '../PairedDevicesSection.vue';
-import { discoverPeers, listPairedDevices, syncDevice, unpair } from 'src/api/sync';
+import { discoverPeers, listPairedDevices, onSyncStatus, syncDevice, syncStatus, unpair } from 'src/api/sync';
 import { Notify } from 'quasar';
 import type * as Quasar from 'quasar';
 
@@ -10,6 +11,8 @@ vi.mock('src/api/sync', () => ({
   discoverPeers: vi.fn(),
   unpair: vi.fn(),
   syncDevice: vi.fn(),
+  syncStatus: vi.fn(),
+  onSyncStatus: vi.fn(),
 }));
 
 vi.mock('quasar', async (importOriginal) => ({
@@ -39,6 +42,8 @@ const stubs = {
 
 describe('PairedDevicesSection', () => {
   beforeEach(() => {
+    vi.mocked(syncStatus).mockResolvedValue([]);
+    vi.mocked(onSyncStatus).mockResolvedValue(vi.fn());
     vi.mocked(discoverPeers).mockResolvedValue([]);
     vi.mocked(listPairedDevices).mockResolvedValue([
       { deviceId: 'device-1', name: 'Nähgerät', fingerprint: null, sas: '482731' },
@@ -65,6 +70,41 @@ describe('PairedDevicesSection', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain('Nähgerät'));
     expect(wrapper.text()).toContain('482731');
     expect(listPairedDevices).toHaveBeenCalledOnce();
+  });
+
+  it('updates device status from events and unlistens on unmount', async () => {
+    let update: ((status: { deviceId: string; state: 'running' | 'ok'; lastSyncedAt: number | null; applied: number; sent: number; message: string | null }) => void) | undefined;
+    const unlisten = vi.fn();
+    vi.mocked(onSyncStatus).mockImplementation(async (callback) => {
+      update = callback;
+      return unlisten;
+    });
+    const wrapper = mount(PairedDevicesSection, { global: { stubs } });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Nähgerät'));
+    await vi.waitFor(() => expect(update).toBeDefined());
+    update!({ deviceId: 'device-1', state: 'running', lastSyncedAt: null, applied: 0, sent: 0, message: null });
+    await nextTick();
+    expect(wrapper.text()).toContain('Wird synchronisiert');
+    update!({ deviceId: 'device-1', state: 'ok', lastSyncedAt: Date.now() - 120000, applied: 2, sent: 3, message: null });
+    await nextTick();
+    expect(wrapper.text()).toContain('Zuletzt synchronisiert vor 2 Min.');
+    expect(wrapper.text()).toContain('empfangen 2 · gesendet 3');
+    wrapper.unmount();
+    expect(unlisten).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['offline', 'Offline'],
+    ['blocked', 'Synchronisierung angehalten: Prüfen'],
+    ['error', 'Fehler: Verbindungsfehler'],
+  ] as const)('shows %s status', async (state, expected) => {
+    vi.mocked(syncStatus).mockResolvedValue([{
+      deviceId: 'device-1', state, lastSyncedAt: null, applied: 0, sent: 0,
+      message: state === 'offline' ? null : state === 'blocked' ? 'Prüfen' : 'Verbindungsfehler',
+    }]);
+    const wrapper = mount(PairedDevicesSection, { global: { stubs } });
+    await vi.waitFor(() => expect(wrapper.text()).toContain(expected));
+    wrapper.unmount();
   });
 
   it('opens the two-choice pairing dialog from Add', async () => {

@@ -26,7 +26,7 @@
             <q-item-label class="row items-center q-gutter-sm">
               <span>{{ device.name || device.deviceId }}</span>
               <span
-                v-if="onlineDeviceIds.has(device.deviceId)"
+                v-if="!syncStatuses.has(device.deviceId) && onlineDeviceIds.has(device.deviceId)"
                 class="online-status"
                 role="status"
                 :aria-label="t('settings.pairedDevices.online')"
@@ -36,6 +36,10 @@
               </span>
             </q-item-label>
             <q-item-label caption>{{ device.deviceId }}</q-item-label>
+            <div v-if="statusText(device.deviceId)" class="sync-status" :role="syncStatuses.get(device.deviceId)?.state === 'running' ? 'status' : undefined" :aria-live="syncStatuses.get(device.deviceId)?.state === 'running' ? 'polite' : undefined">
+              <q-spinner v-if="syncStatuses.get(device.deviceId)?.state === 'running'" size="16px" class="q-mr-xs" />
+              {{ statusText(device.deviceId) }}
+            </div>
             <div v-if="device.sas" class="q-mt-sm">
               <span class="field-caption">{{ t('settings.pairedDevices.sasHint') }}</span>
               <div class="paired-sas" :aria-label="t('settings.pairedDevices.sasLabel', { sas: device.sas })">
@@ -106,12 +110,13 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Notify } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { discoverPeers, listPairedDevices, syncDevice, unpair, type DiscoveredDevice, type PairedDevice } from 'src/api/sync';
+import { discoverPeers, listPairedDevices, onSyncStatus, syncDevice, syncStatus, unpair, type DeviceSyncStatus, type DiscoveredDevice, type PairedDevice } from 'src/api/sync';
 import PairDialog from './PairDialog.vue';
 
 const { t } = useI18n();
 const devices = ref<PairedDevice[]>([]);
 const peers = ref<DiscoveredDevice[]>([]);
+const syncStatuses = ref(new Map<string, DeviceSyncStatus>());
 const onlineDeviceIds = computed(() => new Set(peers.value.filter((peer) => peer.paired).map((peer) => peer.deviceId)));
 const unpairedPeers = computed(() => peers.value.filter((peer) => !peer.paired));
 const loading = ref(false);
@@ -125,6 +130,27 @@ const confirmOpen = computed({
 });
 
 let discoveryTimer: ReturnType<typeof setInterval> | undefined;
+let unlistenSyncStatus: (() => void) | undefined;
+const applySyncStatus = (status: DeviceSyncStatus) => {
+  syncStatuses.value = new Map(syncStatuses.value).set(status.deviceId, status);
+};
+const statusText = (deviceId: string) => {
+  const status = syncStatuses.value.get(deviceId);
+  if (!status || status.state === 'idle') return '';
+  if (status.state === 'running') return t('settings.pairedDevices.syncing');
+  if (status.state === 'offline') return t('settings.pairedDevices.stateOffline');
+  if (status.state === 'blocked') return t('settings.pairedDevices.syncBlockedStatus', { message: status.message || '' });
+  if (status.state === 'error') return t('settings.pairedDevices.syncErrorStatus', { message: status.message || '' });
+  if (status.state === 'ok') {
+    if (status.lastSyncedAt === null) return t('settings.pairedDevices.neverSynced');
+    const minutes = Math.max(0, Math.floor((Date.now() - status.lastSyncedAt) / 60000));
+    const elapsed = minutes < 60
+      ? t('settings.pairedDevices.minutesAgo', { count: minutes })
+      : t('settings.pairedDevices.hoursAgo', { count: Math.floor(minutes / 60) });
+    return `${t('settings.pairedDevices.lastSynced')} ${elapsed} · ${t('settings.pairedDevices.receivedSent', { applied: status.applied, sent: status.sent })}`;
+  }
+  return '';
+};
 const discover = async () => {
   try {
     peers.value = (await discoverPeers()) ?? [];
@@ -185,12 +211,21 @@ const removeDevice = async () => {
 };
 
 onMounted(() => {
+  void (async () => {
+    try {
+      unlistenSyncStatus = await onSyncStatus(applySyncStatus);
+      (await syncStatus()).forEach(applySyncStatus);
+    } catch {
+      // Status reporting is best-effort; device discovery and manual sync remain available.
+    }
+  })();
   void loadDevices();
   void discover();
   discoveryTimer = setInterval(() => void discover(), 4000);
 });
 onUnmounted(() => {
   if (discoveryTimer) clearInterval(discoveryTimer);
+  unlistenSyncStatus?.();
 });
 </script>
 
@@ -218,5 +253,12 @@ onUnmounted(() => {
 .discovered-peers {
   border-top: 1px solid var(--it-border-soft);
   padding-top: 16px;
+}
+.sync-status {
+  display: flex;
+  align-items: center;
+  color: var(--it-text-muted);
+  font-size: 0.875rem;
+  margin-top: 4px;
 }
 </style>
