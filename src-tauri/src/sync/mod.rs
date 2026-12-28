@@ -15,6 +15,8 @@ pub(crate) mod http;
 pub(crate) mod identity;
 pub(crate) mod media;
 pub(crate) mod pairing;
+#[cfg(test)]
+mod preset_ids;
 pub(crate) mod qr;
 pub(crate) mod session;
 pub(crate) mod tls;

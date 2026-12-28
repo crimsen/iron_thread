@@ -130,8 +130,9 @@ pub async fn apply_changes(
     // der Menge egal (Kind darf vor dem Elternteil eintreffen).
     txn.execute_unprepared("PRAGMA defer_foreign_keys = ON")
         .await?;
-    // Presets haben je Gerät eigene UUIDs; gleiche Presets werden auf die lokale
-    // Zeile umgebogen (statt am UNIQUE(name) zu scheitern). Die Zuordnung wird
+    // Presets haben seit `m20261228_000006` überall dieselbe UUID; nur ältere
+    // Installationen senden noch geräteeigene IDs. Solche Zeilen werden auf die
+    // lokale umgebogen (statt am UNIQUE(name) zu scheitern). Die Zuordnung wird
     // dauerhaft gemerkt, damit auch eine spätere Zeile (etwa ein neuer Stoff)
     // die Peer-UID ohne erneutes Senden der Stoffart auflösen kann.
     let batch_remap = kind_remap(&txn, changes).await?;
@@ -171,9 +172,11 @@ pub async fn apply_changes(
 
 /// Ordnet eingehende `kind_of_fabric`-IDs lokalen Zeilen zu.
 ///
-/// `name` ist UNIQUE, aber jedes Gerät vergibt für ein Preset eine eigene UUID.
-/// Eine eingehende Zeile, die lokal (noch) nicht per `id` existiert, wird über
-/// `preset_key` (wenn beide gesetzt) bzw. `name` auf die lokale Zeile gemappt.
+/// `name` ist UNIQUE; ältere Installationen vergeben für ein Preset eine eigene
+/// UUID und aktuelle behalten die Zeile unter einer abweichenden ID (etwa nach
+/// einem verweigerten Grabstein). Eine eingehende Zeile, die lokal (noch) nicht
+/// per `id` existiert, wird über `preset_key` (wenn beide gesetzt) bzw. `name`
+/// auf die lokale Zeile gemappt.
 async fn kind_remap<C: ConnectionTrait>(
     db: &C,
     changes: &[Change],
@@ -894,6 +897,20 @@ mod tests {
         assert_eq!(names, vec!["X".to_string(), "Y".to_string()]);
     }
 
+    /// Simuliert eine Alt-Installation (vor dem Preset-Re-Key): die geseedete
+    /// Stoffart trägt noch eine Zufalls-UUID statt der statischen.
+    async fn legacy_kind_id(db: &DatabaseConnection, name: &str) -> String {
+        let id = crate::utils::new_uuid();
+        db.query_all_raw(sea_orm::Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "UPDATE kind_of_fabric SET id = ? WHERE name = ?",
+            [id.as_str().into(), name.into()],
+        ))
+        .await
+        .unwrap();
+        id
+    }
+
     /// `id` der geseedeten Stoffart dieses Namens.
     async fn kind_id(db: &DatabaseConnection, name: &str) -> String {
         KindOfFabric::find()
@@ -914,16 +931,16 @@ mod tests {
             .unwrap()
     }
 
-    /// Presets tragen je Gerät eigene UUIDs, `name` ist aber UNIQUE: die
-    /// eingehende Stoffart wird über `preset_key`/`name` auf die lokale Zeile
-    /// umgebogen statt am `UNIQUE(name)` zu scheitern.
+    /// Alt-Installationen tragen für dasselbe Preset eigene UUIDs, `name` ist
+    /// aber UNIQUE: die eingehende Stoffart wird über `preset_key`/`name` auf die
+    /// lokale Zeile umgebogen statt am `UNIQUE(name)` zu scheitern.
     #[tokio::test]
     async fn same_preset_with_other_id_maps_to_local_kind() {
         let a = setup().await;
         let b = setup().await;
         // Beide Geräte haben die geseedete Stoffart, aber mit eigener UUID.
         let ka = kind_id(&a, "Baumwollwebware").await;
-        let kb = kind_id(&b, "Baumwollwebware").await;
+        let kb = legacy_kind_id(&b, "Baumwollwebware").await;
         assert_ne!(ka, kb, "je Gerät eigene UUID");
 
         for (db, kind, fab, fab_name) in
@@ -1000,8 +1017,8 @@ mod tests {
         let a = setup().await;
         let b = setup().await;
         let ka = kind_id(&a, "Baumwollwebware").await;
-        let kb = kind_id(&b, "Baumwollwebware").await;
-        assert_ne!(ka, kb, "je Gerät eigene UUID");
+        let kb = legacy_kind_id(&b, "Baumwollwebware").await;
+        assert_ne!(ka, kb, "Alt-Gerät: eigene UUID");
 
         // Erstsync: Stoffart + Stoff auf beiden Seiten.
         for (db, kind, fab, fab_name) in
