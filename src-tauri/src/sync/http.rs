@@ -1,12 +1,13 @@
 //! Transport: HTTPS über TLS (Option B).
 //!
 //! Server: `axum`-Routen über `tokio-rustls`/`hyper-util` (`/sync/digest`,
-//! `/sync/changes`, `/media/{*path}`). Client: `reqwest` mit dem gepinnten
-//! TLS-Config. Beides setzt die transportneutrale Sitzung aus {@link session} um.
+//! `/sync/changes`, `/pair`, `/media/{*path}`). Client: `reqwest` mit dem
+//! gepinnten TLS-Config. Setzt die transportneutrale Sitzung aus {@link session}
+//! um; `pair_handler` nimmt eine Gegenstelle in die Allowlist auf.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
 use axum::extract::{Path as UrlPath, State};
@@ -16,7 +17,9 @@ use axum::{Json, Router};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder as AutoBuilder;
 use hyper_util::service::TowerToHyperService;
-use sea_orm::DatabaseConnection;
+use sea_orm::{
+    ConnectionTrait, DatabaseConnection, DbBackend, Statement, Value,
+};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
@@ -26,30 +29,34 @@ use crate::sync::session::{
     changes_reply, digest_reply, ChangesRequest, ChangesResponse,
     DigestRequest, DigestResponse, Peer,
 };
-use crate::sync::{sha256_hex, tls};
+use crate::sync::{local_device_id, pairing, sha256_hex, tls};
 
 const SHA_HEADER: &str = "x-media-sha256";
 const CONTENT_TYPE: &str = "content-type";
 const JSON: &str = "application/json";
 
-#[derive(Clone)]
-struct AppState {
-    db: DatabaseConnection,
-    dir: PathBuf,
+/// Gemeinsamer Server-Zustand (Sync + Kopplung).
+pub struct ServerState {
+    pub db: DatabaseConnection,
+    pub dir: PathBuf,
+    /// Eigener Fingerprint (für die SAS beim Koppeln).
+    pub fingerprint: String,
+    /// Einmal-Token des aktuell laufenden Kopplungs-Vorgangs.
+    pub pairing_token: Arc<Mutex<Option<String>>>,
 }
 
 /// Serviert die Sync-API über TLS, bis der Prozess endet.
 pub async fn serve_tls(
     listener: TcpListener,
     tls: Arc<rustls::ServerConfig>,
-    db: DatabaseConnection,
-    dir: PathBuf,
+    state: Arc<ServerState>,
 ) -> Result<(), MyError> {
     let app = Router::new()
         .route("/sync/digest", post(digest_handler))
         .route("/sync/changes", post(changes_handler))
+        .route("/pair", post(pair_handler))
         .route("/media/{*path}", get(get_media).put(put_media))
-        .with_state(AppState { db, dir });
+        .with_state(state);
 
     let acceptor = TlsAcceptor::from(tls);
     loop {
@@ -72,21 +79,104 @@ pub async fn serve_tls(
 }
 
 async fn digest_handler(
-    State(state): State<AppState>,
+    State(state): State<Arc<ServerState>>,
     Json(req): Json<DigestRequest>,
 ) -> Json<DigestResponse> {
     Json(digest_reply(&state.db, req).await)
 }
 
 async fn changes_handler(
-    State(state): State<AppState>,
+    State(state): State<Arc<ServerState>>,
     Json(req): Json<ChangesRequest>,
 ) -> Json<ChangesResponse> {
     Json(changes_reply(&state.db, &state.dir, req).await)
 }
 
+/// Body einer Kopplungs-Anfrage (vom scannenden Gerät).
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairRequest {
+    pub token: String,
+    pub device_id: String,
+    pub fingerprint: String,
+    pub name: Option<String>,
+}
+
+/// Antwort auf eine Kopplungs-Anfrage (Identity des Anzeigenden + SAS).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairResponse {
+    pub device_id: String,
+    pub fingerprint: String,
+    pub sas: String,
+    pub error: Option<String>,
+}
+
+impl PairResponse {
+    fn error(state: &ServerState, message: String) -> Self {
+        Self {
+            device_id: String::new(),
+            fingerprint: state.fingerprint.clone(),
+            sas: String::new(),
+            error: Some(message),
+        }
+    }
+}
+
+async fn pair_handler(
+    State(state): State<Arc<ServerState>>,
+    Json(req): Json<PairRequest>,
+) -> Json<PairResponse> {
+    let valid = {
+        let guard = state.pairing_token.lock().unwrap();
+        guard.as_deref() == Some(req.token.as_str())
+    };
+    if !valid {
+        return Json(PairResponse::error(
+            &state,
+            "ungültiges oder abgelaufenes Token".into(),
+        ));
+    }
+
+    // Gegenstelle in die Allowlist aufnehmen (Upsert).
+    let name_value = match &req.name {
+        Some(n) => Value::from(n.as_str()),
+        None => Value::String(None),
+    };
+    let result = state
+        .db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO device \
+               (device_id, name, public_key, is_local, local_seq, revoked) \
+             VALUES (?, ?, ?, 0, 0, 0) \
+             ON CONFLICT(device_id) DO UPDATE SET \
+               name = excluded.name, public_key = excluded.public_key",
+            [
+                Value::from(req.device_id.as_str()),
+                name_value,
+                Value::from(req.fingerprint.as_str()),
+            ],
+        ))
+        .await;
+    if let Err(e) = result {
+        return Json(PairResponse::error(&state, format!("device: {e}")));
+    }
+
+    // Token ist einmalig.
+    *state.pairing_token.lock().unwrap() = None;
+
+    let our_id = local_device_id(&state.db).await.unwrap_or_default();
+    Json(PairResponse {
+        device_id: our_id,
+        fingerprint: state.fingerprint.clone(),
+        sas: pairing::sas(&state.fingerprint, &req.fingerprint),
+        error: None,
+    })
+}
+
 async fn get_media(
-    State(state): State<AppState>,
+    State(state): State<Arc<ServerState>>,
     UrlPath(path): UrlPath<String>,
 ) -> Result<(HeaderMap, Vec<u8>), StatusCode> {
     let full = state.dir.join(&path);
@@ -103,7 +193,7 @@ async fn get_media(
 }
 
 async fn put_media(
-    State(state): State<AppState>,
+    State(state): State<Arc<ServerState>>,
     UrlPath(path): UrlPath<String>,
     headers: HeaderMap,
     body: Bytes,
@@ -141,6 +231,32 @@ impl HttpPeer {
             client,
             base: format!("https://{addr}"),
         })
+    }
+
+    /// Schickt eine Kopplungs-Anfrage an einen laufenden Sync-Server.
+    pub async fn pair(
+        &self,
+        token: &str,
+        device_id: &str,
+        fingerprint: &str,
+        name: Option<&str>,
+    ) -> Result<PairResponse, MyError> {
+        let body = serde_json::to_vec(&serde_json::json!({
+            "token": token,
+            "deviceId": device_id,
+            "fingerprint": fingerprint,
+            "name": name,
+        }))
+        .map_err(|e| MyError::Validation(e.to_string()))?;
+        let resp = self
+            .client
+            .post(format!("{}/pair", self.base))
+            .header(CONTENT_TYPE, JSON)
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| MyError::Validation(format!("http: {e}")))?;
+        decode(resp).await
     }
 }
 
@@ -255,6 +371,7 @@ mod tests {
     use crate::sync::session::run_session;
     use migration::MigratorTrait;
     use sea_orm::{ConnectOptions, Database, EntityTrait};
+    use std::path::PathBuf;
 
     async fn setup() -> DatabaseConnection {
         let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
@@ -268,6 +385,19 @@ mod tests {
     fn temp_dir(tag: &str) -> PathBuf {
         std::env::temp_dir()
             .join(format!("it-http-{tag}-{}", uuid::Uuid::new_v4()))
+    }
+
+    fn server_state(
+        db: DatabaseConnection,
+        dir: PathBuf,
+        fingerprint: String,
+    ) -> Arc<ServerState> {
+        Arc::new(ServerState {
+            db,
+            dir,
+            fingerprint,
+            pairing_token: Arc::new(Mutex::new(None)),
+        })
     }
 
     /// Echte Sitzung über HTTPS (TLS + Pinning) auf einem Socket.
@@ -305,7 +435,12 @@ mod tests {
         let tls_config = tls::server_config(&server_id).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(serve_tls(listener, tls_config, server_db, sdir.clone()));
+        let state = server_state(
+            server_db,
+            sdir.clone(),
+            server_id.fingerprint.clone(),
+        );
+        tokio::spawn(serve_tls(listener, tls_config, state));
 
         let peer = HttpPeer::new(&server_id.fingerprint, addr).unwrap();
         let report = run_session(&peer, &client_db, &cdir).await.unwrap();
@@ -324,5 +459,47 @@ mod tests {
             b"PHOTO",
             "Medium über HTTPS übertragen"
         );
+    }
+
+    /// Kopplung über HTTPS: Token wird geprüft, die Gegenstelle landet in `device`.
+    #[tokio::test]
+    async fn pairing_adds_the_peer_to_the_allowlist() {
+        let server_db = setup().await;
+        let server_id = identity::load_or_create(&temp_dir("id")).unwrap();
+        let tls_config = tls::server_config(&server_id).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let token = pairing::new_token();
+        let state = server_state(
+            server_db.clone(),
+            temp_dir("server"),
+            server_id.fingerprint.clone(),
+        );
+        *state.pairing_token.lock().unwrap() = Some(token.clone());
+        tokio::spawn(serve_tls(listener, tls_config, state));
+
+        let peer = HttpPeer::new(&server_id.fingerprint, addr).unwrap();
+        let response = peer
+            .pair(&token, "peer-device", "peer-fingerprint", Some("Handy"))
+            .await
+            .unwrap();
+        assert!(response.error.is_none(), "{:?}", response.error);
+        assert_eq!(response.fingerprint, server_id.fingerprint);
+        assert_eq!(
+            response.sas,
+            pairing::sas(&server_id.fingerprint, "peer-fingerprint")
+        );
+
+        // Peer ist in der Allowlist des Servers.
+        let rows = server_db
+            .query_all_raw(Statement::from_string(
+                DbBackend::Sqlite,
+                "SELECT name FROM device WHERE device_id = 'peer-device'"
+                    .to_owned(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
     }
 }

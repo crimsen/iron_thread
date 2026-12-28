@@ -34,6 +34,7 @@ pub struct Model {
     pub local_seq: i64,
     pub last_seen: Option<i64>,
     pub revoked: bool,
+    pub address: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -45,6 +46,7 @@ pub enum Column {
     LocalSeq,
     LastSeen,
     Revoked,
+    Address,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -73,6 +75,7 @@ impl ColumnTrait for Column {
             Self::LocalSeq => ColumnType::BigInteger.def(),
             Self::LastSeen => ColumnType::BigInteger.def().null(),
             Self::Revoked => ColumnType::Boolean.def(),
+            Self::Address => ColumnType::String(StringLen::None).def().null(),
         }
     }
 }

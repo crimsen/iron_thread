@@ -31,6 +31,7 @@ pub fn run() {
         // run loop can stage into it even on a cold-start "open with".
         .manage(commands::opened_file_commands::OpenedFiles::default())
         .manage(commands::sync_commands::SyncServer::default())
+        .manage(commands::sync_commands::PairingState::default())
         .plugin(
             tauri_plugin_log::Builder::default()
                 .targets([
@@ -133,6 +134,10 @@ pub fn run() {
             commands::sync_commands::device_fingerprint,
             commands::sync_commands::sync_serve,
             commands::sync_commands::sync_with,
+            commands::sync_commands::list_paired_devices,
+            commands::sync_commands::unpair,
+            commands::sync_commands::pair_begin,
+            commands::sync_commands::pair_accept,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

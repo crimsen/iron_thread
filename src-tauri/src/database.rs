@@ -50,6 +50,7 @@ pub async fn ensure_local_device(db: &DatabaseConnection) -> Result<(), DbErr> {
         local_seq: Set(0),
         last_seen: Set(None),
         revoked: Set(false),
+        address: Set(None),
     };
     model.insert(db).await?;
     Ok(())
