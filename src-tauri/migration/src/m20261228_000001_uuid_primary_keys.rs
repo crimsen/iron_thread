@@ -356,8 +356,7 @@ async fn rebuild_down<C: ConnectionTrait>(db: &C) -> Result<(), DbErr> {
 }
 
 #[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+impl MigrationTrait for Migration {    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         let db = manager.get_connection();
         assert_old_data_is_consistent(db).await?;
         // FK-Prüfung aus (vor BEGIN, sonst wirkungslos); das DROP der alten
@@ -525,3 +524,112 @@ const DOWN_SWAP_STATEMENTS: [&str; 14] = [
     "ALTER TABLE fabric_x_project_old RENAME TO fabric_x_project",
     "ALTER TABLE pattern_x_project_old RENAME TO pattern_x_project",
 ];
+
+#[cfg(test)]
+mod tests {
+    use sea_orm_migration::sea_orm::{
+        ConnectOptions, ConnectionTrait, Database, DatabaseConnection, DbBackend,
+        Statement,
+    };
+    use sea_orm_migration::MigratorTrait;
+
+    /// Anzahl der Migrationen bis **vor** der UUID-PK-Migration.
+    const PRE_UUID: u32 = 15;
+
+    async fn migrated(up_to: Option<u32>) -> DatabaseConnection {
+        let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
+        opt.max_connections(1);
+        let db = Database::connect(opt).await.unwrap();
+        crate::Migrator::up(&db, up_to).await.unwrap();
+        db
+    }
+
+    async fn scalar_i64(db: &DatabaseConnection, sql: &str) -> i64 {
+        db.query_all_raw(Statement::from_string(DbBackend::Sqlite, sql.to_owned()))
+            .await
+            .unwrap()
+            .first()
+            .unwrap()
+            .try_get_by_index(0)
+            .unwrap()
+    }
+
+    /// Ein realistischer 1.2.0-Bestand (Altschema mit Integer-IDs) darf durch die
+    /// UUID-Migration nicht verloren gehen: Zeilen, Fremdschlüssel und Presets
+    /// bleiben erhalten, ohne FK-Verletzung.
+    #[tokio::test]
+    async fn legacy_v1_2_0_data_survives_the_uuid_migration() {
+        let db = migrated(Some(PRE_UUID)).await;
+        db.execute_unprepared("PRAGMA foreign_keys=ON").await.unwrap();
+        for sql in [
+            "INSERT INTO kind_of_fabric (id,name,preset_key) VALUES (1001,'Webware',NULL)",
+            "INSERT INTO project (id,name,notes) VALUES (1,'Kleid','<p>x</p>')",
+            "INSERT INTO fabric (id,name,kind_of_fabric_id,\"length\",total_costs,hidden) VALUES (1,'Blau',1001,3.0,30.0,0)",
+            "INSERT INTO pattern (id,name,designer,sizes,notes) VALUES (1,'Muster','Vogue','[\"M\"]','<p>n</p>')",
+            "INSERT INTO fabric_x_project (fabric_id,project_id,fabric_length) VALUES (1,1,2.0)",
+            "INSERT INTO pattern_x_project (pattern_id,project_id,size) VALUES (1,1,'M')",
+            "INSERT INTO file (id,path,preview_path,display_name,pattern_id,is_main) VALUES (1,'pattern/a.pdf','pattern/a.thumb.png','A',1,1)",
+        ] {
+            db.execute_unprepared(sql).await.unwrap();
+        }
+        let presets_before = scalar_i64(
+            &db,
+            "SELECT count(*) FROM kind_of_fabric WHERE preset_key IS NOT NULL",
+        )
+        .await;
+
+        // Restliche Migrationen (UUID-PK + Sync-Tabellen).
+        crate::Migrator::up(&db, None).await.unwrap();
+
+        assert_eq!(scalar_i64(&db, "SELECT count(*) FROM fabric").await, 1);
+        assert_eq!(scalar_i64(&db, "SELECT count(*) FROM file").await, 1);
+        assert_eq!(scalar_i64(&db, "SELECT count(*) FROM fabric_x_project").await, 1);
+        assert_eq!(scalar_i64(&db, "SELECT count(*) FROM pattern_x_project").await, 1);
+        assert_eq!(
+            scalar_i64(
+                &db,
+                "SELECT count(*) FROM kind_of_fabric WHERE preset_key IS NOT NULL"
+            )
+            .await,
+            presets_before,
+            "Presets bleiben erhalten"
+        );
+        // Der Stoff verweist weiterhin auf die (remappte) eigene Stoffart.
+        assert_eq!(
+            scalar_i64(
+                &db,
+                "SELECT count(*) FROM fabric f JOIN kind_of_fabric k \
+                 ON k.id = f.kind_of_fabric_id WHERE k.name = 'Webware'"
+            )
+            .await,
+            1
+        );
+        // Die Datei verweist weiterhin auf das Muster.
+        assert_eq!(
+            scalar_i64(
+                &db,
+                "SELECT count(*) FROM file WHERE pattern_id = \
+                 (SELECT id FROM pattern WHERE name = 'Muster')"
+            )
+            .await,
+            1
+        );
+        // Keine FK-Verletzung, Datenbank intakt.
+        assert_eq!(
+            scalar_i64(&db, "SELECT count(*) FROM pragma_foreign_key_check").await,
+            0
+        );
+        let integrity: String = db
+            .query_all_raw(Statement::from_string(
+                DbBackend::Sqlite,
+                "PRAGMA integrity_check".to_owned(),
+            ))
+            .await
+            .unwrap()
+            .first()
+            .unwrap()
+            .try_get_by_index(0)
+            .unwrap();
+        assert_eq!(integrity, "ok");
+    }
+}
