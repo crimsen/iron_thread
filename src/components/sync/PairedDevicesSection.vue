@@ -44,14 +44,26 @@
             </div>
           </q-item-section>
           <q-item-section side>
-            <q-btn
-              flat
-              round
-              icon="delete_outline"
-              :aria-label="t('settings.pairedDevices.remove')"
-              :disable="loading"
-              @click="removeTarget = device"
-            />
+            <div class="row items-center no-wrap">
+              <q-btn
+                flat
+                no-caps
+                icon="sync"
+                :label="t('settings.pairedDevices.syncNow')"
+                :aria-label="t('settings.pairedDevices.syncNow')"
+                :loading="syncingDeviceIds.has(device.deviceId)"
+                :disable="loading || syncingDeviceIds.has(device.deviceId)"
+                @click="syncDeviceNow(device.deviceId)"
+              />
+              <q-btn
+                flat
+                round
+                icon="delete_outline"
+                :aria-label="t('settings.pairedDevices.remove')"
+                :disable="loading || syncingDeviceIds.has(device.deviceId)"
+                @click="removeTarget = device"
+              />
+            </div>
           </q-item-section>
         </q-item>
       </q-list>
@@ -94,7 +106,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Notify } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { discoverPeers, listPairedDevices, unpair, type DiscoveredDevice, type PairedDevice } from 'src/api/sync';
+import { discoverPeers, listPairedDevices, syncDevice, unpair, type DiscoveredDevice, type PairedDevice } from 'src/api/sync';
 import PairDialog from './PairDialog.vue';
 
 const { t } = useI18n();
@@ -104,6 +116,7 @@ const onlineDeviceIds = computed(() => new Set(peers.value.filter((peer) => peer
 const unpairedPeers = computed(() => peers.value.filter((peer) => !peer.paired));
 const loading = ref(false);
 const removing = ref(false);
+const syncingDeviceIds = ref(new Set<string>());
 const dialogOpen = ref(false);
 const removeTarget = ref<PairedDevice | null>(null);
 const confirmOpen = computed({
@@ -128,6 +141,32 @@ const loadDevices = async () => {
     Notify.create({ type: 'negative', message: t('settings.pairedDevices.loadFailed') });
   } finally {
     loading.value = false;
+  }
+};
+
+const syncDeviceNow = async (deviceId: string) => {
+  if (syncingDeviceIds.value.has(deviceId)) return;
+  syncingDeviceIds.value = new Set(syncingDeviceIds.value).add(deviceId);
+  try {
+    const report = await syncDevice(deviceId);
+    if (report.blocked !== null) {
+      Notify.create({ type: 'warning', message: t('settings.pairedDevices.syncBlocked', { reason: report.blocked }) });
+    } else {
+      Notify.create({
+        type: 'positive',
+        message: t('settings.pairedDevices.syncDone', { applied: report.applied, sent: report.sent }),
+      });
+    }
+  } catch (error) {
+    Notify.create({
+      type: 'negative',
+      message: typeof error === 'string' ? error : t('settings.pairedDevices.syncFailed'),
+    });
+  } finally {
+    const next = new Set(syncingDeviceIds.value);
+    next.delete(deviceId);
+    syncingDeviceIds.value = next;
+    await Promise.all([loadDevices(), discover()]);
   }
 };
 

@@ -137,6 +137,7 @@ pub fn run() {
             commands::sync_commands::device_fingerprint,
             commands::sync_commands::sync_serve,
             commands::sync_commands::sync_with,
+            commands::sync_commands::sync_device,
             commands::sync_commands::list_paired_devices,
             commands::sync_commands::unpair,
             commands::sync_commands::pair_begin,

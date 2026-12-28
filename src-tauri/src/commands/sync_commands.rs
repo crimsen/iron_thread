@@ -166,6 +166,38 @@ pub async fn sync_with(
     session::run_session(&peer, &db_state.db, &dir).await
 }
 
+/// Synchronisiert mit einem gekoppelten Gerät über dessen gespeicherte Adresse.
+///
+/// Die Adresse stammt aus der Kopplung (Scan) oder wird per mDNS aufgefrischt.
+/// Fehlt sie (nur „QR anzeigen" gekoppelt, noch nicht im Netz gesehen), schlägt
+/// der Aufruf mit einem Hinweis fehl.
+#[tauri::command]
+pub async fn sync_device(
+    app: AppHandle,
+    db_state: State<'_, DbState>,
+    device_id: String,
+) -> Result<session::SessionReport, MyError> {
+    let device = Device::find_by_id(device_id.clone())
+        .one(&db_state.db)
+        .await?
+        .ok_or_else(|| MyError::Validation("unbekanntes Gerät".into()))?;
+    let addr = device.address.ok_or_else(|| {
+        MyError::Validation(
+            "keine Adresse bekannt — Gerät im Netzwerk suchen".into(),
+        )
+    })?;
+    let fingerprint = device
+        .public_key
+        .ok_or_else(|| MyError::Validation("kein Fingerprint".into()))?;
+
+    let dir = data_dir(&app)?;
+    let sock: std::net::SocketAddr = addr
+        .parse()
+        .map_err(|_| MyError::Validation(format!("bad address {addr}")))?;
+    let peer = http::HttpPeer::new(&fingerprint, sock)?;
+    session::run_session(&peer, &db_state.db, &dir).await
+}
+
 /// Alle gekoppelten Geräte (ohne das eigene), je mit SAS zum Abgleich.
 #[tauri::command]
 pub async fn list_paired_devices(

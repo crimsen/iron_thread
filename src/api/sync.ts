@@ -21,6 +21,14 @@ export interface PairSession {
   addr: string;
 }
 
+export interface SessionReport {
+  blocked: string | null;
+  sent: number;
+  applied: number;
+  downloaded: number;
+  uploaded: number;
+}
+
 export const listPairedDevices = (): Promise<PairedDevice[]> =>
   invoke<PairedDevice[]>('list_paired_devices');
 export const discoverPeers = (): Promise<DiscoveredDevice[]> =>
@@ -33,3 +41,5 @@ export const acceptPairing = (code: string): Promise<PairedDevice> =>
   invoke<PairedDevice>('pair_accept', { code });
 export const decodeQr = (path: string): Promise<string | null> =>
   invoke<string | null>('decode_qr', { path });
+export const syncDevice = (deviceId: string): Promise<SessionReport> =>
+  invoke<SessionReport>('sync_device', { deviceId });

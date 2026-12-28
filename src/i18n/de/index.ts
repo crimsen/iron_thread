@@ -351,6 +351,10 @@ export default {
       online: 'Online',
       discoveredTitle: 'Im Netzwerk gefunden',
       discoveredHint: 'Zum Koppeln „Hinzufügen“ wählen und den QR-Code verwenden.',
+      syncNow: 'Jetzt synchronisieren',
+      syncDone: 'Synchronisiert – empfangen: {applied}, gesendet: {sent}',
+      syncBlocked: 'Synchronisierung abgebrochen: {reason}',
+      syncFailed: 'Synchronisierung fehlgeschlagen.',
     },
     pairing: {
       title: 'Gerät koppeln',

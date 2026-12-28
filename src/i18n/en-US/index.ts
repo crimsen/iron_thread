@@ -349,6 +349,10 @@ export default {
       online: 'Online',
       discoveredTitle: 'Found on the network',
       discoveredHint: 'To pair, choose “Add” and use the QR code.',
+      syncNow: 'Sync now',
+      syncDone: 'Synced — received: {applied}, sent: {sent}',
+      syncBlocked: 'Sync stopped: {reason}',
+      syncFailed: 'Sync failed.',
     },
     pairing: {
       title: 'Pair a device',
