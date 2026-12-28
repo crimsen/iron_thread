@@ -160,15 +160,22 @@ class QrScanViewController: UIViewController, AVCaptureMetadataOutputObjectsDele
     session.beginConfiguration()
     session.sessionPreset = .high
     session.addInput(input)
-    guard session.canAddOutput(output), output.availableMetadataObjectTypes.contains(.qr) else {
+    guard session.canAddOutput(output) else {
       session.commitConfiguration()
       fail()
       return
     }
     session.addOutput(output)
-    output.setMetadataObjectsDelegate(self, queue: .main)
-    output.metadataObjectTypes = [.qr]
     session.commitConfiguration()
+
+    // `availableMetadataObjectTypes` is only valid after the output is attached;
+    // read/set it after commit so `.qr` is actually advertised.
+    output.setMetadataObjectsDelegate(self, queue: .main)
+    guard output.availableMetadataObjectTypes.contains(.qr) else {
+      fail()
+      return
+    }
+    output.metadataObjectTypes = [.qr]
   }
 
   /// Runs on `sessionQueue`; bounces to main for the UI work.
