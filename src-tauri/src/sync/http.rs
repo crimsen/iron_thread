@@ -419,8 +419,15 @@ impl HttpPeer {
         addr: SocketAddr,
     ) -> Result<Self, MyError> {
         let config = tls::client_config(identity, pinned_fingerprint)?;
+        // LAN client: bound a stalled peer (so it can't hold the single sync
+        // session slot forever) and never route through a proxy or follow
+        // redirects — the connection must go straight to the pinned address.
         let client = reqwest::Client::builder()
             .use_preconfigured_tls((*config).clone())
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(60))
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| MyError::Validation(format!("http client: {e}")))?;
         Ok(Self {
