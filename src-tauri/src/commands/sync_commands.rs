@@ -252,37 +252,11 @@ pub async fn pair_accept(
 /// Erzeugt aus dem QR-Inhalt ein PNG als Data-URL (für die Anzeige).
 #[tauri::command]
 pub async fn pair_qr_png(payload: String) -> Result<String, MyError> {
-    qr_data_url(&payload)
-}
-
-fn qr_data_url(payload: &str) -> Result<String, MyError> {
-    let code = qrcode::QrCode::new(payload.as_bytes())
-        .map_err(|e| MyError::Validation(format!("qr: {e}")))?;
-    let image = code
-        .render::<image::Luma<u8>>()
-        .min_dimensions(256, 256)
-        .build();
-    let mut png = Vec::new();
-    let mut cursor = std::io::Cursor::new(&mut png);
-    image::DynamicImage::ImageLuma8(image)
-        .write_to(&mut cursor, image::ImageFormat::Png)
-        .map_err(|e| MyError::Validation(format!("png: {e}")))?;
-    use base64::Engine as _;
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
-    Ok(format!("data:image/png;base64,{encoded}"))
+    crate::sync::qr::png_data_url(&payload)
 }
 
 /// Dekodiert einen QR-Code aus einem Bild (vom Kamera-Foto) zu seinem Text.
 #[tauri::command]
 pub async fn decode_qr(path: String) -> Result<Option<String>, MyError> {
-    let image = image::open(&path)
-        .map_err(|e| MyError::Validation(format!("image: {e}")))?
-        .to_luma8();
-    let mut prepared = rqrr::PreparedImage::prepare(image);
-    for grid in prepared.detect_grids() {
-        if let Ok((_meta, content)) = grid.decode() {
-            return Ok(Some(content));
-        }
-    }
-    Ok(None)
+    crate::sync::qr::decode_file(std::path::Path::new(&path))
 }
