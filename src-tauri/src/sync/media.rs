@@ -58,6 +58,29 @@ pub fn verify_media(bytes: &[u8], expected_hex: &str) -> bool {
     sha256_hex(bytes) == expected_hex
 }
 
+/// Legt empfangene Medienbytes ab — **erst nach** erfolgreicher Hash-Prüfung,
+/// und atomar (Temp + Rename).
+pub fn store_media(
+    data_dir: &Path,
+    relative: &str,
+    bytes: &[u8],
+    expected_hex: &str,
+) -> Result<(), MyError> {
+    if !verify_media(bytes, expected_hex) {
+        return Err(MyError::Validation(format!(
+            "media hash mismatch for {relative}"
+        )));
+    }
+    let path = data_dir.join(relative);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("part");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

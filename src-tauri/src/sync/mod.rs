@@ -10,6 +10,7 @@
 mod changes;
 mod identity;
 mod media;
+mod session;
 mod tls;
 
 use std::collections::BTreeMap;

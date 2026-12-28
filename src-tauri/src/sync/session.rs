@@ -1,0 +1,407 @@
+//! Transport: Sync-Sitzung (Option B, transportneutral).
+//!
+//! Zwei Schritte pro Sitzung, über eine `Peer`-Abstraktion (in-process oder
+//! HTTPS): `digest` tauscht Versionen + Vektor-Sicht (inkl. Gate), `send_changes`
+//! überträgt die Change-Sets in beide Richtungen. Danach werden fehlende Medien
+//! in beide Richtungen abgeglichen (Hash-gesichert).
+//!
+//! Spezifikation: `.opencode/DESIGN-sync-optionB.md` (Transport-Abschnitt).
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
+use serde::{Deserialize, Serialize};
+
+use crate::error::MyError;
+use crate::sync::changes::{apply_changes, device_seen, to_send, Change};
+use crate::sync::media::{missing_media, referenced_media, store_media};
+use crate::sync::{local_device_id, sha256_hex};
+
+/// Protokoll-Version; weicht sie ab, wird nicht synchronisiert.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DigestRequest {
+    pub device_id: String,
+    pub app_version: String,
+    pub migration_version: Option<String>,
+    pub protocol_version: u32,
+    pub vector: BTreeMap<String, i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DigestResponse {
+    pub device_id: String,
+    pub app_version: String,
+    pub migration_version: Option<String>,
+    pub protocol_version: u32,
+    pub vector: BTreeMap<String, i64>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangesRequest {
+    pub device_id: String,
+    pub protocol_version: u32,
+    pub vector: BTreeMap<String, i64>,
+    pub changes: Vec<Change>,
+    pub media_wanted: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangesResponse {
+    pub device_id: String,
+    pub protocol_version: u32,
+    pub changes: Vec<Change>,
+    pub media_wanted: Vec<String>,
+    pub error: Option<String>,
+}
+
+/// Ergebnis einer Sitzung.
+#[derive(Debug, Default)]
+pub struct SessionReport {
+    /// Gesetzt, wenn abgebrochen wurde (Migrations-/Protokoll-Gate).
+    pub blocked: Option<String>,
+    pub sent: usize,
+    pub applied: usize,
+    pub downloaded: usize,
+    pub uploaded: usize,
+}
+
+/// Die Gegenstelle — in-process oder über HTTPS.
+#[allow(async_fn_in_trait)]
+pub trait Peer {
+    async fn digest(
+        &self,
+        req: DigestRequest,
+    ) -> Result<DigestResponse, MyError>;
+    async fn send_changes(
+        &self,
+        req: ChangesRequest,
+    ) -> Result<ChangesResponse, MyError>;
+    /// Liefert `(sha256, bytes)` einer Datei, oder `None`, wenn der Peer sie nicht hat.
+    async fn get_media(
+        &self,
+        relative: &str,
+    ) -> Result<Option<(String, Vec<u8>)>, MyError>;
+    async fn put_media(
+        &self,
+        relative: &str,
+        sha256: &str,
+        bytes: &[u8],
+    ) -> Result<(), MyError>;
+}
+
+/// Letzte angewandte Migration (Bezugsgröße für das Gate).
+pub async fn local_migration<C: ConnectionTrait>(
+    db: &C,
+) -> Result<Option<String>, MyError> {
+    let rows = db
+        .query_all_raw(Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT version FROM seaql_migrations ORDER BY version DESC LIMIT 1"
+                .to_owned(),
+        ))
+        .await?;
+    Ok(rows
+        .into_iter()
+        .next()
+        .map(|r| r.try_get_by_index::<String>(0))
+        .transpose()?)
+}
+
+fn gate(
+    local_migration: Option<&str>,
+    peer_protocol: u32,
+    peer_migration: Option<&str>,
+) -> Option<String> {
+    if peer_protocol != PROTOCOL_VERSION {
+        return Some(format!(
+            "Protokoll-Version passt nicht ({peer_protocol} statt {PROTOCOL_VERSION})."
+        ));
+    }
+    if peer_migration != local_migration {
+        return Some(
+            "Migrationsstand passt nicht — bitte beide Geräte aktualisieren."
+                .to_string(),
+        );
+    }
+    None
+}
+
+/// Server-Antwort für `digest`: Versionen + eigene Vektor-Sicht, mit Gate.
+pub async fn digest_reply(
+    db: &DatabaseConnection,
+    req: DigestRequest,
+) -> DigestResponse {
+    let local = local_migration(db).await.ok().flatten();
+    let error = gate(
+        local.as_deref(),
+        req.protocol_version,
+        req.migration_version.as_deref(),
+    );
+    DigestResponse {
+        device_id: local_device_id(db).await.unwrap_or_default(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        migration_version: local,
+        protocol_version: PROTOCOL_VERSION,
+        vector: device_seen(db).await.unwrap_or_default(),
+        error,
+    }
+}
+
+/// Server-Antwort für `send_changes`: anwenden, Gegen-Change-Set und gewünschte
+/// Medien zurückgeben.
+pub async fn changes_reply(
+    db: &DatabaseConnection,
+    data_dir: &Path,
+    req: ChangesRequest,
+) -> ChangesResponse {
+    let device_id = local_device_id(db).await.unwrap_or_default();
+    if req.protocol_version != PROTOCOL_VERSION {
+        return ChangesResponse {
+            device_id,
+            protocol_version: PROTOCOL_VERSION,
+            changes: vec![],
+            media_wanted: vec![],
+            error: Some("Protokoll-Version passt nicht.".to_string()),
+        };
+    }
+
+    if let Err(e) = apply_changes(db, &req.changes).await {
+        return ChangesResponse {
+            device_id,
+            protocol_version: PROTOCOL_VERSION,
+            changes: vec![],
+            media_wanted: vec![],
+            error: Some(e.to_string()),
+        };
+    }
+
+    let changes = to_send(db, &req.vector).await.unwrap_or_default();
+    let media_wanted = missing_media(
+        data_dir,
+        &referenced_media(db).await.unwrap_or_default(),
+    );
+    ChangesResponse {
+        device_id,
+        protocol_version: PROTOCOL_VERSION,
+        changes,
+        media_wanted,
+        error: None,
+    }
+}
+
+/// Führt eine vollständige Sitzung als **Client** aus.
+pub async fn run_session<P: Peer>(
+    peer: &P,
+    db: &DatabaseConnection,
+    data_dir: &Path,
+) -> Result<SessionReport, MyError> {
+    let device_id = local_device_id(db).await?;
+    let local_vector = device_seen(db).await?;
+
+    let digest = peer
+        .digest(DigestRequest {
+            device_id: device_id.clone(),
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            migration_version: local_migration(db).await?,
+            protocol_version: PROTOCOL_VERSION,
+            vector: local_vector.clone(),
+        })
+        .await?;
+    if let Some(msg) = digest.error {
+        return Ok(SessionReport {
+            blocked: Some(msg),
+            ..Default::default()
+        });
+    }
+
+    let outgoing = to_send(db, &digest.vector).await?;
+    let sent = outgoing.len();
+    let media_wanted = missing_media(data_dir, &referenced_media(db).await?);
+    let changes = peer
+        .send_changes(ChangesRequest {
+            device_id: device_id.clone(),
+            protocol_version: PROTOCOL_VERSION,
+            vector: local_vector,
+            changes: outgoing,
+            media_wanted,
+        })
+        .await?;
+    if let Some(msg) = changes.error {
+        return Ok(SessionReport {
+            blocked: Some(msg),
+            sent,
+            ..Default::default()
+        });
+    }
+    let applied = apply_changes(db, &changes.changes).await?;
+
+    // Fehlende Medien holen (nach dem Anwenden der Metadaten).
+    let mut downloaded = 0;
+    let missing_now = missing_media(data_dir, &referenced_media(db).await?);
+    for path in &missing_now {
+        if let Some((sha, bytes)) = peer.get_media(path).await? {
+            store_media(data_dir, path, &bytes, &sha)?;
+            downloaded += 1;
+        }
+    }
+
+    // Vom Peer gewünschte Medien schicken, soweit wir sie haben.
+    let mut uploaded = 0;
+    for path in &changes.media_wanted {
+        let full = data_dir.join(path);
+        if full.is_file() {
+            let bytes = std::fs::read(&full)?;
+            peer.put_media(path, &sha256_hex(&bytes), &bytes).await?;
+            uploaded += 1;
+        }
+    }
+
+    Ok(SessionReport {
+        blocked: None,
+        sent,
+        applied,
+        downloaded,
+        uploaded,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dtos::fabric::{apply_fabric, FabricSave};
+    use crate::entities::prelude::Fabric;
+    use migration::MigratorTrait;
+    use sea_orm::{ConnectOptions, Database, EntityTrait};
+    use std::path::PathBuf;
+
+    async fn setup() -> DatabaseConnection {
+        let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
+        opt.max_connections(1);
+        let db = Database::connect(opt).await.unwrap();
+        migration::Migrator::up(&db, None).await.unwrap();
+        crate::database::ensure_local_device(&db).await.unwrap();
+        db
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        std::env::temp_dir()
+            .join(format!("it-session-{tag}-{}", uuid::Uuid::new_v4()))
+    }
+
+    fn fabric_with_photo() -> FabricSave {
+        FabricSave {
+            id: "fab".to_string(),
+            is_new: true,
+            name: Some("Blau".to_string()),
+            length: Some(1.0),
+            width: None,
+            costs: None,
+            total_costs: None,
+            producer: None,
+            kind_of_fabric_id: None,
+            date_of_purchase: None,
+            hidden: false,
+            new_photo: Some("fabric/x.jpg".to_string()),
+            preview: None,
+            projects: vec![],
+        }
+    }
+
+    /// In-process-Peer (kein Socket): die Gegenstelle ist die Server-DB + ihr Verzeichnis.
+    struct LocalPeer {
+        db: DatabaseConnection,
+        dir: PathBuf,
+    }
+
+    impl Peer for LocalPeer {
+        async fn digest(
+            &self,
+            req: DigestRequest,
+        ) -> Result<DigestResponse, MyError> {
+            Ok(digest_reply(&self.db, req).await)
+        }
+        async fn send_changes(
+            &self,
+            req: ChangesRequest,
+        ) -> Result<ChangesResponse, MyError> {
+            Ok(changes_reply(&self.db, &self.dir, req).await)
+        }
+        async fn get_media(
+            &self,
+            relative: &str,
+        ) -> Result<Option<(String, Vec<u8>)>, MyError> {
+            let path = self.dir.join(relative);
+            if path.is_file() {
+                let bytes = std::fs::read(&path)?;
+                Ok(Some((sha256_hex(&bytes), bytes)))
+            } else {
+                Ok(None)
+            }
+        }
+        async fn put_media(
+            &self,
+            relative: &str,
+            sha256: &str,
+            bytes: &[u8],
+        ) -> Result<(), MyError> {
+            store_media(&self.dir, relative, bytes, sha256)
+        }
+    }
+
+    /// Eine Sitzung überträgt Metadaten **und** das Medium.
+    #[tokio::test]
+    async fn session_converges_and_transfers_media() {
+        let server = setup().await;
+        let client = setup().await;
+        let sdir = temp_dir("server");
+        let cdir = temp_dir("client");
+        std::fs::create_dir_all(sdir.join("fabric")).unwrap();
+        std::fs::write(sdir.join("fabric/x.jpg"), b"PHOTO").unwrap();
+        apply_fabric(&server, fabric_with_photo()).await.unwrap();
+
+        let peer = LocalPeer {
+            db: server,
+            dir: sdir.clone(),
+        };
+        let report = run_session(&peer, &client, &cdir).await.unwrap();
+
+        assert!(report.blocked.is_none(), "{:?}", report.blocked);
+        assert!(
+            Fabric::find_by_id("fab".to_string())
+                .one(&client)
+                .await
+                .unwrap()
+                .is_some(),
+            "Metadaten übertragen"
+        );
+        assert!(cdir.join("fabric/x.jpg").is_file(), "Medien übertragen");
+        assert_eq!(std::fs::read(cdir.join("fabric/x.jpg")).unwrap(), b"PHOTO");
+        assert_eq!(report.downloaded, 1);
+    }
+
+    /// Ein abweichender Migrationsstand blockiert die Sitzung.
+    #[tokio::test]
+    async fn migration_mismatch_blocks_the_session() {
+        let server = setup().await;
+        let resp = digest_reply(
+            &server,
+            DigestRequest {
+                device_id: "peer".to_string(),
+                app_version: "0".to_string(),
+                migration_version: Some("m0000_fake".to_string()),
+                protocol_version: PROTOCOL_VERSION,
+                vector: BTreeMap::new(),
+            },
+        )
+        .await;
+        assert!(resp.error.is_some(), "Migrationsstand-Abweichung blockiert");
+    }
+}
