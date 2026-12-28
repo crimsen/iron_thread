@@ -53,6 +53,7 @@ vi.mock('quasar', async (importOriginal) => ({
 }));
 
 const stubs = {
+  PairedDevicesSection: { template: '<div class="paired-devices-stub" />' },
   'q-page': { template: '<main><slot /></main>' },
   'q-card': { template: '<section><slot /></section>' },
   'q-card-section': { template: '<div><slot /></div>' },

@@ -107,6 +107,8 @@
       </q-card-section>
     </q-card>
 
+    <PairedDevicesSection />
+
     <!-- Backup & Wiederherstellung -->
     <q-card class="glass border-radius-all q-mt-md" flat>
       <q-card-section class="text-subtitle1 text-weight-bold">
@@ -256,6 +258,7 @@ import {
 } from 'src/utils';
 import type { RestorePreview } from 'src/utils';
 import { isNativeDesktop } from 'src/utils/nativeDesktop';
+import PairedDevicesSection from 'src/components/sync/PairedDevicesSection.vue';
 
 const $q = useQuasar();
 const { t, locale } = useI18n();

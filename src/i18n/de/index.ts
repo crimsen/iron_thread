@@ -338,6 +338,28 @@ export default {
     autoDeleteUnusedFabrics: 'Nicht mehr verwendete ausgeblendete Stoffe automatisch löschen',
     autoDeleteUnusedFabricsHint:
       'Ausgeblendete Stoffe werden endgültig gelöscht, sobald sie in keinem Projekt mehr verwendet werden.',
+    pairedDevices: {
+      title: 'Gekoppelte Geräte',
+      empty: 'Noch keine Geräte gekoppelt',
+      sasHint: 'Muss auf beiden Geräten gleich sein',
+      sasLabel: 'Sicherheitscode {sas}',
+      remove: 'Entfernen',
+      removeTitle: 'Gerät entfernen',
+      removePrompt: '{name} wird entkoppelt. Fortfahren?',
+      loadFailed: 'Gekoppelte Geräte konnten nicht geladen werden.',
+      removeFailed: 'Gerät konnte nicht entfernt werden.',
+    },
+    pairing: {
+      title: 'Gerät koppeln',
+      showQr: 'QR-Code anzeigen',
+      scanQr: 'QR-Code scannen',
+      scanHint: 'Diesen Code auf dem anderen Gerät scannen',
+      qrAlt: 'QR-Code zum Koppeln eines Geräts',
+      done: 'Fertig',
+      noQr: 'Auf dem Foto wurde kein passender QR-Code erkannt.',
+      failed: 'Kopplung konnte nicht abgeschlossen werden.',
+      success: 'Gerät gekoppelt. Prüfe den Sicherheitscode {sas} auf beiden Geräten.',
+    },
     backup: 'Backup & Wiederherstellung',
     backupCreate: 'Backup erstellen',
     backupHint:
