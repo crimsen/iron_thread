@@ -779,6 +779,9 @@ body.q-safe-area-padding .q-layout--standard .q-drawer--top-padding .q-drawer__c
 
 .pattern-card {
   container-type: inline-size;
+  // Inline-size containment drops the intrinsic width, so as a flex item of the
+  // grid item (`.card-grid > *`) the card would collapse to ~0 px. Fill instead.
+  width: 100%;
 }
 
 .pattern-card-details {
