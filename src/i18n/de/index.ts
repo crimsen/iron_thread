@@ -621,6 +621,7 @@ export default {
       sasLabel: 'Sicherheitscode {sas}',
       confirmCode: 'Code stimmt',
       confirmFailed: 'Die Kopplung konnte nicht bestätigt werden.',
+      cancelFailed: 'Die Kopplung konnte nicht verworfen werden.',
       qrAlt: 'QR-Code zum Koppeln eines Geräts',
       done: 'Fertig',
       noQr: 'Kein passender QR-Code erkannt.',

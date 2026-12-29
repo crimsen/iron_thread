@@ -126,18 +126,44 @@ onUnmounted(() => {
 
 function discard() {
   if (!busy.value) {
-    const target = pairedDevice.value;
-    if (target) void cancelPairing(target.deviceId, target.fingerprint ?? '').catch(() => {});
+    const action = pendingAction(t('settings.pairing.cancelFailed'));
+    if (action)
+      void cancelPairing(action.deviceId, action.fingerprint, action.pendingSince).catch(() => {
+        // Nicht so tun, als wäre verworfen worden (z. B. veralteter Versuch).
+        $q.notify({ type: 'negative', message: t('settings.pairing.cancelFailed') });
+      });
     code.value = null;
     pairedDevice.value = null;
   }
 }
 
-async function confirmCode() {
+/**
+ * Was zu bestätigen bzw. zu verwerfen ist. Der Fingerprint ist Teil der Freigabe
+ * (der Server bindet ihn an den TLS-Pin) — fehlt er in der Antwort, ist das ein
+ * Vertragsbruch und es wird nichts gesendet. Ohne Versuchskennung gibt es nichts
+ * zu tun (bereits bestätigt oder von einem neuen Versuch abgelöst).
+ */
+function pendingAction(
+  failureMessage: string,
+): { deviceId: string; fingerprint: string; pendingSince: number } | null {
   const target = pairedDevice.value;
-  if (target) {
+  if (!target || target.pendingSince === null) return null;
+  if (!target.fingerprint) {
+    $q.notify({ type: 'negative', message: failureMessage });
+    return null;
+  }
+  return {
+    deviceId: target.deviceId,
+    fingerprint: target.fingerprint,
+    pendingSince: target.pendingSince,
+  };
+}
+
+async function confirmCode() {
+  const action = pendingAction(t('settings.pairing.confirmFailed'));
+  if (action) {
     try {
-      await confirmPairing(target.deviceId, target.fingerprint ?? '');
+      await confirmPairing(action.deviceId, action.fingerprint, action.pendingSince);
     } catch {
       $q.notify({ type: 'negative', message: t('settings.pairing.confirmFailed') });
       return;

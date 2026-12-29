@@ -120,6 +120,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { Notify } from 'quasar';
 import { invoke } from '@tauri-apps/api/core';
 import {
   acceptPairing,
@@ -179,9 +180,16 @@ const reset = () => {
   stopPairingListener();
 };
 /** Verwirft eine noch offene, unbestätigte Kopplung (Server löscht nur offene). */
-const cancelPending = () => {
+const cancelPending = async () => {
   const target = pairingCompleted.value;
-  if (target) void cancelPairing(target.deviceId, target.fingerprint).catch(() => {});
+  // Ohne Kennung gibt es nichts abzubrechen (bestätigt oder neuer Versuch).
+  if (target?.pendingSince == null) return;
+  try {
+    await cancelPairing(target.deviceId, target.fingerprint, target.pendingSince);
+  } catch {
+    // Nicht so tun, als wäre verworfen worden (z. B. veralteter Versuch).
+    Notify.create({ type: 'negative', message: t('settings.pairing.cancelFailed') });
+  }
 };
 
 /**
@@ -195,7 +203,7 @@ const abortStep = () => {
     step.value = 'choose';
     return;
   }
-  cancelPending();
+  void cancelPending();
   // Schon abgebrochen: der Schließen-Watcher darf nicht erneut abbrechen.
   pairingCompleted.value = null;
   open.value = false;
@@ -203,7 +211,7 @@ const abortStep = () => {
 watch(open, (value) => {
   if (value) reset();
   else {
-    cancelPending();
+    void cancelPending();
     stopPairingListener();
   }
 });
@@ -254,12 +262,24 @@ const applyCode = async (code: string) => {
     return;
   }
   const paired = await acceptPairing(code);
+  // Der Fingerprint ist Teil der Freigabe; fehlt er, ist die Antwort unbrauchbar.
+  if (!paired.fingerprint) throw new Error('pair_accept ohne Fingerprint');
+  // Wurde der Dialog währenddessen geschlossen, den gerade entstandenen Versuch
+  // sofort verwerfen — sonst bleibt eine offene Zeile bis zum nächsten Start.
+  if (!open.value) {
+    if (paired.pendingSince != null)
+      void cancelPairing(paired.deviceId, paired.fingerprint, paired.pendingSince).catch(
+        () => {},
+      );
+    return;
+  }
   pairingCompleted.value = {
     deviceId: paired.deviceId,
     name: paired.name,
     platform: paired.platform,
     sas: paired.sas || '',
-    fingerprint: paired.fingerprint ?? '',
+    fingerprint: paired.fingerprint,
+    pendingSince: paired.pendingSince,
   };
   emit('paired');
 };
@@ -297,9 +317,9 @@ const finish = () => {
 /** Erst der bestätigte SAS gibt die Kopplung frei. */
 const confirmCode = async () => {
   const target = pairingCompleted.value;
-  if (target) {
+  if (target?.pendingSince != null) {
     try {
-      await confirmPairing(target.deviceId, target.fingerprint);
+      await confirmPairing(target.deviceId, target.fingerprint, target.pendingSince);
     } catch {
       message.value = t('settings.pairing.confirmFailed');
       return;

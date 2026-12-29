@@ -613,6 +613,7 @@ export default {
       sasLabel: 'Security code {sas}',
       confirmCode: 'Codes match',
       confirmFailed: 'The pairing could not be confirmed.',
+      cancelFailed: 'The pairing could not be discarded.',
       qrAlt: 'QR code for pairing a device',
       done: 'Done',
       noQr: 'No matching QR code was found.',

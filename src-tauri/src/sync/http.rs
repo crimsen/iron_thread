@@ -348,7 +348,7 @@ pub(crate) async fn upsert_pending_peer(
     address: Option<&str>,
     name: Option<&str>,
     platform: Option<&str>,
-) -> Result<(), MyError> {
+) -> Result<Option<i64>, MyError> {
     let result = db
         .execute_raw(Statement::from_sql_and_values(
             DbBackend::Sqlite,
@@ -381,7 +381,27 @@ pub(crate) async fn upsert_pending_peer(
                 .into(),
         ));
     }
-    Ok(())
+    // Die offene Zeile trägt die Kennung dieses Versuchs; eine bereits
+    // bestätigte Zeile wurde oben auf `pending_since = NULL` gesetzt.
+    pending_since_of(db, device_id).await
+}
+
+/// `pending_since` der Zeile — `None`, wenn sie (nicht mehr) offen ist.
+async fn pending_since_of(
+    db: &DatabaseConnection,
+    device_id: &str,
+) -> Result<Option<i64>, MyError> {
+    let rows = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "SELECT pending_since FROM device WHERE device_id = ?",
+            [Value::from(device_id)],
+        ))
+        .await?;
+    Ok(rows
+        .into_iter()
+        .next()
+        .and_then(|row| row.try_get_by_index::<Option<i64>>(0).ok().flatten()))
 }
 
 async fn pair_handler(
@@ -436,7 +456,7 @@ async fn pair_handler(
     }
 
     // Gegenstelle als offene Kopplung aufnehmen (Pin bleibt der TLS-Wert).
-    if let Err(e) = upsert_pending_peer(
+    let pending_since = match upsert_pending_peer(
         &state.db,
         &req.device_id,
         &peer,
@@ -446,8 +466,9 @@ async fn pair_handler(
     )
     .await
     {
-        return Json(PairResponse::error(&state, e.to_string()));
-    }
+        Ok(pending_since) => pending_since,
+        Err(e) => return Json(PairResponse::error(&state, e.to_string())),
+    };
 
     log::info!("pairing accepted: device {}", req.device_id);
     let our_id = local_device_id(&state.db).await.unwrap_or_default();
@@ -465,6 +486,9 @@ async fn pair_handler(
                 "sas": sas,
                 // Zertifikat der Gegenseite — bindet die spätere Freigabe.
                 "fingerprint": peer.as_str(),
+                // Kennung genau dieses Versuchs (die eigene offene Zeile).
+                // Nicht in der Antwort an den Scanner: der hat sein eigenes.
+                "pendingSince": pending_since,
             }),
         );
     }

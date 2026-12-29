@@ -123,6 +123,13 @@ pub fn new_token() -> String {
 /// Gültigkeitsfenster eines angezeigten Kopplungs-Tokens.
 pub const TOKEN_TTL_MS: i64 = 5 * 60 * 1000;
 
+/// Obergrenze für Adresskandidaten aus einem (fremden) Kopplungs-Code.
+const MAX_PAIR_CANDIDATES: usize = 8;
+
+/// Gemeinsames Zeitbudget eines Kopplungsversuchs — nicht je Kandidat.
+const PAIR_ATTEMPT_BUDGET: std::time::Duration =
+    std::time::Duration::from_secs(20);
+
 /// Kurzer SAS (6 Ziffern) aus beiden Fingerprints **und** dem Einmal-Token —
 /// beide Seiten rechnen denselben. Das Token bindet den Code an diese eine
 /// Kopplung; ohne es wäre der Code für ein Gerätepaar für immer derselbe.
@@ -209,12 +216,13 @@ pub fn lan_ip() -> Option<String> {
     socket.local_addr().ok().map(|a| a.ip().to_string())
 }
 
-/// Probiert Adresskandidaten der Reihe nach und liefert das erste Ergebnis
-/// samt der tatsächlich benutzten Adresse.
+/// Probiert Adresskandidaten der Reihe nach und liefert das erste Ergebnis samt
+/// der tatsächlich benutzten Adresse.
 ///
-/// Nur „nicht erreichbar" (`Offline`) fällt durch — ein echter Protokollfehler
-/// bricht sofort ab. Erst wenn alle Kandidaten scheitern, kommt der letzte
-/// Offline-Fehler zurück.
+/// Nur ein fehlgeschlagener Verbindungsaufbau (`Offline`) fällt durch — ein
+/// echter Protokoll- oder TLS-Fehler bricht sofort ab. Alle Kandidaten zusammen
+/// haben ein gemeinsames Zeitbudget, damit die Kopplung nicht je Adresse die
+/// volle Wartezeit verbraucht.
 pub async fn try_addrs<T, F, Fut>(
     addrs: &[String],
     connect: F,
@@ -223,17 +231,69 @@ where
     F: Fn(String) -> Fut,
     Fut: std::future::Future<Output = Result<T, MyError>>,
 {
-    let mut last = None;
-    for addr in addrs {
-        match connect(addr.clone()).await {
-            Ok(value) => return Ok((value, addr.clone())),
-            Err(e @ MyError::Offline(_)) => last = Some(e),
-            Err(e) => return Err(e),
+    let attempt = async {
+        let mut last = None;
+        for addr in addrs {
+            match connect(addr.clone()).await {
+                Ok(value) => return Ok((value, addr.clone())),
+                Err(e @ MyError::Offline(_)) => last = Some(e),
+                Err(e) => return Err(e),
+            }
+        }
+        Err(last.unwrap_or_else(|| {
+            MyError::Validation("Pairing-Code ohne Adresse".into())
+        }))
+    };
+    match tokio::time::timeout(PAIR_ATTEMPT_BUDGET, attempt).await {
+        Ok(result) => result,
+        Err(_) => Err(MyError::Offline(
+            "Kopplung: Zeitbudget für alle Adressen überschritten".into(),
+        )),
+    }
+}
+
+/// Bereinigt Adresskandidaten aus einem Kopplungs-Code: Syntaxfehler und Port 0
+/// fallen raus, ebenso Duplikate; die Zahl ist gedeckelt. Die eigene Adresse
+/// fällt ebenfalls raus — außer es bleibt sonst nichts übrig, denn zwei
+/// Installationen auf derselben Maschine koppeln sich über deren LAN-Adresse.
+/// Die Reihenfolge bleibt in jedem Fall erhalten.
+pub fn sanitize_candidates(
+    candidates: impl IntoIterator<Item = String>,
+) -> Vec<String> {
+    let own = local_ips();
+    let mut seen: Vec<std::net::SocketAddr> = Vec::new();
+    let mut result = Vec::new();
+    let mut own_fallback = Vec::new();
+    for candidate in candidates.into_iter().take(MAX_PAIR_CANDIDATES * 4) {
+        let Ok(sock) = candidate.parse::<std::net::SocketAddr>() else {
+            continue;
+        };
+        if sock.port() == 0 || seen.contains(&sock) {
+            continue;
+        }
+        seen.push(sock);
+        if own.contains(&sock.ip().to_canonical()) {
+            own_fallback.push(candidate);
+        } else if result.len() < MAX_PAIR_CANDIDATES {
+            result.push(candidate);
         }
     }
-    Err(last.unwrap_or_else(|| {
-        MyError::Validation("Pairing-Code ohne Adresse".into())
-    }))
+    if result.is_empty() {
+        own_fallback.truncate(MAX_PAIR_CANDIDATES);
+        return own_fallback;
+    }
+    result
+}
+
+/// Alle lokalen IPs (jedes Interface plus Loopback) für den Selbst-Filter.
+fn local_ips() -> Vec<std::net::IpAddr> {
+    let mut ips: Vec<std::net::IpAddr> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|i| i.addr.ip().to_canonical())
+        .collect();
+    ips.push(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    ips
 }
 
 #[cfg(test)]
@@ -326,6 +386,80 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, MyError::Validation(_)));
+
+        // Ein Protokollfehler bricht sofort ab: der zweite Kandidat bleibt unberührt.
+        let tried = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = tried.clone();
+        let err = try_addrs(
+            &["10.0.0.1:1".to_string(), "10.0.0.2:2".to_string()],
+            move |_| {
+                let counter = counter.clone();
+                async move {
+                    counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    Err::<(), _>(MyError::Validation("bad token".into()))
+                }
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, MyError::Validation(_)));
+        assert_eq!(
+            tried.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "nur der erste Kandidat wird probiert"
+        );
+    }
+
+    /// Kandidaten werden bereinigt: Syntaxfehler, Port 0, Duplikate und eigene
+    /// Adressen fallen raus; Reihenfolge und Deckel bleiben.
+    #[test]
+    fn sanitize_candidates_drops_unusable_entries() {
+        let sanitized = sanitize_candidates(
+            [
+                "kaputt",
+                "192.168.124.9:0",
+                "127.0.0.1:42719",
+                "192.168.124.9:42719",
+                "192.168.124.9:42719",
+                "192.168.124.10:42719",
+                "192.168.124.11:42719",
+                "192.168.124.12:42719",
+                "192.168.124.13:42719",
+                "192.168.124.14:42719",
+                "192.168.124.15:42719",
+                "192.168.124.16:42719",
+            ]
+            .map(str::to_string),
+        );
+
+        assert_eq!(sanitized[0], "192.168.124.9:42719", "erster brauchbarer");
+        assert_eq!(sanitized.len(), 8, "gedeckelt");
+        assert_eq!(
+            sanitized
+                .iter()
+                .filter(|c| *c == "192.168.124.9:42719")
+                .count(),
+            1,
+            "Duplikat gefiltert"
+        );
+        assert!(
+            !sanitized.iter().any(|c| c.ends_with(":0")),
+            "Port 0 gefiltert"
+        );
+        assert!(
+            !sanitized.contains(&"127.0.0.1:42719".to_string()),
+            "eigene Adresse gefiltert"
+        );
+    }
+
+    /// Enthält der Code nur die eigene Adresse, bleibt sie als Notnagel erhalten
+    /// (zwei Installationen auf einer Maschine koppeln sich so).
+    #[test]
+    fn sanitize_candidates_keeps_the_own_address_as_a_last_resort() {
+        assert_eq!(
+            sanitize_candidates(["127.0.0.1:42719".to_string()]),
+            vec!["127.0.0.1:42719".to_string()]
+        );
     }
 
     /// Sonderzeichen im Namen überleben die Kodierung (`&`, `=`, Leerzeichen).
@@ -391,19 +525,20 @@ mod tests {
         assert!(a.chars().all(|c| c.is_ascii_digit()));
     }
 
-    /// Das Einmal-Token bindet den Code an die Kopplung: gleiches Gerätepaar,
-    /// aber neues Token → neuer Code (ohne Token wäre er für immer gleich).
+    /// Das Einmal-Token geht in die Ableitung ein — feste Vektoren statt
+    /// Zufallstoken: `sha256(min‖max‖token)`, erste 8 Hexzeichen, mod 1_000_000.
+    /// (Zwei zufällige Token können dieselben sechs Ziffern ergeben.)
     #[test]
     fn sas_is_bound_to_the_pairing_token() {
-        let first = sas("aaa", "bbb", "tok-1");
-        assert_ne!(first, sas("aaa", "bbb", "tok-2"));
-        assert_ne!(first, sas("aaa", "bbb", ""));
+        assert_eq!(sas("aaa", "bbb", "tok-1"), "044326");
+        assert_eq!(sas("aaa", "bbb", "tok-2"), "055909");
+        // Ohne Token kommt genau der alte, gerätefeste Wert heraus.
+        assert_eq!(sas("aaa", "bbb", ""), "945641");
         assert_eq!(
-            first,
-            sas("aaa", "bbb", "tok-1"),
-            "gleiches Token → gleicher Code"
+            sas("bbb", "aaa", "tok-1"),
+            "044326",
+            "Reihenfolge irrelevant"
         );
-        assert_eq!(first, sas("bbb", "aaa", "tok-1"), "Reihenfolge irrelevant");
     }
 
     fn ip(value: &str) -> std::net::IpAddr {

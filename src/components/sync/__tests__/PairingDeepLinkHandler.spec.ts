@@ -8,6 +8,7 @@ import {
   onPairingCompleted,
   onPairingDeeplink,
   takePendingPairing,
+  type PairingCompleted,
 } from 'src/api/sync';
 import PairingDeepLinkHandler from '../PairingDeepLinkHandler.vue';
 
@@ -44,15 +45,7 @@ const stubs = {
 
 const mountHandler = () => mount(PairingDeepLinkHandler, { global: { stubs } });
 let emitLink: ((code: string) => void) | undefined;
-let emitCompleted:
-  | ((pairing: {
-      deviceId: string;
-      name: string | null;
-      platform: string | null;
-      sas: string;
-      fingerprint: string;
-    }) => void)
-  | undefined;
+let emitCompleted: ((pairing: PairingCompleted) => void) | undefined;
 const unlisten = vi.fn();
 
 describe('PairingDeepLinkHandler', () => {
@@ -88,6 +81,7 @@ describe('PairingDeepLinkHandler', () => {
       fingerprint: 'fp-callee',
       sas: '482731',
       confirmed: false,
+      pendingSince: 11,
     });
     const wrapper = mountHandler();
     await flushPromises();
@@ -110,7 +104,7 @@ describe('PairingDeepLinkHandler', () => {
     expect(confirmButton).toBeDefined();
     await confirmButton!.trigger('click');
     await flushPromises();
-    expect(confirmPairing).toHaveBeenCalledWith('d1', 'fp-callee');
+    expect(confirmPairing).toHaveBeenCalledWith('d1', 'fp-callee', 11);
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
   });
 
@@ -145,6 +139,7 @@ describe('PairingDeepLinkHandler', () => {
       platform: 'android',
       sas: '482731',
       fingerprint: 'fp-announcer',
+      pendingSince: 22,
     });
     await flushPromises();
 
@@ -156,7 +151,7 @@ describe('PairingDeepLinkHandler', () => {
       .find((button) => button.text() === 'Code stimmt')!
       .trigger('click');
     await flushPromises();
-    expect(confirmPairing).toHaveBeenCalledWith('d2', 'fp-announcer');
+    expect(confirmPairing).toHaveBeenCalledWith('d2', 'fp-announcer', 22);
     expect(cancelPairing).not.toHaveBeenCalled();
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
   });
@@ -170,14 +165,39 @@ describe('PairingDeepLinkHandler', () => {
       platform: 'android',
       sas: '482731',
       fingerprint: 'fp-announcer',
+      pendingSince: 22,
     });
     await flushPromises();
 
     await wrapper.get('[data-close]').trigger('click');
     await flushPromises();
 
-    expect(cancelPairing).toHaveBeenCalledWith('d2', 'fp-announcer');
+    expect(cancelPairing).toHaveBeenCalledWith('d2', 'fp-announcer', 22);
     expect(confirmPairing).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed discard instead of pretending it was cancelled', async () => {
+    vi.mocked(cancelPairing).mockRejectedValue(new Error('nicht mehr offen'));
+    const wrapper = mountHandler();
+    await flushPromises();
+    emitCompleted?.({
+      deviceId: 'd2',
+      name: 'Nähgerät',
+      platform: 'android',
+      sas: '482731',
+      fingerprint: 'fp-announcer',
+      pendingSince: 22,
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-close]').trigger('click');
+    await flushPromises();
+
+    expect(cancelPairing).toHaveBeenCalledWith('d2', 'fp-announcer', 22);
+    expect(notify).toHaveBeenCalledWith({
+      type: 'negative',
+      message: 'Die Kopplung konnte nicht verworfen werden.',
+    });
   });
 
   it('keeps one SAS dialog when another pairing dialog is already open', async () => {
@@ -190,6 +210,7 @@ describe('PairingDeepLinkHandler', () => {
       platform: 'android',
       sas: '482731',
       fingerprint: 'fp-announcer',
+      pendingSince: 22,
     });
     await flushPromises();
 

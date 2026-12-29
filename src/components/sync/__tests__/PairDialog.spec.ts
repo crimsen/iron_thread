@@ -8,6 +8,8 @@ import {
   confirmPairing,
   onPairingCompleted,
   pairQrPng,
+  type PairedDevice,
+  type PairingCompleted,
 } from 'src/api/sync';
 import { Notify } from 'quasar';
 import type * as Quasar from 'quasar';
@@ -42,6 +44,18 @@ const stubs = {
 
 const mountDialog = () => mount(PairDialog, { props: { modelValue: true }, global: { stubs } });
 
+/** Erfolgreiche `pair_accept`-Antwort; Kennung des offenen Versuchs = 7. */
+const pairedDevice = (overrides: Partial<PairedDevice> = {}): PairedDevice => ({
+  deviceId: 'd1',
+  name: null,
+  platform: null,
+  fingerprint: 'fp-peer',
+  sas: '482731',
+  confirmed: false,
+  pendingSince: 7,
+  ...overrides,
+});
+
 const clickScan = async (wrapper: ReturnType<typeof mountDialog>) => {
   const button = wrapper.findAll('button').find((b) => b.text().includes('QR-Code scannen'));
   expect(button).toBeDefined();
@@ -63,14 +77,7 @@ describe('PairDialog', () => {
 
   it('accepts a scanned pairing code', async () => {
     vi.mocked(invoke).mockResolvedValue('ironthread://pair?host=1.2.3.4');
-    vi.mocked(acceptPairing).mockResolvedValue({
-      deviceId: 'd1',
-      name: null,
-      platform: null,
-      fingerprint: 'fp-peer',
-      sas: '482731',
-      confirmed: false,
-    });
+    vi.mocked(acceptPairing).mockResolvedValue(pairedDevice());
     const wrapper = mountDialog();
 
     await clickScan(wrapper);
@@ -84,14 +91,7 @@ describe('PairDialog', () => {
 
   it('confirms the pairing via the command before closing', async () => {
     vi.mocked(invoke).mockResolvedValue('ironthread://pair?host=1.2.3.4');
-    vi.mocked(acceptPairing).mockResolvedValue({
-      deviceId: 'd1',
-      name: null,
-      platform: null,
-      fingerprint: 'fp-peer',
-      sas: '482731',
-      confirmed: false,
-    });
+    vi.mocked(acceptPairing).mockResolvedValue(pairedDevice());
     const wrapper = mountDialog();
     await clickScan(wrapper);
 
@@ -101,40 +101,26 @@ describe('PairDialog', () => {
       .trigger('click');
     await flushPromises();
 
-    expect(confirmPairing).toHaveBeenCalledWith('d1', 'fp-peer');
+    expect(confirmPairing).toHaveBeenCalledWith('d1', 'fp-peer', 7);
     expect(cancelPairing).not.toHaveBeenCalled();
   });
 
   it('cancels the pending pairing when the dialog is closed', async () => {
     vi.mocked(invoke).mockResolvedValue('ironthread://pair?host=1.2.3.4');
-    vi.mocked(acceptPairing).mockResolvedValue({
-      deviceId: 'd1',
-      name: null,
-      platform: null,
-      fingerprint: 'fp-peer',
-      sas: '482731',
-      confirmed: false,
-    });
+    vi.mocked(acceptPairing).mockResolvedValue(pairedDevice());
     const wrapper = mountDialog();
     await clickScan(wrapper);
 
     await wrapper.setProps({ modelValue: false });
     await flushPromises();
 
-    expect(cancelPairing).toHaveBeenCalledWith('d1', 'fp-peer');
+    expect(cancelPairing).toHaveBeenCalledWith('d1', 'fp-peer', 7);
     expect(confirmPairing).not.toHaveBeenCalled();
   });
 
   it('aborting the SAS step cancels the pending pairing and closes the dialog', async () => {
     vi.mocked(invoke).mockResolvedValue('ironthread://pair?host=1.2.3.4');
-    vi.mocked(acceptPairing).mockResolvedValue({
-      deviceId: 'd1',
-      name: null,
-      platform: null,
-      fingerprint: 'fp-peer',
-      sas: '482731',
-      confirmed: false,
-    });
+    vi.mocked(acceptPairing).mockResolvedValue(pairedDevice());
     const wrapper = mountDialog();
     await clickScan(wrapper);
     expect(wrapper.text()).toContain('482731');
@@ -145,7 +131,7 @@ describe('PairDialog', () => {
       .trigger('click');
     await flushPromises();
 
-    expect(cancelPairing).toHaveBeenCalledWith('d1', 'fp-peer');
+    expect(cancelPairing).toHaveBeenCalledWith('d1', 'fp-peer', 7);
     expect(cancelPairing).toHaveBeenCalledTimes(1);
     expect(confirmPairing).not.toHaveBeenCalled();
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false]);
@@ -181,15 +167,62 @@ describe('PairDialog', () => {
     expect(wrapper.text()).toContain('Kein passender QR-Code erkannt');
   });
 
+  it('refuses a pairing response without a fingerprint', async () => {
+    vi.mocked(invoke).mockResolvedValue('ironthread://pair?host=1.2.3.4');
+    vi.mocked(acceptPairing).mockResolvedValue(pairedDevice({ fingerprint: null }));
+    const wrapper = mountDialog();
+
+    await clickScan(wrapper);
+
+    expect(wrapper.text()).toContain('Kopplung konnte nicht abgeschlossen werden');
+    expect(wrapper.emitted('paired')).toBeUndefined();
+    expect(confirmPairing).not.toHaveBeenCalled();
+    expect(cancelPairing).not.toHaveBeenCalled();
+  });
+
+  it('discards a pairing that arrived after the dialog was closed', async () => {
+    vi.mocked(invoke).mockResolvedValue('ironthread://pair?host=1.2.3.4');
+    let accept: ((device: PairedDevice) => void) | undefined;
+    vi.mocked(acceptPairing).mockReturnValue(
+      new Promise((resolve) => {
+        accept = resolve;
+      }),
+    );
+    const wrapper = mountDialog();
+
+    await clickScan(wrapper);
+    await wrapper.setProps({ modelValue: false });
+    await flushPromises();
+    expect(cancelPairing).not.toHaveBeenCalled();
+
+    // Die Antwort kommt erst nach dem Schließen an: Zeile sofort verwerfen.
+    accept!(pairedDevice());
+    await flushPromises();
+
+    expect(cancelPairing).toHaveBeenCalledWith('d1', 'fp-peer', 7);
+    expect(wrapper.emitted('paired')).toBeUndefined();
+  });
+
+  it('reports a failed cancel instead of pretending it was discarded', async () => {
+    vi.mocked(invoke).mockResolvedValue('ironthread://pair?host=1.2.3.4');
+    vi.mocked(acceptPairing).mockResolvedValue(pairedDevice());
+    vi.mocked(cancelPairing).mockRejectedValue(new Error('nicht mehr offen'));
+    const wrapper = mountDialog();
+    await clickScan(wrapper);
+
+    await wrapper.setProps({ modelValue: false });
+    await flushPromises();
+
+    expect(cancelPairing).toHaveBeenCalledWith('d1', 'fp-peer', 7);
+    expect(Notify.create).toHaveBeenCalledWith({
+      type: 'negative',
+      message: 'Die Kopplung konnte nicht verworfen werden.',
+    });
+  });
+
   it('closes the QR display when pairing completes so the global SAS dialog can take over', async () => {
     let completed:
-      | ((pairing: {
-          deviceId: string;
-          name: string | null;
-          platform: string | null;
-          sas: string;
-          fingerprint: string;
-        }) => void)
+      | ((pairing: PairingCompleted) => void)
       | undefined;
     const unlisten = vi.fn();
     vi.mocked(beginPairing).mockResolvedValue({
@@ -215,6 +248,7 @@ describe('PairDialog', () => {
       platform: null,
       sas: '48-2731',
       fingerprint: 'fp-x',
+      pendingSince: 33,
     });
     await flushPromises();
     expect(wrapper.text()).not.toContain('482731');

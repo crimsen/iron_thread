@@ -8,6 +8,8 @@ export interface PairingCompleted {
   sas: string;
   /** Zertifikat der Gegenseite (bindet die spätere Freigabe). */
   fingerprint: string;
+  /** Kennung des offenen Versuchs (`device.pending_since`); `null` = nichts offen. */
+  pendingSince: number | null;
 }
 
 export const onPairingCompleted = (callback: (pairing: PairingCompleted) => void) =>
@@ -21,6 +23,8 @@ export interface PairedDevice {
   sas: string | null;
   /** `false`, solange der SAS noch nicht bestätigt wurde. */
   confirmed: boolean;
+  /** Kennung des offenen Versuchs (`device.pending_since`); `null` = nichts offen. */
+  pendingSince: number | null;
 }
 
 export interface DiscoveredDevice {
@@ -74,10 +78,17 @@ export const pairQrPng = (payload: string): Promise<string> =>
   invoke<string>('pair_qr_png', { payload });
 export const acceptPairing = (code: string): Promise<PairedDevice> =>
   invoke<PairedDevice>('pair_accept', { code });
-export const confirmPairing = (deviceId: string, fingerprint: string): Promise<void> =>
-  invoke('confirm_pairing', { deviceId, fingerprint });
-export const cancelPairing = (deviceId: string, fingerprint: string): Promise<void> =>
-  invoke('cancel_pairing', { deviceId, fingerprint });
+/** Bestätigen/Abbruch sind an Zertifikat **und** Versuchskennung gebunden. */
+export const confirmPairing = (
+  deviceId: string,
+  fingerprint: string,
+  pendingSince: number,
+): Promise<void> => invoke('confirm_pairing', { deviceId, fingerprint, pendingSince });
+export const cancelPairing = (
+  deviceId: string,
+  fingerprint: string,
+  pendingSince: number,
+): Promise<void> => invoke('cancel_pairing', { deviceId, fingerprint, pendingSince });
 export const takePendingPairing = (): Promise<string | null> =>
   invoke<string | null>('take_pending_pairing');
 export const onPairingDeeplink = (callback: (code: string) => void) =>

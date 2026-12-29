@@ -70,6 +70,7 @@ describe('PairedDevicesSection', () => {
         platform: null,
         fingerprint: null,
         sas: '482731',
+        pendingSince: null,
         confirmed: true,
       },
     ]);
@@ -194,6 +195,7 @@ describe('PairedDevicesSection', () => {
         platform: 'ios',
         fingerprint: null,
         sas: null,
+        pendingSince: null,
         confirmed: true,
       },
     ]);
@@ -214,6 +216,7 @@ describe('PairedDevicesSection', () => {
         platform: 'android',
         fingerprint: null,
         sas: null,
+        pendingSince: null,
         confirmed: true,
       },
     ]);
@@ -232,6 +235,7 @@ describe('PairedDevicesSection', () => {
         platform: null,
         fingerprint: null,
         sas: null,
+        pendingSince: null,
         confirmed: true,
       },
     ]);
@@ -408,6 +412,7 @@ describe('PairedDevicesSection', () => {
         platform: null,
         fingerprint: null,
         sas: null,
+        pendingSince: 42,
         confirmed: false,
       },
     ]);

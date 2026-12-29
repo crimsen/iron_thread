@@ -50,6 +50,9 @@ pub struct PairedDevice {
     pub sas: Option<String>,
     /// `false`, solange der SAS noch nicht bestätigt wurde (Kopplung offen).
     pub confirmed: bool,
+    /// Kennung des offenen Versuchs (`device.pending_since`) — daran sind
+    /// Bestätigen und Abbrechen gebunden. `None`: nichts mehr offen.
+    pub pending_since: Option<i64>,
 }
 
 /// QR-Inhalt + Anzeige-Infos für die Kopplung.
@@ -296,6 +299,7 @@ pub async fn list_paired_devices(
 /// lässt sich für eine bestehende Kopplung daher nicht mehr herleiten.
 fn paired_device(d: device::Model) -> PairedDevice {
     PairedDevice {
+        pending_since: d.pending_since,
         sas: None,
         device_id: d.device_id,
         name: d.name,
@@ -331,46 +335,57 @@ async fn forget_device(
 /// Bestätigt eine Kopplung nach dem SAS-Abgleich: das Gerät wird nutzbar und ein
 /// Sync wird angestoßen.
 ///
-/// Bindet die Freigabe an das im SAS verglichene Zertifikat (`fingerprint`), damit
-/// ein Rennen keine Zeile mit fremdem Zertifikat bestätigen kann.
+/// Bindet die Freigabe an das im SAS verglichene Zertifikat (`fingerprint`) und an
+/// den konkreten Versuch (`pending_since`), damit weder ein Rennen noch ein
+/// veralteter Dialog den laufenden Versuch freigeben kann.
 #[tauri::command]
 pub async fn confirm_pairing(
     db_state: State<'_, DbState>,
     runtime: State<'_, Arc<SyncRuntime>>,
     device_id: String,
     fingerprint: String,
+    pending_since: i64,
 ) -> Result<(), MyError> {
-    confirm_device(&db_state.db, &device_id, &fingerprint).await?;
+    confirm_device(&db_state.db, &device_id, &fingerprint, pending_since)
+        .await?;
     runtime.trigger_all();
     Ok(())
 }
 
 /// Verwirft eine noch offene Kopplung (nur unbestätigte Zeilen). Bindet den
-/// Abbruch an das im SAS verglichene Zertifikat, damit ein Rennen nicht die
-/// Zeile einer anderen Gegenstelle trifft.
+/// Abbruch an das im SAS verglichene Zertifikat und an den konkreten Versuch,
+/// damit ein veralteter Dialog nicht die neue Kopplung verwirft.
 #[tauri::command]
 pub async fn cancel_pairing(
     db_state: State<'_, DbState>,
     device_id: String,
     fingerprint: String,
+    pending_since: i64,
 ) -> Result<(), MyError> {
-    cancel_pending_device(&db_state.db, &device_id, &fingerprint).await
+    cancel_pending_device(&db_state.db, &device_id, &fingerprint, pending_since)
+        .await
 }
 
 /// Setzt die SAS-Freigabe (nie für die eigene Zeile). Muss genau eine Zeile
-/// treffen — sonst ist die Kopplung nicht mehr offen (oder das Zertifikat passt
-/// nicht) und wird als Fehler gemeldet.
+/// treffen — sonst ist die Kopplung nicht mehr offen (oder Zertifikat bzw.
+/// Versuch passen nicht) und wird als Fehler gemeldet.
 async fn confirm_device(
     db: &DatabaseConnection,
     device_id: &str,
     fingerprint: &str,
+    pending_since: i64,
 ) -> Result<(), MyError> {
     let result = db
         .execute_raw(Statement::from_sql_and_values(
             DbBackend::Sqlite,
             "UPDATE device SET confirmed = 1, pending_since = NULL \
-             WHERE device_id = ? AND is_local = 0 AND public_key = ?",
-            [Value::from(device_id), Value::from(fingerprint)],
+             WHERE device_id = ? AND public_key = ? AND is_local = 0 \
+               AND confirmed = 0 AND pending_since = ?",
+            [
+                Value::from(device_id),
+                Value::from(fingerprint),
+                Value::from(pending_since),
+            ],
         ))
         .await?;
     if result.rows_affected() != 1 {
@@ -381,19 +396,32 @@ async fn confirm_device(
     Ok(())
 }
 
-/// Löscht eine noch nicht bestätigte Gegenstelle (nie eine bestätigte).
+/// Löscht eine noch nicht bestätigte Gegenstelle (nie eine bestätigte) — und nur
+/// den konkreten Versuch, nicht einen bereits laufenden neuen.
 async fn cancel_pending_device(
     db: &DatabaseConnection,
     device_id: &str,
     fingerprint: &str,
+    pending_since: i64,
 ) -> Result<(), MyError> {
-    db.execute_raw(Statement::from_sql_and_values(
-        DbBackend::Sqlite,
-        "DELETE FROM device \
-         WHERE device_id = ? AND public_key = ? AND is_local = 0 AND confirmed = 0",
-        [Value::from(device_id), Value::from(fingerprint)],
-    ))
-    .await?;
+    let result = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "DELETE FROM device \
+             WHERE device_id = ? AND public_key = ? AND is_local = 0 \
+               AND confirmed = 0 AND pending_since = ?",
+            [
+                Value::from(device_id),
+                Value::from(fingerprint),
+                Value::from(pending_since),
+            ],
+        ))
+        .await?;
+    if result.rows_affected() != 1 {
+        return Err(MyError::Validation(
+            "Die Kopplung ist nicht mehr offen — bitte erneut koppeln".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -529,6 +557,20 @@ pub async fn pair_begin(
     })
 }
 
+/// Kurzer TCP-Vorabtest eines Kandidaten. Nur ein fehlgeschlagener
+/// Verbindungsaufbau zählt als „nicht erreichbar" — dann wird der nächste
+/// Kandidat probiert, alles danach (TLS, Antwort) ist ein echter Fehler.
+async fn reachable(sock: std::net::SocketAddr) -> bool {
+    matches!(
+        tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            tokio::net::TcpStream::connect(sock)
+        )
+        .await,
+        Ok(Ok(_))
+    )
+}
+
 /// Schließt eine Kopplung ab: verbindet gepinnt, schickt das Token, speichert den Peer.
 #[tauri::command]
 pub async fn pair_accept(
@@ -545,11 +587,25 @@ pub async fn pair_accept(
     let (our_name, our_platform) =
         crate::sync::local_device_labels(&db_state.db).await?;
 
+    // Der eigene Code bzw. das eigene Gerät ist kein Kopplungspartner.
+    if payload.device_id == our_id || payload.fingerprint == our_fingerprint {
+        return Err(MyError::Validation(
+            "Das ist der eigene Kopplungscode".into(),
+        ));
+    }
+
     // Erst die bevorzugte (auch für Alt-Clients einzige) Adresse, dann die
-    // weiteren Kandidaten — bis eine Verbindung steht.
-    let candidates: Vec<String> = std::iter::once(payload.addr.clone())
-        .chain(payload.addrs.iter().cloned())
-        .collect();
+    // weiteren Kandidaten — bis eine Verbindung steht. Unbrauchbare Einträge
+    // (Syntaxfehler, Port 0, eigene Adressen, Duplikate) fallen vorher raus.
+    let candidates = pairing::sanitize_candidates(
+        std::iter::once(payload.addr.clone())
+            .chain(payload.addrs.iter().cloned()),
+    );
+    if candidates.is_empty() {
+        return Err(MyError::Validation(
+            "Pairing-Code ohne brauchbare Adresse".into(),
+        ));
+    }
     let (response, used_addr) = pairing::try_addrs(&candidates, |addr| {
         let identity = &our_identity;
         let fingerprint = payload.fingerprint.as_str();
@@ -559,12 +615,24 @@ pub async fn pair_accept(
         let our_name = our_name.as_deref();
         let our_platform = our_platform.as_deref();
         async move {
+            // Ein unbrauchbarer Kandidat beendet den Versuch nicht.
             let sock: std::net::SocketAddr = addr.parse().map_err(|_| {
-                MyError::Validation(format!("bad address {addr}"))
+                MyError::Offline(format!("unbrauchbare Adresse {addr}"))
             })?;
+            // Nur ein fehlgeschlagener Verbindungsaufbau heißt „nicht
+            // erreichbar"; TLS- oder Antwortfehler brechen ab.
+            if !reachable(sock).await {
+                return Err(MyError::Offline(format!(
+                    "{addr} nicht erreichbar"
+                )));
+            }
             let peer = http::HttpPeer::new(identity, fingerprint, sock)?;
             peer.pair(token, our_id, our_fingerprint, our_name, our_platform)
                 .await
+                .map_err(|e| match e {
+                    MyError::Offline(msg) => MyError::Validation(msg),
+                    other => other,
+                })
         }
     })
     .await?;
@@ -586,7 +654,7 @@ pub async fn pair_accept(
     // Ein alter Code ohne Labels fällt auf die Antwort des Anzeigenden zurück.
     let name = payload.name.as_deref().or(response.name.as_deref());
     let platform = payload.platform.as_deref().or(response.platform.as_deref());
-    remember_paired_device(
+    let pending_since = remember_paired_device(
         &db_state.db,
         &payload.device_id,
         &payload.fingerprint,
@@ -609,6 +677,8 @@ pub async fn pair_accept(
         sas: Some(response.sas),
         // Frisch gekoppelt: erst der SAS-Abgleich gibt das Gerät frei.
         confirmed: false,
+        // Kennung genau dieses Versuchs (die eigene, gerade geschriebene Zeile).
+        pending_since,
     })
 }
 
@@ -625,7 +695,7 @@ async fn remember_paired_device(
     address: &str,
     name: Option<&str>,
     platform: Option<&str>,
-) -> Result<(), MyError> {
+) -> Result<Option<i64>, MyError> {
     if let Some(message) =
         http::pairing_conflict(db, device_id, fingerprint).await?
     {
@@ -858,9 +928,9 @@ mod tests {
         .unwrap();
         let (confirmed, pending) = confirmation(&db, "did-1").await;
         assert!(!confirmed, "noch nicht bestätigt");
-        assert!(pending.is_some(), "pending_since gesetzt");
+        let attempt = pending.expect("pending_since gesetzt");
 
-        confirm_device(&db, "did-1", "fp-1").await.unwrap();
+        confirm_device(&db, "did-1", "fp-1", attempt).await.unwrap();
         let (confirmed, pending) = confirmation(&db, "did-1").await;
         assert!(confirmed);
         assert_eq!(pending, None);
@@ -880,7 +950,8 @@ mod tests {
         )
         .await
         .unwrap();
-        confirm_device(&db, "did-1", "fp-1").await.unwrap();
+        let attempt = confirmation(&db, "did-1").await.1.expect("offen");
+        confirm_device(&db, "did-1", "fp-1", attempt).await.unwrap();
         remember_paired_device(
             &db,
             "did-1",
@@ -902,9 +973,9 @@ mod tests {
         );
     }
 
-    /// `cancel_pairing` löscht nur unbestätigte Zeilen, nie bestätigte.
+    /// `cancel_pairing` löscht nur den laufenden, unbestätigten Versuch.
     #[tokio::test]
-    async fn cancel_removes_only_unconfirmed_peers() {
+    async fn cancel_removes_only_the_current_unconfirmed_attempt() {
         let db = test_db().await;
         remember_paired_device(&db, "pending", "fp-1", "a", None, None)
             .await
@@ -912,23 +983,39 @@ mod tests {
         remember_paired_device(&db, "confirmed", "fp-2", "b", None, None)
             .await
             .unwrap();
-        confirm_device(&db, "confirmed", "fp-2").await.unwrap();
-
-        // Ein fremdes Zertifikat trifft die offene Zeile nicht.
-        cancel_pending_device(&db, "pending", "fremd-fp")
+        let attempt = confirmation(&db, "pending").await.1.expect("offen");
+        let other = confirmation(&db, "confirmed").await.1.expect("offen");
+        confirm_device(&db, "confirmed", "fp-2", other)
             .await
             .unwrap();
-        assert!(
-            Device::find_by_id("pending")
-                .one(&db)
-                .await
-                .unwrap()
-                .is_some(),
-            "Abbruch mit fremdem Zertifikat lässt die Zeile stehen"
-        );
 
-        cancel_pending_device(&db, "pending", "fp-1").await.unwrap();
-        cancel_pending_device(&db, "confirmed", "fp-2")
+        // Fremdes Zertifikat oder fremder Versuch treffen die Zeile nicht.
+        for (fp, pending_since) in
+            [("fremd-fp", attempt), ("fp-1", attempt + 1)]
+        {
+            let error =
+                cancel_pending_device(&db, "pending", fp, pending_since)
+                    .await
+                    .unwrap_err();
+            assert!(error.to_string().contains("nicht mehr offen"), "{error}");
+            assert!(
+                Device::find_by_id("pending")
+                    .one(&db)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "verfehlter Abbruch lässt die Zeile stehen"
+            );
+        }
+
+        // Eine bestätigte Zeile bleibt unantastbar.
+        let error = cancel_pending_device(&db, "confirmed", "fp-2", other)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("nicht mehr offen"), "{error}");
+
+        // Der laufende Versuch lässt sich abbrechen.
+        cancel_pending_device(&db, "pending", "fp-1", attempt)
             .await
             .unwrap();
 
@@ -1011,7 +1098,10 @@ mod tests {
             .await
             .unwrap();
 
-        let error = confirm_device(&db, "did-1", "fremd-fp").await.unwrap_err();
+        let attempt = confirmation(&db, "did-1").await.1.expect("offen");
+        let error = confirm_device(&db, "did-1", "fremd-fp", attempt)
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("nicht mehr offen"), "{error}");
         let (confirmed, pending) = confirmation(&db, "did-1").await;
         assert!(!confirmed, "keine Freigabe bei falschem Zertifikat");
@@ -1025,9 +1115,53 @@ mod tests {
         remember_paired_device(&db, "did-1", "fp-1", "a", None, None)
             .await
             .unwrap();
-        cancel_pending_device(&db, "did-1", "fp-1").await.unwrap();
+        let attempt = confirmation(&db, "did-1").await.1.expect("offen");
+        cancel_pending_device(&db, "did-1", "fp-1", attempt)
+            .await
+            .unwrap();
 
-        let error = confirm_device(&db, "did-1", "fp-1").await.unwrap_err();
+        let error = confirm_device(&db, "did-1", "fp-1", attempt)
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("nicht mehr offen"), "{error}");
+    }
+
+    /// Ein zweiter Kopplungsversuch desselben Paares verfällt den ersten: dessen
+    /// Dialog kann den neuen Versuch weder bestätigen noch verwerfen.
+    #[tokio::test]
+    async fn a_second_attempt_invalidates_the_first_ones_actions() {
+        let db = test_db().await;
+        remember_paired_device(&db, "did-1", "fp-1", "a", None, None)
+            .await
+            .unwrap();
+        let first = confirmation(&db, "did-1").await.1.expect("erster Versuch");
+
+        // Neuer Versuch derselben Gegenstelle (frische `pending_since`).
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        remember_paired_device(&db, "did-1", "fp-1", "a", None, None)
+            .await
+            .unwrap();
+        let second =
+            confirmation(&db, "did-1").await.1.expect("zweiter Versuch");
+        assert_ne!(first, second, "neuer Versuch, neue Kennung");
+
+        // Der alte Dialog ist verfallen — bestätigen und abbrechen scheitern.
+        let error = confirm_device(&db, "did-1", "fp-1", first)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("nicht mehr offen"), "{error}");
+        let error = cancel_pending_device(&db, "did-1", "fp-1", first)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("nicht mehr offen"), "{error}");
+        let (confirmed, pending) = confirmation(&db, "did-1").await;
+        assert!(!confirmed, "alter Dialog bestätigt nichts");
+        assert_eq!(pending, Some(second), "Zeile bleibt beim neuen Versuch");
+
+        // Der laufende Versuch geht noch.
+        confirm_device(&db, "did-1", "fp-1", second).await.unwrap();
+        let (confirmed, pending) = confirmation(&db, "did-1").await;
+        assert!(confirmed);
+        assert_eq!(pending, None);
     }
 }
