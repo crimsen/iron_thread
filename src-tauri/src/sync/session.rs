@@ -803,8 +803,8 @@ mod tests {
         db.execute_raw(Statement::from_sql_and_values(
             DbBackend::Sqlite,
             "INSERT INTO device \
-               (device_id, public_key, is_local, local_seq, revoked) \
-             VALUES (?, ?, 0, 0, 0)",
+               (device_id, public_key, is_local, local_seq, revoked, confirmed) \
+             VALUES (?, ?, 0, 0, 0, 1)",
             [Value::from(device_id), Value::from(fp)],
         ))
         .await

@@ -357,7 +357,7 @@ impl SyncRuntime {
             .query_all_raw(Statement::from_string(
                 DbBackend::Sqlite,
                 "SELECT device_id, address, public_key FROM device \
-                 WHERE is_local = 0 AND revoked = 0"
+                 WHERE is_local = 0 AND revoked = 0 AND confirmed = 1"
                     .to_owned(),
             ))
             .await
@@ -506,13 +506,13 @@ mod tests {
         let sql = match addr {
             Some(addr) => (
                 "INSERT INTO device (device_id, public_key, address, is_local, \
-                   local_seq, revoked) VALUES (?, ?, ?, 0, 0, 0)"
+                   local_seq, revoked, confirmed) VALUES (?, ?, ?, 0, 0, 0, 1)"
                     .to_owned(),
                 vec![Value::from(addr.to_string())],
             ),
             None => (
                 "INSERT INTO device (device_id, public_key, address, is_local, \
-                   local_seq, revoked) VALUES (?, ?, NULL, 0, 0, 0)"
+                   local_seq, revoked, confirmed) VALUES (?, ?, NULL, 0, 0, 0, 1)"
                     .to_owned(),
                 vec![],
             ),
@@ -605,7 +605,7 @@ mod tests {
             Some("127.0.0.1:1".parse().unwrap()),
         )
         .await;
-        pair(&db, "ghost", &id.fingerprint, None).await;
+        pair(&db, "ghost", "ghost-fingerprint", None).await;
 
         let rt = SyncRuntime::new(
             None,

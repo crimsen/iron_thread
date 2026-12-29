@@ -64,7 +64,14 @@ describe('PairedDevicesSection', () => {
     vi.mocked(onPairingCompleted).mockResolvedValue(vi.fn());
     vi.mocked(discoverPeers).mockResolvedValue([]);
     vi.mocked(listPairedDevices).mockResolvedValue([
-      { deviceId: 'device-1', name: 'Nähgerät', platform: null, fingerprint: null, sas: '482731' },
+      {
+        deviceId: 'device-1',
+        name: 'Nähgerät',
+        platform: null,
+        fingerprint: null,
+        sas: '482731',
+        confirmed: true,
+      },
     ]);
     vi.mocked(unpair).mockResolvedValue();
     vi.mocked(renameDevice).mockResolvedValue();
@@ -187,6 +194,7 @@ describe('PairedDevicesSection', () => {
         platform: 'ios',
         fingerprint: null,
         sas: null,
+        confirmed: true,
       },
     ]);
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
@@ -206,6 +214,7 @@ describe('PairedDevicesSection', () => {
         platform: 'android',
         fingerprint: null,
         sas: null,
+        confirmed: true,
       },
     ]);
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
@@ -223,6 +232,7 @@ describe('PairedDevicesSection', () => {
         platform: null,
         fingerprint: null,
         sas: null,
+        confirmed: true,
       },
     ]);
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
@@ -387,6 +397,24 @@ describe('PairedDevicesSection', () => {
         }),
       ),
     );
+    wrapper.unmount();
+  });
+
+  it('shows a pending pairing and disables syncing', async () => {
+    vi.mocked(listPairedDevices).mockResolvedValue([
+      {
+        deviceId: 'device-1',
+        name: 'Nähgerät',
+        platform: null,
+        fingerprint: null,
+        sas: null,
+        confirmed: false,
+      },
+    ]);
+    const wrapper = mount(PairedDevicesSection, { global: { stubs } });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Kopplung noch nicht bestätigt'));
+    const syncButton = wrapper.get('button[aria-label="Jetzt synchronisieren"]');
+    expect((syncButton.element as HTMLButtonElement).disabled).toBe(true);
     wrapper.unmount();
   });
 });

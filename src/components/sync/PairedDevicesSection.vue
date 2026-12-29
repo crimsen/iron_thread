@@ -41,8 +41,11 @@
             <q-item-label v-if="deviceCaption(device)" caption class="paired-id">{{
               deviceCaption(device)
             }}</q-item-label>
+            <div v-if="!device.confirmed" class="sync-status" role="status">
+              {{ t('settings.pairedDevices.pending') }}
+            </div>
             <div
-              v-if="statusText(device.deviceId)"
+              v-else-if="statusText(device.deviceId)"
               class="sync-status"
               role="status"
               aria-live="polite"
@@ -62,7 +65,7 @@
                 :label="syncActionLabel(device.deviceId)"
                 :aria-label="syncActionLabel(device.deviceId)"
                 :loading="syncingDeviceIds.has(device.deviceId)"
-                :disable="loading || syncingDeviceIds.has(device.deviceId)"
+                :disable="loading || !device.confirmed || syncingDeviceIds.has(device.deviceId)"
                 @click="syncDeviceNow(device.deviceId)"
               />
               <q-btn

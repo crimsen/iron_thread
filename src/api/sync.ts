@@ -6,6 +6,8 @@ export interface PairingCompleted {
   name: string | null;
   platform: string | null;
   sas: string;
+  /** Zertifikat der Gegenseite (bindet die spätere Freigabe). */
+  fingerprint: string;
 }
 
 export const onPairingCompleted = (callback: (pairing: PairingCompleted) => void) =>
@@ -17,6 +19,8 @@ export interface PairedDevice {
   platform: string | null;
   fingerprint: string | null;
   sas: string | null;
+  /** `false`, solange der SAS noch nicht bestätigt wurde. */
+  confirmed: boolean;
 }
 
 export interface DiscoveredDevice {
@@ -70,6 +74,10 @@ export const pairQrPng = (payload: string): Promise<string> =>
   invoke<string>('pair_qr_png', { payload });
 export const acceptPairing = (code: string): Promise<PairedDevice> =>
   invoke<PairedDevice>('pair_accept', { code });
+export const confirmPairing = (deviceId: string, fingerprint: string): Promise<void> =>
+  invoke('confirm_pairing', { deviceId, fingerprint });
+export const cancelPairing = (deviceId: string): Promise<void> =>
+  invoke('cancel_pairing', { deviceId });
 export const takePendingPairing = (): Promise<string | null> =>
   invoke<string | null>('take_pending_pairing');
 export const onPairingDeeplink = (callback: (code: string) => void) =>

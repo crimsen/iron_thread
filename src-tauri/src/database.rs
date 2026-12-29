@@ -52,6 +52,8 @@ pub async fn ensure_local_device(db: &DatabaseConnection) -> Result<(), DbErr> {
             revoked: Set(false),
             address: Set(None),
             platform: Set(Some(platform)),
+            confirmed: Set(true),
+            pending_since: Set(None),
         };
         model.insert(db).await?;
         return Ok(());

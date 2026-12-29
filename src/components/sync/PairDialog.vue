@@ -54,7 +54,7 @@
             class="glass-btn glass-bg-primary glass-text border-radius-all"
             no-caps
             :label="t('settings.pairing.confirmCode')"
-            @click="confirmPairing"
+            @click="confirmCode"
           />
         </template>
         <template v-else-if="qrImage">
@@ -124,6 +124,8 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   acceptPairing,
   beginPairing,
+  cancelPairing,
+  confirmPairing,
   onPairingCompleted,
   pairQrPng,
   type PairSession,
@@ -176,9 +178,17 @@ const reset = () => {
   pairingCompleted.value = null;
   stopPairingListener();
 };
+/** Verwirft eine noch offene, unbestätigte Kopplung (Server löscht nur offene). */
+const cancelPending = () => {
+  const deviceId = pairingCompleted.value?.deviceId;
+  if (deviceId) void cancelPairing(deviceId).catch(() => {});
+};
 watch(open, (value) => {
   if (value) reset();
-  else stopPairingListener();
+  else {
+    cancelPending();
+    stopPairingListener();
+  }
 });
 onUnmounted(stopPairingListener);
 
@@ -232,6 +242,7 @@ const applyCode = async (code: string) => {
     name: paired.name,
     platform: paired.platform,
     sas: paired.sas || '',
+    fingerprint: paired.fingerprint ?? '',
   };
   emit('paired');
 };
@@ -265,7 +276,22 @@ const finish = () => {
   emit('paired');
   open.value = false;
 };
-const confirmPairing = () => finish();
+
+/** Erst der bestätigte SAS gibt die Kopplung frei. */
+const confirmCode = async () => {
+  const target = pairingCompleted.value;
+  if (target) {
+    try {
+      await confirmPairing(target.deviceId, target.fingerprint);
+    } catch {
+      message.value = t('settings.pairing.confirmFailed');
+      return;
+    }
+  }
+  // Bestätigt: beim Schließen nicht mehr als offen verwerfen.
+  pairingCompleted.value = null;
+  finish();
+};
 </script>
 
 <style scoped lang="scss">

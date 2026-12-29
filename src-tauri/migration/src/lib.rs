@@ -24,6 +24,7 @@ pub mod m20261228_000006_preset_static_ids;
 mod m20261228_000007_add_person;
 mod m20261229_000001_add_folders_and_categories;
 mod m20261229_000002_add_knowledge;
+pub mod m20261229_000003_add_device_pairing_confirmation;
 pub mod preset_ids;
 
 pub struct Migrator;
@@ -56,6 +57,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261228_000007_add_person::Migration),
             Box::new(m20261229_000001_add_folders_and_categories::Migration),
             Box::new(m20261229_000002_add_knowledge::Migration),
+            Box::new(m20261229_000003_add_device_pairing_confirmation::Migration),
         ]
     }
 }

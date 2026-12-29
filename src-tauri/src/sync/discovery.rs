@@ -26,7 +26,7 @@ const TXT_FP: &str = "fp";
 pub struct DiscoveredPeer {
     pub device_id: String,
     pub fingerprint: Option<String>,
-    /// `ip:port` (IPv6 in Klammern) — direkt für `sync_with` verwendbar.
+    /// `ip:port` (IPv6 in Klammern) — direkt für `sync_device` verwendbar.
     pub addr: String,
     pub fullname: String,
 }
@@ -100,7 +100,8 @@ pub async fn match_peers<C: ConnectionTrait>(
     let rows = db
         .query_all_raw(Statement::from_string(
             DbBackend::Sqlite,
-            "SELECT device_id, name, address FROM device WHERE is_local = 0"
+            "SELECT device_id, name, address FROM device \
+             WHERE is_local = 0 AND revoked = 0 AND confirmed = 1"
                 .to_owned(),
         ))
         .await?;
@@ -291,8 +292,8 @@ mod tests {
     async fn match_peers_refreshes_address_of_paired_device() {
         let db = setup().await;
         db.execute_unprepared(
-            "INSERT INTO device (device_id, name, is_local, local_seq, revoked) \
-             VALUES ('peer', 'Handy', 0, 0, 0)",
+            "INSERT INTO device (device_id, name, is_local, local_seq, revoked, confirmed) \
+             VALUES ('peer', 'Handy', 0, 0, 0, 1)",
         )
         .await
         .unwrap();

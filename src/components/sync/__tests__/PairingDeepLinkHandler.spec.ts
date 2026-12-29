@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Quasar from 'quasar';
 import {
   acceptPairing,
+  cancelPairing,
+  confirmPairing,
   onPairingCompleted,
   onPairingDeeplink,
   takePendingPairing,
@@ -14,6 +16,8 @@ vi.mock('src/api/sync', () => ({
   onPairingCompleted: vi.fn(),
   onPairingDeeplink: vi.fn(),
   takePendingPairing: vi.fn(),
+  confirmPairing: vi.fn(),
+  cancelPairing: vi.fn(),
 }));
 
 const notify = vi.fn();
@@ -25,7 +29,9 @@ vi.mock('quasar', async (importOriginal) => ({
 const stubs = {
   'q-dialog': {
     props: ['modelValue'],
-    template: '<div v-if="modelValue" role="dialog"><slot /></div>',
+    emits: ['update:modelValue'],
+    template:
+      '<div v-if="modelValue" role="dialog"><slot /><button data-close @click="$emit(\'update:modelValue\', false)">x</button></div>',
   },
   'q-card': { template: '<div><slot /></div>' },
   'q-card-section': { template: '<div><slot /></div>' },
@@ -44,6 +50,7 @@ let emitCompleted:
       name: string | null;
       platform: string | null;
       sas: string;
+      fingerprint: string;
     }) => void)
   | undefined;
 const unlisten = vi.fn();
@@ -66,6 +73,8 @@ describe('PairingDeepLinkHandler', () => {
         return unlisten;
       });
     vi.mocked(acceptPairing).mockReset();
+    vi.mocked(confirmPairing).mockReset().mockResolvedValue();
+    vi.mocked(cancelPairing).mockReset().mockResolvedValue();
     notify.mockReset();
     unlisten.mockReset();
   });
@@ -76,8 +85,9 @@ describe('PairingDeepLinkHandler', () => {
       deviceId: 'd1',
       name: null,
       platform: null,
-      fingerprint: null,
+      fingerprint: 'fp-callee',
       sas: '482731',
+      confirmed: false,
     });
     const wrapper = mountHandler();
     await flushPromises();
@@ -99,6 +109,8 @@ describe('PairingDeepLinkHandler', () => {
       .find((button) => button.text() === 'Code stimmt');
     expect(confirmButton).toBeDefined();
     await confirmButton!.trigger('click');
+    await flushPromises();
+    expect(confirmPairing).toHaveBeenCalledWith('d1', 'fp-callee');
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
   });
 
@@ -126,7 +138,13 @@ describe('PairingDeepLinkHandler', () => {
   it('shows the announcer SAS without an open PairDialog and closes after confirmation', async () => {
     const wrapper = mountHandler();
     await flushPromises();
-    emitCompleted?.({ deviceId: 'd2', name: 'Nähgerät', platform: 'android', sas: '482731' });
+    emitCompleted?.({
+      deviceId: 'd2',
+      name: 'Nähgerät',
+      platform: 'android',
+      sas: '482731',
+      fingerprint: 'fp-announcer',
+    });
     await flushPromises();
 
     expect(wrapper.text()).toContain('Nähgerät');
@@ -136,14 +154,41 @@ describe('PairingDeepLinkHandler', () => {
       .findAll('button')
       .find((button) => button.text() === 'Code stimmt')!
       .trigger('click');
+    await flushPromises();
+    expect(confirmPairing).toHaveBeenCalledWith('d2', 'fp-announcer');
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+  });
+
+  it('cancels the pending pairing when discarded', async () => {
+    const wrapper = mountHandler();
+    await flushPromises();
+    emitCompleted?.({
+      deviceId: 'd2',
+      name: 'Nähgerät',
+      platform: 'android',
+      sas: '482731',
+      fingerprint: 'fp-announcer',
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-close]').trigger('click');
+    await flushPromises();
+
+    expect(cancelPairing).toHaveBeenCalledWith('d2');
+    expect(confirmPairing).not.toHaveBeenCalled();
   });
 
   it('keeps one SAS dialog when another pairing dialog is already open', async () => {
     const wrapper = mountHandler();
     await flushPromises();
     emitLink?.('ironthread://pair?addr=10.0.0.3');
-    emitCompleted?.({ deviceId: 'd2', name: 'Nähgerät', platform: 'android', sas: '482731' });
+    emitCompleted?.({
+      deviceId: 'd2',
+      name: 'Nähgerät',
+      platform: 'android',
+      sas: '482731',
+      fingerprint: 'fp-announcer',
+    });
     await flushPromises();
 
     expect(wrapper.findAll('.pairing-request')).toHaveLength(1);

@@ -178,7 +178,7 @@ async fn require_paired(
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Sqlite,
             "SELECT device_id FROM device WHERE public_key = ? \
-             AND is_local = 0 AND revoked = 0 LIMIT 1",
+             AND is_local = 0 AND revoked = 0 AND confirmed = 1 LIMIT 1",
             [Value::from(peer.as_str())],
         ))
         .await
@@ -335,6 +335,55 @@ pub(crate) async fn pairing_conflict(
     Ok(None)
 }
 
+/// Nimmt eine Gegenstelle als **offene** (unbestätigte) Kopplung auf.
+///
+/// Schreibt `confirmed = 0` + `pending_since` und überschreibt einen bestehenden
+/// Pin nie (Guard auf `public_key`). **Fail closed:** hätte der Guard den
+/// Schreibvorgang stillschweigend verworfen (`rows_affected = 0`), wird ein Fehler
+/// gemeldet statt eines Erfolgs.
+pub(crate) async fn upsert_pending_peer(
+    db: &DatabaseConnection,
+    device_id: &str,
+    fingerprint: &str,
+    address: Option<&str>,
+    name: Option<&str>,
+    platform: Option<&str>,
+) -> Result<(), MyError> {
+    let result = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO device \
+               (device_id, public_key, address, name, platform, is_local, \
+                local_seq, revoked, confirmed, pending_since) \
+             VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, ?) \
+             ON CONFLICT(device_id) DO UPDATE SET \
+               address = COALESCE(excluded.address, device.address), \
+               name = COALESCE(device.name, excluded.name), \
+               platform = COALESCE(excluded.platform, device.platform), \
+               public_key = COALESCE(device.public_key, excluded.public_key), \
+               pending_since = CASE WHEN device.confirmed = 1 \
+                 THEN NULL ELSE excluded.pending_since END \
+             WHERE device.public_key IS NULL \
+                OR device.public_key = excluded.public_key",
+            [
+                Value::from(device_id),
+                Value::from(fingerprint),
+                address.map_or(Value::String(None), Value::from),
+                name.map_or(Value::String(None), Value::from),
+                platform.map_or(Value::String(None), Value::from),
+                Value::from(now_ms()),
+            ],
+        ))
+        .await?;
+    if result.rows_affected() != 1 {
+        return Err(MyError::Validation(
+            "dieses Gerät ist bereits mit einem anderen Zertifikat gekoppelt"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
 async fn pair_handler(
     State(state): State<Arc<ServerState>>,
     Extension(TlsPeerFingerprint(peer)): Extension<TlsPeerFingerprint>,
@@ -386,35 +435,18 @@ async fn pair_handler(
         }
     }
 
-    // Gegenstelle in die Allowlist aufnehmen (Upsert, Pin bleibt der TLS-Wert).
-    let name_value = match &req.name {
-        Some(n) => Value::from(n.as_str()),
-        None => Value::String(None),
-    };
-    let platform_value = match &req.platform {
-        Some(p) => Value::from(p.as_str()),
-        None => Value::String(None),
-    };
-    let result = state
-        .db
-        .execute_raw(Statement::from_sql_and_values(
-            DbBackend::Sqlite,
-            "INSERT INTO device \
-               (device_id, name, platform, public_key, is_local, local_seq, revoked) \
-             VALUES (?, ?, ?, ?, 0, 0, 0) \
-             ON CONFLICT(device_id) DO UPDATE SET \
-               name = COALESCE(excluded.name, name), \
-               platform = COALESCE(excluded.platform, platform)",
-            [
-                Value::from(req.device_id.as_str()),
-                name_value,
-                platform_value,
-                Value::from(peer.as_str()),
-            ],
-        ))
-        .await;
-    if let Err(e) = result {
-        return Json(PairResponse::error(&state, format!("device: {e}")));
+    // Gegenstelle als offene Kopplung aufnehmen (Pin bleibt der TLS-Wert).
+    if let Err(e) = upsert_pending_peer(
+        &state.db,
+        &req.device_id,
+        &peer,
+        None,
+        req.name.as_deref(),
+        req.platform.as_deref(),
+    )
+    .await
+    {
+        return Json(PairResponse::error(&state, e.to_string()));
     }
 
     log::info!("pairing accepted: device {}", req.device_id);
@@ -429,6 +461,8 @@ async fn pair_handler(
                 "name": req.name,
                 "platform": req.platform,
                 "sas": sas,
+                // Zertifikat der Gegenseite — bindet die spätere Freigabe.
+                "fingerprint": peer.as_str(),
             }),
         );
     }
@@ -773,15 +807,36 @@ mod tests {
         fingerprint: &str,
         revoked: bool,
     ) {
+        allow_with_confirmation(db, device_id, fingerprint, revoked, true)
+            .await;
+    }
+
+    /// Wie `allow`, aber ohne SAS-Freigabe (`confirmed = 0`).
+    pub(super) async fn allow_unconfirmed(
+        db: &DatabaseConnection,
+        device_id: &str,
+        fingerprint: &str,
+    ) {
+        allow_with_confirmation(db, device_id, fingerprint, false, false).await;
+    }
+
+    async fn allow_with_confirmation(
+        db: &DatabaseConnection,
+        device_id: &str,
+        fingerprint: &str,
+        revoked: bool,
+        confirmed: bool,
+    ) {
         db.execute_raw(Statement::from_sql_and_values(
             DbBackend::Sqlite,
             "INSERT INTO device \
-               (device_id, public_key, is_local, local_seq, revoked) \
-             VALUES (?, ?, 0, 0, ?)",
+               (device_id, public_key, is_local, local_seq, revoked, confirmed) \
+             VALUES (?, ?, 0, 0, ?, ?)",
             [
                 Value::from(device_id),
                 Value::from(fingerprint),
                 Value::from(revoked),
+                Value::from(confirmed),
             ],
         ))
         .await
@@ -1114,8 +1169,8 @@ mod tests {
         let rows = server_db
             .query_all_raw(Statement::from_sql_and_values(
                 DbBackend::Sqlite,
-                "SELECT public_key, name, platform FROM device \
-                 WHERE device_id = 'peer-device'",
+                "SELECT public_key, name, platform, confirmed, pending_since \
+                 FROM device WHERE device_id = 'peer-device'",
                 [],
             ))
             .await
@@ -1127,6 +1182,11 @@ mod tests {
         assert_eq!(name.as_deref(), Some("Handy"));
         let platform: Option<String> = rows[0].try_get_by_index(2).unwrap();
         assert_eq!(platform.as_deref(), Some("android"));
+        // Noch nicht bestätigt: erst der SAS-Abgleich gibt das Gerät frei.
+        let confirmed: bool = rows[0].try_get_by_index(3).unwrap();
+        assert!(!confirmed, "Kopplung startet unbestätigt");
+        let pending: Option<i64> = rows[0].try_get_by_index(4).unwrap();
+        assert!(pending.is_some(), "pending_since gesetzt");
         // Die Antwort trägt die eigenen Labels (`app` ist im Test `None`, also
         // kein `pairing-completed`-Event).
         assert_eq!(response.device_id.len(), 36, "eigene Geräte-ID");
@@ -1321,6 +1381,62 @@ mod tests {
         let error =
             peer.digest(digest_request()).await.unwrap_err().to_string();
         assert!(error.contains("403"), "{error}");
+    }
+
+    /// Noch nicht bestätigtes Gerät wird abgewiesen (403).
+    #[tokio::test]
+    async fn unconfirmed_client_is_forbidden() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        allow_unconfirmed(&server_db, "client-device", &client_id.fingerprint)
+            .await;
+        let (addr, server_id) =
+            start_server(server_db, temp_dir("server"), None).await;
+
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
+        let error =
+            peer.digest(digest_request()).await.unwrap_err().to_string();
+        assert!(error.contains("403"), "{error}");
+    }
+
+    /// Der guardete Upsert ist kein stiller No-op: ein abweichender Pin wird als
+    /// Fehler gemeldet statt als Erfolg (Race hinter dem Vorfilter).
+    #[tokio::test]
+    async fn guarded_upsert_reports_a_rejected_write() {
+        let db = setup().await;
+        db.execute_unprepared(
+            "INSERT INTO device \
+               (device_id, public_key, is_local, local_seq, revoked, confirmed) \
+             VALUES ('peer-device', 'fremd-fp', 0, 0, 0, 1)",
+        )
+        .await
+        .unwrap();
+
+        let error = upsert_pending_peer(
+            &db,
+            "peer-device",
+            "neuer-fp",
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("Zertifikat"), "{error}");
+
+        // Der bestehende Pin bleibt unangetastet.
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "SELECT public_key FROM device WHERE device_id = 'peer-device'",
+                [],
+            ))
+            .await
+            .unwrap();
+        let pinned: Option<String> = rows[0].try_get_by_index(0).unwrap();
+        assert_eq!(pinned.as_deref(), Some("fremd-fp"));
     }
 
     /// Entkoppeltes Gerät wird abgewiesen (403).

@@ -1,7 +1,14 @@
 import { mount, flushPromises } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
-import { acceptPairing, beginPairing, onPairingCompleted, pairQrPng } from 'src/api/sync';
+import {
+  acceptPairing,
+  beginPairing,
+  cancelPairing,
+  confirmPairing,
+  onPairingCompleted,
+  pairQrPng,
+} from 'src/api/sync';
 import { Notify } from 'quasar';
 import type * as Quasar from 'quasar';
 import PairDialog from '../PairDialog.vue';
@@ -13,6 +20,8 @@ vi.mock('src/api/sync', () => ({
   pairQrPng: vi.fn(),
   acceptPairing: vi.fn(),
   onPairingCompleted: vi.fn(),
+  confirmPairing: vi.fn(),
+  cancelPairing: vi.fn(),
 }));
 
 vi.mock('quasar', async (importOriginal) => ({
@@ -47,6 +56,8 @@ describe('PairDialog', () => {
     vi.mocked(beginPairing).mockReset();
     vi.mocked(pairQrPng).mockReset();
     vi.mocked(onPairingCompleted).mockReset();
+    vi.mocked(confirmPairing).mockReset().mockResolvedValue();
+    vi.mocked(cancelPairing).mockReset().mockResolvedValue();
     vi.mocked(Notify.create).mockClear();
   });
 
@@ -56,8 +67,9 @@ describe('PairDialog', () => {
       deviceId: 'd1',
       name: null,
       platform: null,
-      fingerprint: null,
+      fingerprint: 'fp-peer',
       sas: '482731',
+      confirmed: false,
     });
     const wrapper = mountDialog();
 
@@ -68,6 +80,49 @@ describe('PairDialog', () => {
     expect(wrapper.text()).toContain('482731');
     expect(wrapper.text()).toContain('Code stimmt');
     expect(wrapper.emitted('paired')).toHaveLength(1);
+  });
+
+  it('confirms the pairing via the command before closing', async () => {
+    vi.mocked(invoke).mockResolvedValue('ironthread://pair?host=1.2.3.4');
+    vi.mocked(acceptPairing).mockResolvedValue({
+      deviceId: 'd1',
+      name: null,
+      platform: null,
+      fingerprint: 'fp-peer',
+      sas: '482731',
+      confirmed: false,
+    });
+    const wrapper = mountDialog();
+    await clickScan(wrapper);
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Code stimmt')!
+      .trigger('click');
+    await flushPromises();
+
+    expect(confirmPairing).toHaveBeenCalledWith('d1', 'fp-peer');
+    expect(cancelPairing).not.toHaveBeenCalled();
+  });
+
+  it('cancels the pending pairing when the dialog is closed', async () => {
+    vi.mocked(invoke).mockResolvedValue('ironthread://pair?host=1.2.3.4');
+    vi.mocked(acceptPairing).mockResolvedValue({
+      deviceId: 'd1',
+      name: null,
+      platform: null,
+      fingerprint: 'fp-peer',
+      sas: '482731',
+      confirmed: false,
+    });
+    const wrapper = mountDialog();
+    await clickScan(wrapper);
+
+    await wrapper.setProps({ modelValue: false });
+    await flushPromises();
+
+    expect(cancelPairing).toHaveBeenCalledWith('d1');
+    expect(confirmPairing).not.toHaveBeenCalled();
   });
 
   it('shows no error when the scan was cancelled', async () => {
@@ -98,6 +153,7 @@ describe('PairDialog', () => {
           name: string | null;
           platform: string | null;
           sas: string;
+          fingerprint: string;
         }) => void)
       | undefined;
     const unlisten = vi.fn();
@@ -118,7 +174,13 @@ describe('PairDialog', () => {
       .trigger('click');
     await flushPromises();
 
-    completed?.({ deviceId: 'd2', name: 'Nähgerät', platform: null, sas: '48-2731' });
+    completed?.({
+      deviceId: 'd2',
+      name: 'Nähgerät',
+      platform: null,
+      sas: '48-2731',
+      fingerprint: 'fp-x',
+    });
     await flushPromises();
     expect(wrapper.text()).not.toContain('482731');
     expect(wrapper.text()).not.toContain('Nähgerät wurde gekoppelt');

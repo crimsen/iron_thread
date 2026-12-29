@@ -66,6 +66,8 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import {
   acceptPairing,
+  cancelPairing,
+  confirmPairing,
   onPairingCompleted,
   onPairingDeeplink,
   takePendingPairing,
@@ -97,7 +99,7 @@ onMounted(async () => {
   const pending = takePendingPairing();
   const stopCompleted = await onPairingCompleted((pairing) => {
     code.value = null;
-    pairedDevice.value = { ...pairing, fingerprint: null };
+    pairedDevice.value = { ...pairing, confirmed: false };
   });
   if (stopped) stopCompleted();
   else unlistenCompleted = stopCompleted;
@@ -124,12 +126,23 @@ onUnmounted(() => {
 
 function discard() {
   if (!busy.value) {
+    const deviceId = pairedDevice.value?.deviceId;
+    if (deviceId) void cancelPairing(deviceId).catch(() => {});
     code.value = null;
     pairedDevice.value = null;
   }
 }
 
-function confirmCode() {
+async function confirmCode() {
+  const target = pairedDevice.value;
+  if (target) {
+    try {
+      await confirmPairing(target.deviceId, target.fingerprint ?? '');
+    } catch {
+      $q.notify({ type: 'negative', message: t('settings.pairing.confirmFailed') });
+      return;
+    }
+  }
   code.value = null;
   pairedDevice.value = null;
 }

@@ -1,7 +1,8 @@
 //! Tauri-Commands für Sync + Kopplung (#31).
 //!
 //! - `device_fingerprint`: eigene Geräte-ID (Fingerprint des Zertifikats).
-//! - `sync_serve` / `sync_with`: HTTPS-Server starten bzw. Sitzung gegen einen Peer.
+//! - `sync_serve` / `sync_device`: HTTPS-Server starten bzw. Sitzung gegen ein
+//!   gekoppeltes Gerät.
 //! - `pair_begin` (QR anzeigen) / `pair_accept` (QR scannen): Kopplung.
 //! - `list_paired_devices` / `unpair`: die Allowlist verwalten.
 
@@ -47,6 +48,8 @@ pub struct PairedDevice {
     pub fingerprint: Option<String>,
     /// Nur direkt nach der Kopplung gesetzt (zum Abgleichen).
     pub sas: Option<String>,
+    /// `false`, solange der SAS noch nicht bestätigt wurde (Kopplung offen).
+    pub confirmed: bool,
 }
 
 /// QR-Inhalt + Anzeige-Infos für die Kopplung.
@@ -204,6 +207,9 @@ pub async fn start_runtime(
     let server = app.state::<SyncServer>();
     let pairing_state = app.state::<PairingState>();
     let discovery = app.state::<DiscoveryState>();
+    if let Err(e) = cleanup_stale_pairings(&db_state.db).await {
+        log::warn!("stale pairing cleanup failed: {e}");
+    }
     ensure_server(app, &db_state, &server, &pairing_state, &discovery).await?;
     let dir = data_dir(app)?;
     let identity = identity::load_or_create(&dir)?;
@@ -234,49 +240,7 @@ pub async fn sync_serve(
     ensure_server(&app, &db_state, &server, &pairing_state, &discovery).await
 }
 
-/// Führt eine Sitzung gegen einen Peer aus (gepinntes Zertifikat).
-#[tauri::command]
-pub async fn sync_with(
-    app: AppHandle,
-    db_state: State<'_, DbState>,
-    addr: String,
-    fingerprint: String,
-) -> Result<session::SessionReport, MyError> {
-    let paired = Device::find()
-        .filter(device::Column::PublicKey.eq(&fingerprint))
-        .filter(device::Column::IsLocal.eq(false))
-        .filter(device::Column::Revoked.eq(false))
-        .one(&db_state.db)
-        .await?;
-    if let (Some(device), Some(runtime)) =
-        (paired, app.try_state::<Arc<SyncRuntime>>())
-    {
-        return runtime
-            .sync_now(&device.device_id, Some(&addr), Some(&fingerprint))
-            .await;
-    }
-    let dir = data_dir(&app)?;
-    let sock: std::net::SocketAddr = addr
-        .parse()
-        .map_err(|_| MyError::Validation(format!("bad address {addr}")))?;
-    let peer = http::HttpPeer::new(
-        &identity::load_or_create(&dir)?,
-        &fingerprint,
-        sock,
-    )?;
-    let report =
-        session::run_session(&peer, &db_state.db, &dir, &fingerprint).await?;
-    if report.data_changed() {
-        app.state::<SyncServer>().1.data_changed(Some(&app));
-    }
-    Ok(report)
-}
-
-/// Synchronisiert mit einem gekoppelten Gerät über dessen gespeicherte Adresse.
-///
-/// Die Adresse stammt aus der Kopplung (Scan) oder wird per mDNS aufgefrischt.
-/// Fehlt sie (nur „QR anzeigen" gekoppelt, noch nicht im Netz gesehen), schlägt
-/// der Aufruf mit einem Hinweis fehl.
+/// Führt eine Sitzung gegen ein gekoppeltes Gerät über die Runtime aus.
 #[tauri::command]
 pub async fn sync_device(
     db_state: State<'_, DbState>,
@@ -287,6 +251,14 @@ pub async fn sync_device(
         .one(&db_state.db)
         .await?
         .ok_or_else(|| MyError::Validation("unbekanntes Gerät".into()))?;
+    // Erst nach dem SAS-Abgleich nutzbar; sonst könnte der Sync vor der
+    // Bestätigung starten.
+    if !device.confirmed {
+        return Err(MyError::Validation(
+            "Gerät ist noch nicht bestätigt — Sicherheitscode abgleichen"
+                .into(),
+        ));
+    }
     // Läuft über die Runtime: gleicher `session_lock` und Status/Event wie der
     // automatische Sync (fehlende Adresse meldet dabei `offline`).
     runtime
@@ -317,6 +289,7 @@ pub async fn list_paired_devices(
         identity::load_or_create(&data_dir(&app)?)?.fingerprint;
     let rows = Device::find()
         .filter(device::Column::IsLocal.eq(false))
+        .filter(device::Column::Revoked.eq(false))
         .all(&db_state.db)
         .await?;
     Ok(rows
@@ -336,6 +309,7 @@ fn paired_device(d: device::Model, our_fingerprint: &str) -> PairedDevice {
         name: d.name,
         platform: d.platform,
         fingerprint: d.public_key,
+        confirmed: d.confirmed,
     }
 }
 
@@ -357,6 +331,100 @@ async fn forget_device(
         DbBackend::Sqlite,
         "DELETE FROM device WHERE device_id = ? AND is_local = 0",
         [Value::from(device_id)],
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Bestätigt eine Kopplung nach dem SAS-Abgleich: das Gerät wird nutzbar und ein
+/// Sync wird angestoßen.
+///
+/// Bindet die Freigabe an das im SAS verglichene Zertifikat (`fingerprint`), damit
+/// ein Rennen keine Zeile mit fremdem Zertifikat bestätigen kann.
+#[tauri::command]
+pub async fn confirm_pairing(
+    db_state: State<'_, DbState>,
+    runtime: State<'_, Arc<SyncRuntime>>,
+    device_id: String,
+    fingerprint: String,
+) -> Result<(), MyError> {
+    confirm_device(&db_state.db, &device_id, &fingerprint).await?;
+    runtime.trigger_all();
+    Ok(())
+}
+
+/// Verwirft eine noch offene Kopplung (nur unbestätigte Zeilen).
+#[tauri::command]
+pub async fn cancel_pairing(
+    db_state: State<'_, DbState>,
+    device_id: String,
+) -> Result<(), MyError> {
+    cancel_pending_device(&db_state.db, &device_id).await
+}
+
+/// Setzt die SAS-Freigabe (nie für die eigene Zeile). Muss genau eine Zeile
+/// treffen — sonst ist die Kopplung nicht mehr offen (oder das Zertifikat passt
+/// nicht) und wird als Fehler gemeldet.
+async fn confirm_device(
+    db: &DatabaseConnection,
+    device_id: &str,
+    fingerprint: &str,
+) -> Result<(), MyError> {
+    let result = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "UPDATE device SET confirmed = 1, pending_since = NULL \
+             WHERE device_id = ? AND is_local = 0 AND public_key = ?",
+            [Value::from(device_id), Value::from(fingerprint)],
+        ))
+        .await?;
+    if result.rows_affected() != 1 {
+        return Err(MyError::Validation(
+            "Die Kopplung ist nicht mehr offen — bitte erneut koppeln".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Löscht eine noch nicht bestätigte Gegenstelle (nie eine bestätigte).
+async fn cancel_pending_device(
+    db: &DatabaseConnection,
+    device_id: &str,
+) -> Result<(), MyError> {
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Sqlite,
+        "DELETE FROM device \
+         WHERE device_id = ? AND is_local = 0 AND confirmed = 0",
+        [Value::from(device_id)],
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Entfernt alle offenen (unbestätigten) Kopplungen — beim Beginn einer neuen.
+async fn clear_unconfirmed_peers(
+    db: &DatabaseConnection,
+) -> Result<(), MyError> {
+    db.execute_raw(Statement::from_string(
+        DbBackend::Sqlite,
+        "DELETE FROM device WHERE is_local = 0 AND confirmed = 0".to_owned(),
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Räumt beim Start offene Kopplungen auf, deren Gegenstelle nie bestätigt hat
+/// (älter als das Gültigkeitsfenster eines Kopplungs-Tokens).
+pub(crate) async fn cleanup_stale_pairings(
+    db: &DatabaseConnection,
+) -> Result<(), MyError> {
+    let cutoff = crate::sync::now_ms() - pairing::TOKEN_TTL_MS;
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Sqlite,
+        "DELETE FROM device \
+         WHERE is_local = 0 AND confirmed = 0 \
+           AND pending_since IS NOT NULL AND pending_since < ?",
+        [Value::from(cutoff)],
     ))
     .await?;
     Ok(())
@@ -427,6 +495,8 @@ pub async fn pair_begin(
     pairing_state: State<'_, PairingState>,
     discovery: State<'_, DiscoveryState>,
 ) -> Result<PairingTicket, MyError> {
+    // Eine neue Kopplung ersetzt offene, noch nicht bestätigte Kopplungen.
+    clear_unconfirmed_peers(&db_state.db).await?;
     let info =
         ensure_server(&app, &db_state, &server, &pairing_state, &discovery)
             .await?;
@@ -512,7 +582,9 @@ pub async fn pair_accept(
     )
     .await?;
 
-    // Frisch gekoppelt: gleich eine Sitzung anstoßen (Status kommt als Event).
+    // Der Auto-Sync läuft bereits; dieser Anstoß hilft den übrigen Geräten.
+    // Das gerade gekoppelte Gerät wird erst nach der SAS-Bestätigung gesynct
+    // (unbestätigte Peers überspringt die Runtime).
     runtime.trigger_all();
 
     Ok(PairedDevice {
@@ -521,6 +593,8 @@ pub async fn pair_accept(
         platform: platform.map(str::to_string),
         fingerprint: Some(payload.fingerprint),
         sas: Some(response.sas),
+        // Frisch gekoppelt: erst der SAS-Abgleich gibt das Gerät frei.
+        confirmed: false,
     })
 }
 
@@ -543,25 +617,15 @@ async fn remember_paired_device(
     {
         return Err(MyError::Validation(message.to_string()));
     }
-    db.execute_raw(Statement::from_sql_and_values(
-        DbBackend::Sqlite,
-        "INSERT INTO device \
-           (device_id, public_key, address, name, platform, is_local, local_seq, revoked) \
-         VALUES (?, ?, ?, ?, ?, 0, 0, 0) \
-         ON CONFLICT(device_id) DO UPDATE SET \
-           address = excluded.address, \
-           name = COALESCE(name, excluded.name), \
-           platform = COALESCE(excluded.platform, platform)",
-        [
-            Value::from(device_id),
-            Value::from(fingerprint),
-            Value::from(address),
-            name.map_or(Value::String(None), Value::from),
-            platform.map_or(Value::String(None), Value::from),
-        ],
-    ))
-    .await?;
-    Ok(())
+    http::upsert_pending_peer(
+        db,
+        device_id,
+        fingerprint,
+        Some(address),
+        name,
+        platform,
+    )
+    .await
 }
 
 /// Erzeugt aus dem QR-Inhalt ein PNG als Data-URL (für die Anzeige).
@@ -741,5 +805,199 @@ mod tests {
             Device::find_by_id(local).one(&db).await.unwrap().is_some(),
             "eigene Zeile bleibt"
         );
+    }
+
+    /// Zustand der SAS-Freigabe einer Gerätezeile: `(confirmed, pending_since)`.
+    async fn confirmation(
+        db: &DatabaseConnection,
+        device_id: &str,
+    ) -> (bool, Option<i64>) {
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "SELECT confirmed, pending_since FROM device WHERE device_id = ?",
+                [Value::from(device_id)],
+            ))
+            .await
+            .unwrap();
+        let row = rows.first().expect("device row");
+        (
+            row.try_get_by_index(0).unwrap(),
+            row.try_get_by_index(1).unwrap(),
+        )
+    }
+
+    /// Koppeln beginnt unbestätigt; erst `confirm_device` macht das Gerät nutzbar.
+    #[tokio::test]
+    async fn pairing_starts_unconfirmed_and_confirm_enables_it() {
+        let db = test_db().await;
+        remember_paired_device(
+            &db,
+            "did-1",
+            "fp-1",
+            "192.168.1.5:42719",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let (confirmed, pending) = confirmation(&db, "did-1").await;
+        assert!(!confirmed, "noch nicht bestätigt");
+        assert!(pending.is_some(), "pending_since gesetzt");
+
+        confirm_device(&db, "did-1", "fp-1").await.unwrap();
+        let (confirmed, pending) = confirmation(&db, "did-1").await;
+        assert!(confirmed);
+        assert_eq!(pending, None);
+    }
+
+    /// Ein erneutes Koppeln setzt eine bereits bestätigte Zeile nicht zurück.
+    #[tokio::test]
+    async fn repeated_pair_keeps_a_confirmed_peer_confirmed() {
+        let db = test_db().await;
+        remember_paired_device(
+            &db,
+            "did-1",
+            "fp-1",
+            "192.168.1.5:42719",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        confirm_device(&db, "did-1", "fp-1").await.unwrap();
+        remember_paired_device(
+            &db,
+            "did-1",
+            "fp-1",
+            "192.168.1.7:42719",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+        let (confirmed, pending) = confirmation(&db, "did-1").await;
+        assert!(confirmed, "Freigabe bleibt nach erneutem Koppeln");
+        assert_eq!(pending, None);
+        assert_eq!(
+            pin(&db, "did-1").await.1.as_deref(),
+            Some("192.168.1.7:42719"),
+            "Adresse wird aufgefrischt"
+        );
+    }
+
+    /// `cancel_pairing` löscht nur unbestätigte Zeilen, nie bestätigte.
+    #[tokio::test]
+    async fn cancel_removes_only_unconfirmed_peers() {
+        let db = test_db().await;
+        remember_paired_device(&db, "pending", "fp-1", "a", None, None)
+            .await
+            .unwrap();
+        remember_paired_device(&db, "confirmed", "fp-2", "b", None, None)
+            .await
+            .unwrap();
+        confirm_device(&db, "confirmed", "fp-2").await.unwrap();
+
+        cancel_pending_device(&db, "pending").await.unwrap();
+        cancel_pending_device(&db, "confirmed").await.unwrap();
+
+        assert!(Device::find_by_id("pending")
+            .one(&db)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(Device::find_by_id("confirmed")
+            .one(&db)
+            .await
+            .unwrap()
+            .is_some());
+    }
+
+    /// Abgelaufene offene Kopplungen räumt der Start auf, frische nicht.
+    #[tokio::test]
+    async fn cleanup_removes_stale_unconfirmed_peers() {
+        let db = test_db().await;
+        remember_paired_device(&db, "stale", "fp-1", "a", None, None)
+            .await
+            .unwrap();
+        remember_paired_device(&db, "fresh", "fp-2", "b", None, None)
+            .await
+            .unwrap();
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "UPDATE device SET pending_since = ? WHERE device_id = 'stale'",
+            [Value::from(
+                crate::sync::now_ms() - pairing::TOKEN_TTL_MS - 1,
+            )],
+        ))
+        .await
+        .unwrap();
+
+        cleanup_stale_pairings(&db).await.unwrap();
+
+        assert!(Device::find_by_id("stale")
+            .one(&db)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(Device::find_by_id("fresh")
+            .one(&db)
+            .await
+            .unwrap()
+            .is_some());
+    }
+
+    /// Der eindeutige Index lehnt eine zweite Zeile mit demselben Zertifikat ab.
+    #[tokio::test]
+    async fn unique_fingerprint_index_rejects_a_second_device() {
+        let db = test_db().await;
+        remember_paired_device(&db, "did-1", "fp-1", "a", None, None)
+            .await
+            .unwrap();
+        let result = db
+            .execute_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "INSERT INTO device \
+                   (device_id, public_key, is_local, local_seq, revoked, confirmed) \
+                 VALUES (?, ?, 0, 0, 0, 0)",
+                [Value::from("did-2"), Value::from("fp-1")],
+            ))
+            .await;
+        assert!(result.is_err(), "doppeltes Zertifikat wird abgelehnt");
+        assert!(Device::find_by_id("did-2")
+            .one(&db)
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    /// Die Freigabe ist an das im SAS verglichene Zertifikat gebunden: ein
+    /// abweichendes Zertifikat bestätigt nichts und meldet einen Fehler.
+    #[tokio::test]
+    async fn confirm_refuses_a_mismatched_fingerprint() {
+        let db = test_db().await;
+        remember_paired_device(&db, "did-1", "fp-1", "a", None, None)
+            .await
+            .unwrap();
+
+        let error = confirm_device(&db, "did-1", "fremd-fp").await.unwrap_err();
+        assert!(error.to_string().contains("nicht mehr offen"), "{error}");
+        let (confirmed, pending) = confirmation(&db, "did-1").await;
+        assert!(!confirmed, "keine Freigabe bei falschem Zertifikat");
+        assert!(pending.is_some(), "Zeile bleibt offen");
+    }
+
+    /// Eine bereits verworfene Kopplung wird als Fehler gemeldet, nicht als Erfolg.
+    #[tokio::test]
+    async fn confirm_reports_a_discarded_pairing() {
+        let db = test_db().await;
+        remember_paired_device(&db, "did-1", "fp-1", "a", None, None)
+            .await
+            .unwrap();
+        cancel_pending_device(&db, "did-1").await.unwrap();
+
+        let error = confirm_device(&db, "did-1", "fp-1").await.unwrap_err();
+        assert!(error.to_string().contains("nicht mehr offen"), "{error}");
     }
 }

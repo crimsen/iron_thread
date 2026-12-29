@@ -36,6 +36,10 @@ pub struct Model {
     pub revoked: bool,
     pub address: Option<String>,
     pub platform: Option<String>,
+    /// SAS-Freigabe: nur bestätigte Peers (`confirmed = 1`) sind nutzbar.
+    pub confirmed: bool,
+    /// Zeitpunkt der Kopplung bei noch unbestätigten Peers (Aufräumen nach TTL).
+    pub pending_since: Option<i64>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -49,6 +53,8 @@ pub enum Column {
     Revoked,
     Address,
     Platform,
+    Confirmed,
+    PendingSince,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -79,6 +85,8 @@ impl ColumnTrait for Column {
             Self::Revoked => ColumnType::Boolean.def(),
             Self::Address => ColumnType::String(StringLen::None).def().null(),
             Self::Platform => ColumnType::String(StringLen::None).def().null(),
+            Self::Confirmed => ColumnType::Boolean.def(),
+            Self::PendingSince => ColumnType::BigInteger.def().null(),
         }
     }
 }

@@ -96,7 +96,14 @@ mod tests {
         migration::Migrator::up(&db, Some(BEFORE_REKEY))
             .await
             .unwrap();
-        crate::database::ensure_local_device(&db).await.unwrap();
+        // Bestand ohne die späteren `device`-Spalten (`confirmed`): die lokale
+        // Zeile per Roh-SQL anlegen, sonst liest die Entity eine fehlende Spalte.
+        db.execute_unprepared(
+            "INSERT INTO device (device_id, is_local, local_seq, revoked) \
+             VALUES ('local-device', 1, 0, 0)",
+        )
+        .await
+        .unwrap();
 
         let old = preset_id(&db, "cotton").await.unwrap();
         let uid = preset_uid("cotton");
