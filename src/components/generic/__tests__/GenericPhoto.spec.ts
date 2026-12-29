@@ -18,8 +18,22 @@ import GenericPhoto from 'src/components/generic/GenericPhoto.vue';
 import { Notify } from 'quasar';
 import { convertFileSrc } from '@tauri-apps/api/core';
 
-const { desktop, invoke, openPath, notify, shareFile } = vi.hoisted(() => ({
+const {
+  desktop,
+  mobile,
+  pickFiles,
+  pickImageToDisk,
+  takePhotoToDisk,
+  invoke,
+  openPath,
+  notify,
+  shareFile,
+} = vi.hoisted(() => ({
   desktop: vi.fn(() => false),
+  mobile: vi.fn(() => false),
+  pickFiles: vi.fn(),
+  pickImageToDisk: vi.fn(),
+  takePhotoToDisk: vi.fn(),
   invoke: vi.fn(),
   openPath: vi.fn(),
   notify: vi.fn(),
@@ -31,16 +45,20 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke,
 }));
 vi.mock('@tauri-apps/plugin-opener', () => ({ openPath }));
-vi.mock('src/utils/nativeDesktop', () => ({ isNativeDesktop: desktop }));
+vi.mock('src/utils/nativeDesktop', () => ({ isNativeDesktop: desktop, isNativeMobile: mobile }));
 vi.mock('src/utils', () => ({
-  pickImageToDisk: vi.fn(),
+  pickImageToDisk,
   shareFile,
-  takePhotoToDisk: vi.fn(),
+  takePhotoToDisk,
 }));
 vi.mock('quasar', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   Notify: { create: notify },
 }));
+
+/** q-file-Stub, der die native `pickFiles`-Methode nachbildet. */
+const qFileStub = { name: 'QFile', template: '<input type="file" />', methods: { pickFiles } };
+const photoStubs = { 'q-file': qFileStub };
 
 const createMockFile = (name = 'test.jpg', type = 'image/jpeg'): File => {
   const blob = new Blob(['mock-image-content'], { type });
@@ -56,6 +74,9 @@ describe('GenericPhoto.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     desktop.mockReturnValue(false);
+    mobile.mockReturnValue(false);
+    pickImageToDisk.mockResolvedValue(null);
+    takePhotoToDisk.mockResolvedValue(null);
     invoke.mockResolvedValue('/saved/copy.jpg');
     originalCreateObjectURL = URL.createObjectURL;
     originalRevokeObjectURL = URL.revokeObjectURL;
@@ -150,6 +171,46 @@ describe('GenericPhoto.vue', () => {
     });
     // Der Teilen-Button bleibt verfügbar, der Löschen-Button (negativ) nicht.
     expect(wrapper.html()).not.toContain('glass-bg-negative');
+  });
+
+  // ── Nativer Picker vs. Web-Input ─────────────────────────
+
+  it('öffnet auf Desktop den Galerie-Input direkt und nutzt nicht den nativen Picker', async () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: null },
+      global: { stubs: photoStubs },
+    });
+
+    await wrapper.find('q-btn[icon="photo_library"]').trigger('click');
+
+    expect(pickFiles).toHaveBeenCalledTimes(1);
+    expect(pickImageToDisk).not.toHaveBeenCalled();
+  });
+
+  it('öffnet auf Desktop den Kamera-Input direkt und nutzt nicht die native Kamera', async () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: null },
+      global: { stubs: photoStubs },
+    });
+
+    await wrapper.find('q-btn[icon="photo_camera"]').trigger('click');
+
+    expect(pickFiles).toHaveBeenCalledTimes(1);
+    expect(takePhotoToDisk).not.toHaveBeenCalled();
+  });
+
+  it('nutzt mobil zuerst den nativen Galerie-Picker', async () => {
+    mobile.mockReturnValue(true);
+    pickImageToDisk.mockResolvedValue('/app/fabric/picked.jpg');
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: null },
+      global: { stubs: photoStubs },
+    });
+
+    await wrapper.find('q-btn[icon="photo_library"]').trigger('click');
+
+    expect(pickImageToDisk).toHaveBeenCalledWith('fabric', expect.any(Function));
+    expect(pickFiles).not.toHaveBeenCalled();
   });
 
   // ── Lokale Vorschau bei Dateiauswahl ─────────────────────

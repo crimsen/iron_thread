@@ -126,10 +126,12 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { openPath } from '@tauri-apps/plugin-opener';
 import { Notify } from 'quasar';
 import { pickImageToDisk, shareFile, takePhotoToDisk } from 'src/utils';
-import { isNativeDesktop } from 'src/utils/nativeDesktop';
+import { isNativeDesktop, isNativeMobile } from 'src/utils/nativeDesktop';
 
 const { t } = useI18n();
 const isDesktop = isNativeDesktop();
+/** Native camera/gallery plugins exist only in the Tauri mobile app. */
+const useNativePicker = isNativeMobile();
 
 const modelValue = defineModel<string[]>({ required: true });
 
@@ -214,6 +216,11 @@ const saveCopy = async (source?: string) => {
 };
 
 const triggerGallery = async () => {
+  if (!useNativePicker) {
+    // Must open the input synchronously: an await would drop the user activation.
+    galleryInputRef.value?.pickFiles();
+    return;
+  }
   let tempIndex = -1;
   const path = await pickImageToDisk(props.subdir, (temp) => {
     capturedPaths.value.push(temp);
@@ -237,6 +244,11 @@ const triggerGallery = async () => {
 
 /** Take a photo with the native camera (falls back to the file input). */
 const triggerTakePhoto = async () => {
+  if (!useNativePicker) {
+    // Must open the input synchronously: an await would drop the user activation.
+    cameraInputRef.value?.pickFiles();
+    return;
+  }
   let tempIndex = -1;
   const path = await takePhotoToDisk(props.subdir, (temp) => {
     capturedPaths.value.push(temp);
