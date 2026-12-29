@@ -268,9 +268,7 @@ const applyCode = async (code: string) => {
   // sofort verwerfen — sonst bleibt eine offene Zeile bis zum nächsten Start.
   if (!open.value) {
     if (paired.pendingSince != null)
-      void cancelPairing(paired.deviceId, paired.fingerprint, paired.pendingSince).catch(
-        () => {},
-      );
+      void cancelPairing(paired.deviceId, paired.fingerprint, paired.pendingSince).catch(() => {});
     return;
   }
   pairingCompleted.value = {

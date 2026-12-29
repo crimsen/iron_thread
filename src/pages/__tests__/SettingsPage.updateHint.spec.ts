@@ -10,8 +10,8 @@ import { mount, flushPromises } from '@vue/test-utils';
 import type * as Quasar from 'quasar';
 import SettingsPage from 'src/pages/SettingsPage.vue';
 
-const { notify, checkUpdateHint, openUrl, getVersion, DOWNLOAD_URL, invoke, isTauri } =
-  vi.hoisted(() => ({
+const { notify, checkUpdateHint, openUrl, getVersion, DOWNLOAD_URL, invoke, isTauri } = vi.hoisted(
+  () => ({
     notify: vi.fn(),
     checkUpdateHint: vi.fn(),
     openUrl: vi.fn(),
@@ -19,7 +19,8 @@ const { notify, checkUpdateHint, openUrl, getVersion, DOWNLOAD_URL, invoke, isTa
     DOWNLOAD_URL: 'https://github.com/crimsen/iron_thread/releases',
     invoke: vi.fn(),
     isTauri: vi.fn(() => true),
-  }));
+  }),
+);
 
 vi.mock('quasar', async (importOriginal) => ({
   ...(await importOriginal<typeof Quasar>()),

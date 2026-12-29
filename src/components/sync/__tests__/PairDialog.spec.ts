@@ -221,9 +221,7 @@ describe('PairDialog', () => {
   });
 
   it('closes the QR display when pairing completes so the global SAS dialog can take over', async () => {
-    let completed:
-      | ((pairing: PairingCompleted) => void)
-      | undefined;
+    let completed: ((pairing: PairingCompleted) => void) | undefined;
     const unlisten = vi.fn();
     vi.mocked(beginPairing).mockResolvedValue({
       payload: 'pair payload',
