@@ -507,6 +507,13 @@ pub async fn pair_begin(
     let port = info.addr.rsplit(':').next().unwrap_or("0").to_string();
     let ip = pairing::lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
     let addr = format!("{ip}:{port}");
+    // Weitere erreichbare Interfaces (z. B. WLAN + Bridge) mitgeben, damit der
+    // Scanner ausweichen kann, wenn die bevorzugte Adresse nicht erreichbar ist.
+    let addrs: Vec<String> = pairing::lan_ip_candidates()
+        .into_iter()
+        .map(|candidate| format!("{candidate}:{port}"))
+        .filter(|candidate| candidate != &addr)
+        .collect();
     let our_id = crate::sync::local_device_id(&db_state.db).await?;
     let (name, platform) =
         crate::sync::local_device_labels(&db_state.db).await?;
@@ -515,6 +522,7 @@ pub async fn pair_begin(
         fingerprint: info.fingerprint.clone(),
         token,
         addr: addr.clone(),
+        addrs,
         name,
         platform,
     });
@@ -541,19 +549,29 @@ pub async fn pair_accept(
     let (our_name, our_platform) =
         crate::sync::local_device_labels(&db_state.db).await?;
 
-    let sock: std::net::SocketAddr = payload.addr.parse().map_err(|_| {
-        MyError::Validation(format!("bad address {}", payload.addr))
-    })?;
-    let peer = http::HttpPeer::new(&our_identity, &payload.fingerprint, sock)?;
-    let response = peer
-        .pair(
-            &payload.token,
-            &our_id,
-            &our_fingerprint,
-            our_name.as_deref(),
-            our_platform.as_deref(),
-        )
-        .await?;
+    // Erst die bevorzugte (auch für Alt-Clients einzige) Adresse, dann die
+    // weiteren Kandidaten — bis eine Verbindung steht.
+    let candidates: Vec<String> = std::iter::once(payload.addr.clone())
+        .chain(payload.addrs.iter().cloned())
+        .collect();
+    let (response, used_addr) = pairing::try_addrs(&candidates, |addr| {
+        let identity = &our_identity;
+        let fingerprint = payload.fingerprint.as_str();
+        let token = payload.token.as_str();
+        let our_id = our_id.as_str();
+        let our_fingerprint = our_fingerprint.as_str();
+        let our_name = our_name.as_deref();
+        let our_platform = our_platform.as_deref();
+        async move {
+            let sock: std::net::SocketAddr = addr.parse().map_err(|_| {
+                MyError::Validation(format!("bad address {addr}"))
+            })?;
+            let peer = http::HttpPeer::new(identity, fingerprint, sock)?;
+            peer.pair(token, our_id, our_fingerprint, our_name, our_platform)
+                .await
+        }
+    })
+    .await?;
     if let Some(error) = response.error {
         return Err(MyError::Validation(error));
     }
@@ -576,7 +594,7 @@ pub async fn pair_accept(
         &db_state.db,
         &payload.device_id,
         &payload.fingerprint,
-        &payload.addr,
+        &used_addr,
         name,
         platform,
     )

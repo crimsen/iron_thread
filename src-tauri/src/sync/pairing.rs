@@ -15,7 +15,13 @@ pub struct PairPayload {
     pub device_id: String,
     pub fingerprint: String,
     pub token: String,
+    /// Bevorzugte Adresse — von Scannern älterer Versionen genutzt (und dort
+    /// die einzige).
     pub addr: String,
+    /// Weitere Adresskandidaten (ohne `addr`), bevorzugte zuerst. Ältere
+    /// Scanner ignorieren dieses Feld; neue probieren es erst, wenn `addr`
+    /// nicht erreichbar ist (z. B. mehrfach vernetzte Hosts).
+    pub addrs: Vec<String>,
     /// Anzeige-Labels des Anzeigenden (fehlen in Codes älterer Versionen).
     pub name: Option<String>,
     pub platform: Option<String>,
@@ -31,6 +37,9 @@ pub fn build_payload(p: &PairPayload) -> String {
     query.append_pair("fp", &p.fingerprint);
     query.append_pair("tok", &p.token);
     query.append_pair("addr", &p.addr);
+    if !p.addrs.is_empty() {
+        query.append_pair("addrs", &p.addrs.join(","));
+    }
     if let Some(name) = &p.name {
         query.append_pair("name", name);
     }
@@ -54,6 +63,7 @@ pub fn parse_payload(text: &str) -> Result<PairPayload, MyError> {
     let mut fingerprint = None;
     let mut token = None;
     let mut addr = None;
+    let mut addrs = Vec::new();
     let mut name = None;
     let mut platform = None;
     for (key, value) in url::form_urlencoded::parse(rest.as_bytes()) {
@@ -63,6 +73,13 @@ pub fn parse_payload(text: &str) -> Result<PairPayload, MyError> {
             "fp" => fingerprint = Some(decode()),
             "tok" => token = Some(decode()),
             "addr" => addr = Some(decode()),
+            "addrs" => {
+                addrs = decode()
+                    .split(',')
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
             "name" => name = Some(decode()),
             "platform" => platform = Some(decode()),
             _ => {}
@@ -73,6 +90,7 @@ pub fn parse_payload(text: &str) -> Result<PairPayload, MyError> {
         fingerprint: fingerprint.ok_or_else(|| missing("fp"))?,
         token: token.ok_or_else(|| missing("tok"))?,
         addr: addr.ok_or_else(|| missing("addr"))?,
+        addrs,
         name,
         platform,
     })
@@ -124,14 +142,13 @@ fn is_vpn_interface(name: &str) -> bool {
         .any(|prefix| name.starts_with(prefix))
 }
 
-/// Wählt die LAN-Adresse aus `(ifname, addr)`-Paaren.
-///
-/// Nur IPv4, ohne Loopback und Link-Local; VPN/Tunnel werden übersprungen.
-/// `en*`/`wlan*`/`eth*` gewinnen, sonst der erste brauchbare Vorschlag.
-pub fn select_lan_ip(
+/// Sortiert Kandidaten: `en*`/`wlan*`/`eth*` zuerst, Rest danach; nur
+/// brauchbares IPv4 (ohne Loopback/Link-Local/VPN) kommt durch.
+fn rank_lan_ips(
     candidates: impl IntoIterator<Item = (String, std::net::IpAddr)>,
-) -> Option<std::net::IpAddr> {
-    let mut fallback = None;
+) -> Vec<std::net::IpAddr> {
+    let mut preferred = Vec::new();
+    let mut fallback = Vec::new();
     for (name, ip) in candidates {
         let std::net::IpAddr::V4(v4) = ip else {
             continue;
@@ -144,11 +161,35 @@ pub fn select_lan_ip(
             || lower.starts_with("wlan")
             || lower.starts_with("eth")
         {
-            return Some(ip);
+            preferred.push(ip);
+        } else {
+            fallback.push(ip);
         }
-        fallback.get_or_insert(ip);
     }
-    fallback
+    preferred.extend(fallback);
+    preferred
+}
+
+/// Wählt die LAN-Adresse aus `(ifname, addr)`-Paaren.
+///
+/// Nur IPv4, ohne Loopback und Link-Local; VPN/Tunnel werden übersprungen.
+/// `en*`/`wlan*`/`eth*` gewinnen, sonst der erste brauchbare Vorschlag.
+pub fn select_lan_ip(
+    candidates: impl IntoIterator<Item = (String, std::net::IpAddr)>,
+) -> Option<std::net::IpAddr> {
+    rank_lan_ips(candidates).into_iter().next()
+}
+
+/// Alle brauchbaren LAN-Adressen in Bevorzugungsreihenfolge (`select_lan_ip`
+/// liefert jeweils die erste). Mehrere Interfaces (z. B. WLAN + Bridge) ergeben
+/// so mehrere Kandidaten statt nur einer.
+pub fn lan_ip_candidates() -> Vec<std::net::IpAddr> {
+    rank_lan_ips(
+        if_addrs::get_if_addrs()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|i| (i.name, i.addr.ip())),
+    )
 }
 
 /// Beste bekannte LAN-Adresse (bevorzugt das WLAN-Interface, nicht VPN).
@@ -166,6 +207,33 @@ pub fn lan_ip() -> Option<String> {
     socket.local_addr().ok().map(|a| a.ip().to_string())
 }
 
+/// Probiert Adresskandidaten der Reihe nach und liefert das erste Ergebnis
+/// samt der tatsächlich benutzten Adresse.
+///
+/// Nur „nicht erreichbar" (`Offline`) fällt durch — ein echter Protokollfehler
+/// bricht sofort ab. Erst wenn alle Kandidaten scheitern, kommt der letzte
+/// Offline-Fehler zurück.
+pub async fn try_addrs<T, F, Fut>(
+    addrs: &[String],
+    connect: F,
+) -> Result<(T, String), MyError>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Result<T, MyError>>,
+{
+    let mut last = None;
+    for addr in addrs {
+        match connect(addr.clone()).await {
+            Ok(value) => return Ok((value, addr.clone())),
+            Err(e @ MyError::Offline(_)) => last = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| {
+        MyError::Validation("Pairing-Code ohne Adresse".into())
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,10 +245,85 @@ mod tests {
             fingerprint: "abc123".to_string(),
             token: "tok-1".to_string(),
             addr: "192.168.1.5:40000".to_string(),
+            addrs: Vec::new(),
             name: None,
             platform: None,
         };
         assert_eq!(parse_payload(&build_payload(&p)).unwrap(), p);
+    }
+
+    /// Zusätzliche Adressen überleben Formatierung + Parsen; `addr` bleibt das
+    /// erste Feld, damit ältere Scanner weiter funktionieren.
+    #[test]
+    fn payload_round_trip_with_alternate_addrs() {
+        let p = PairPayload {
+            device_id: "did-1".to_string(),
+            fingerprint: "abc123".to_string(),
+            token: "tok-1".to_string(),
+            addr: "192.168.5.231:42719".to_string(),
+            addrs: vec![
+                "192.168.124.1:42719".to_string(),
+                "10.0.0.7:42719".to_string(),
+            ],
+            name: None,
+            platform: None,
+        };
+        let code = build_payload(&p);
+        let parsed = parse_payload(&code).unwrap();
+        assert_eq!(parsed, p);
+        assert_eq!(parsed.addrs.len(), 2);
+        assert_eq!(parsed.addrs[0], "192.168.124.1:42719");
+    }
+
+    /// Kein Kandidat: das Feld entfällt (der Code bleibt schlank).
+    #[test]
+    fn build_payload_omits_empty_addrs() {
+        let p = PairPayload {
+            device_id: "did-1".to_string(),
+            fingerprint: "abc123".to_string(),
+            token: "tok-1".to_string(),
+            addr: "192.168.1.5:40000".to_string(),
+            addrs: Vec::new(),
+            name: None,
+            platform: None,
+        };
+        assert!(!build_payload(&p).contains("addrs="));
+    }
+
+    #[tokio::test]
+    async fn try_addrs_falls_through_unreachable_candidates() {
+        let addrs = vec!["10.0.0.1:1".to_string(), "10.0.0.2:2".to_string()];
+        let (value, used) = try_addrs(&addrs, |addr| async move {
+            if addr == "10.0.0.1:1" {
+                Err(MyError::Offline("refused".into()))
+            } else {
+                Ok(addr.to_string())
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(value, "10.0.0.2:2");
+        assert_eq!(used, "10.0.0.2:2");
+    }
+
+    /// Erst wenn alle Kandidaten unerreichbar sind, kommt der Fehler zurück;
+    /// ein echter Protokollfehler bricht dagegen sofort ab.
+    #[tokio::test]
+    async fn try_addrs_reports_failure_only_after_all_candidates() {
+        let err = try_addrs(
+            &["10.0.0.1:1".to_string(), "10.0.0.2:2".to_string()],
+            |_| async { Err::<(), _>(MyError::Offline("refused".into())) },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, MyError::Offline(_)));
+
+        let err = try_addrs(&["10.0.0.1:1".to_string()], |_| async {
+            Err::<(), _>(MyError::Validation("bad token".into()))
+        })
+        .await
+        .unwrap_err();
+        assert!(matches!(err, MyError::Validation(_)));
     }
 
     /// Sonderzeichen im Namen überleben die Kodierung (`&`, `=`, Leerzeichen).
@@ -191,6 +334,7 @@ mod tests {
             fingerprint: "abc123".to_string(),
             token: "tok-1".to_string(),
             addr: "192.168.1.5:40000".to_string(),
+            addrs: Vec::new(),
             name: Some("Tim's Näh & Strick = 2".to_string()),
             platform: Some("linux".to_string()),
         };
@@ -209,6 +353,7 @@ mod tests {
         .unwrap();
         assert_eq!(payload.name, None);
         assert_eq!(payload.platform, None);
+        assert!(payload.addrs.is_empty());
     }
 
     #[test]
