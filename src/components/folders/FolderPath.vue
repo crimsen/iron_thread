@@ -13,10 +13,14 @@ import { folderTrail } from './folderTrail';
 const props = defineProps<{ scope: FolderScope; folderId: string | null; enabled: boolean }>();
 const store = useFolderStore();
 const path = computed(() =>
-  folderTrail(store.folders[props.scope] ?? [], props.folderId).map((folder) => folder.name).join(' › '),
+  folderTrail(store.folders[props.scope] ?? [], props.folderId)
+    .map((folder) => folder.name)
+    .join(' › '),
 );
 </script>
 
 <style scoped>
-.folder-path { color: var(--it-text-muted); }
+.folder-path {
+  color: var(--it-text-muted);
+}
 </style>

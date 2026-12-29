@@ -34,7 +34,11 @@
         <div v-else-if="error" class="column items-center text-negative">
           <q-icon name="warning" size="48px" />
           <div class="q-mt-sm text-caption">{{ t('patterns.failedPdf') }}</div>
-          <q-btn class="glass-btn glass-text border-radius-all q-mt-sm" :label="t('common.retry')" @click="reload" />
+          <q-btn
+            class="glass-btn glass-text border-radius-all q-mt-sm"
+            :label="t('common.retry')"
+            @click="reload"
+          />
         </div>
 
         <!-- PDF embed viewer -->

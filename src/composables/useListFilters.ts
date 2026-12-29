@@ -34,15 +34,18 @@ export function useListFilters(scope: ListFilterKey) {
   };
 
   watch([search, onlyUnfiled, categories], persist, { deep: true });
-  watch(() => settings.rememberFilters, (enabled) => {
-    if (enabled) persist();
-    else {
-      reset();
-      const { [scope]: _discarded, ...listFilters } = settings.listFilters;
-      applySettings({ listFilters });
-      void saveSettings({ ...settingsState });
-    }
-  });
+  watch(
+    () => settings.rememberFilters,
+    (enabled) => {
+      if (enabled) persist();
+      else {
+        reset();
+        const { [scope]: _discarded, ...listFilters } = settings.listFilters;
+        applySettings({ listFilters });
+        void saveSettings({ ...settingsState });
+      }
+    },
+  );
   onBeforeUnmount(() => {
     if (!settings.rememberFilters) reset();
   });

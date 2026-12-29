@@ -12,7 +12,11 @@
       />
     </q-card-section>
     <q-card-section class="q-pt-none">
-      <div v-if="loading && devices.length === 0" class="row items-center q-gutter-sm" role="status">
+      <div
+        v-if="loading && devices.length === 0"
+        class="row items-center q-gutter-sm"
+        role="status"
+      >
         <q-spinner size="20px" />
         <span>{{ t('common.loading') }}</span>
       </div>
@@ -34,9 +38,20 @@
                 {{ t('settings.pairedDevices.online') }}
               </span>
             </q-item-label>
-            <q-item-label v-if="deviceCaption(device)" caption class="paired-id">{{ deviceCaption(device) }}</q-item-label>
-            <div v-if="statusText(device.deviceId)" class="sync-status" role="status" aria-live="polite">
-              <q-spinner v-if="syncStatuses.get(device.deviceId)?.state === 'running'" size="16px" class="q-mr-xs" />
+            <q-item-label v-if="deviceCaption(device)" caption class="paired-id">{{
+              deviceCaption(device)
+            }}</q-item-label>
+            <div
+              v-if="statusText(device.deviceId)"
+              class="sync-status"
+              role="status"
+              aria-live="polite"
+            >
+              <q-spinner
+                v-if="syncStatuses.get(device.deviceId)?.state === 'running'"
+                size="16px"
+                class="q-mr-xs"
+              />
               {{ statusText(device.deviceId) }}
             </div>
             <div class="device-actions row items-center q-gutter-xs">
@@ -44,8 +59,8 @@
                 class="glass-btn glass-text border-radius-all"
                 no-caps
                 icon="sync"
-                 :label="syncActionLabel(device.deviceId)"
-                 :aria-label="syncActionLabel(device.deviceId)"
+                :label="syncActionLabel(device.deviceId)"
+                :aria-label="syncActionLabel(device.deviceId)"
                 :loading="syncingDeviceIds.has(device.deviceId)"
                 :disable="loading || syncingDeviceIds.has(device.deviceId)"
                 @click="syncDeviceNow(device.deviceId)"
@@ -56,7 +71,10 @@
                 icon="edit"
                 :aria-label="t('settings.pairedDevices.rename')"
                 :disable="loading || syncingDeviceIds.has(device.deviceId)"
-                @click="renameTarget = device; renameValue = device.name || ''"
+                @click="
+                  renameTarget = device;
+                  renameValue = device.name || '';
+                "
               />
               <q-btn
                 flat
@@ -88,9 +106,18 @@
         <q-card-section class="text-subtitle1 text-weight-bold">
           {{ t('settings.pairedDevices.removeTitle') }}
         </q-card-section>
-        <q-card-section>{{ t('settings.pairedDevices.removePrompt', { name: removeTarget ? deviceTitle(removeTarget) : '' }) }}</q-card-section>
+        <q-card-section>{{
+          t('settings.pairedDevices.removePrompt', {
+            name: removeTarget ? deviceTitle(removeTarget) : '',
+          })
+        }}</q-card-section>
         <q-card-actions align="right">
-          <q-btn class="glass-btn glass-text border-radius-all" no-caps :label="t('common.cancel')" @click="confirmOpen = false" />
+          <q-btn
+            class="glass-btn glass-text border-radius-all"
+            no-caps
+            :label="t('common.cancel')"
+            @click="confirmOpen = false"
+          />
           <q-btn
             class="glass-btn glass-bg-negative glass-text border-radius-all"
             no-caps
@@ -102,15 +129,39 @@
       </q-card>
     </q-dialog>
     <q-dialog v-model="renameOpen">
-      <q-card class="glass border-radius-all" role="dialog" aria-modal="true" aria-labelledby="rename-title">
-        <q-card-section id="rename-title" class="text-subtitle1 text-weight-bold">{{ t('settings.pairedDevices.renameTitle') }}</q-card-section>
+      <q-card
+        class="glass border-radius-all"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="rename-title"
+      >
+        <q-card-section id="rename-title" class="text-subtitle1 text-weight-bold">{{
+          t('settings.pairedDevices.renameTitle')
+        }}</q-card-section>
         <q-card-section>
           <div class="q-mb-sm">{{ t('settings.pairedDevices.renamePrompt') }}</div>
-          <q-input v-model="renameValue" outlined dense autofocus :aria-label="t('settings.pairedDevices.renameTitle')" />
+          <q-input
+            v-model="renameValue"
+            outlined
+            dense
+            autofocus
+            :aria-label="t('settings.pairedDevices.renameTitle')"
+          />
         </q-card-section>
         <q-card-actions align="right">
-          <q-btn class="glass-btn glass-text border-radius-all" no-caps :label="t('common.cancel')" @click="renameOpen = false" />
-          <q-btn class="glass-btn glass-bg-primary glass-text border-radius-all" no-caps :label="t('common.save')" :loading="renaming" @click="saveDeviceName" />
+          <q-btn
+            class="glass-btn glass-text border-radius-all"
+            no-caps
+            :label="t('common.cancel')"
+            @click="renameOpen = false"
+          />
+          <q-btn
+            class="glass-btn glass-bg-primary glass-text border-radius-all"
+            no-caps
+            :label="t('common.save')"
+            :loading="renaming"
+            @click="saveDeviceName"
+          />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -121,7 +172,19 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Notify } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { discoverPeers, listPairedDevices, onPairingCompleted, onSyncStatus, renameDevice, syncDevice, syncStatus, unpair, type DeviceSyncStatus, type DiscoveredDevice, type PairedDevice } from 'src/api/sync';
+import {
+  discoverPeers,
+  listPairedDevices,
+  onPairingCompleted,
+  onSyncStatus,
+  renameDevice,
+  syncDevice,
+  syncStatus,
+  unpair,
+  type DeviceSyncStatus,
+  type DiscoveredDevice,
+  type PairedDevice,
+} from 'src/api/sync';
 import PairDialog from './PairDialog.vue';
 
 const { t } = useI18n();
@@ -144,13 +207,17 @@ const platformName = (platform: string | null) => {
 const deviceTitle = (device: PairedDevice) =>
   device.name?.trim() || platformName(device.platform) || t('settings.pairedDevices.unknownDevice');
 const deviceCaption = (device: PairedDevice) =>
-  device.name?.trim() ? platformName(device.platform)
-    : platformName(device.platform) ? ''
+  device.name?.trim()
+    ? platformName(device.platform)
+    : platformName(device.platform)
+      ? ''
       : `${device.deviceId.slice(0, 8)}…`;
 const devices = ref<PairedDevice[]>([]);
 const peers = ref<DiscoveredDevice[]>([]);
 const syncStatuses = ref(new Map<string, DeviceSyncStatus>());
-const onlineDeviceIds = computed(() => new Set(peers.value.filter((peer) => peer.paired).map((peer) => peer.deviceId)));
+const onlineDeviceIds = computed(
+  () => new Set(peers.value.filter((peer) => peer.paired).map((peer) => peer.deviceId)),
+);
 const unpairedPeers = computed(() => peers.value.filter((peer) => !peer.paired));
 const loading = ref(true);
 const removing = ref(false);
@@ -159,14 +226,18 @@ const renameTarget = ref<PairedDevice | null>(null);
 const renameValue = ref('');
 const renameOpen = computed({
   get: () => renameTarget.value !== null,
-  set: (open: boolean) => { if (!open) renameTarget.value = null; },
+  set: (open: boolean) => {
+    if (!open) renameTarget.value = null;
+  },
 });
 const syncingDeviceIds = ref(new Set<string>());
 const dialogOpen = ref(false);
 const removeTarget = ref<PairedDevice | null>(null);
 const confirmOpen = computed({
   get: () => removeTarget.value !== null,
-  set: (open: boolean) => { if (!open) removeTarget.value = null; },
+  set: (open: boolean) => {
+    if (!open) removeTarget.value = null;
+  },
 });
 
 let discoveryTimer: ReturnType<typeof setInterval> | undefined;
@@ -177,11 +248,16 @@ let stopped = false;
 const applySyncStatus = (status: DeviceSyncStatus) => {
   syncStatuses.value = new Map(syncStatuses.value).set(status.deviceId, status);
 };
-const syncActionLabel = (deviceId: string) => t(syncStatuses.value.get(deviceId)?.state === 'incomplete'
-  ? 'settings.pairedDevices.syncRetry' : 'settings.pairedDevices.syncNow');
-const incompleteText = (pending = 0) => pending > 0
-  ? t('settings.pairedDevices.syncPendingFiles', pending)
-  : t('settings.pairedDevices.syncIncomplete');
+const syncActionLabel = (deviceId: string) =>
+  t(
+    syncStatuses.value.get(deviceId)?.state === 'incomplete'
+      ? 'settings.pairedDevices.syncRetry'
+      : 'settings.pairedDevices.syncNow',
+  );
+const incompleteText = (pending = 0) =>
+  pending > 0
+    ? t('settings.pairedDevices.syncPendingFiles', pending)
+    : t('settings.pairedDevices.syncIncomplete');
 const statusText = (deviceId: string) => {
   const status = syncStatuses.value.get(deviceId);
   if (!status || status.state === 'idle') return '';
@@ -193,12 +269,14 @@ const statusText = (deviceId: string) => {
   if (status.state === 'ok') {
     if (status.lastSyncedAt === null) return t('settings.pairedDevices.neverSynced');
     const minutes = Math.max(0, Math.floor((Date.now() - status.lastSyncedAt) / 60000));
-    const elapsed = minutes < 60
-      ? t('settings.pairedDevices.minutesAgo', { count: minutes })
-      : t('settings.pairedDevices.hoursAgo', { count: Math.floor(minutes / 60) });
-    const result = status.applied > 0 || status.sent > 0
-      ? t('settings.pairedDevices.syncedChanges')
-      : t('settings.pairedDevices.upToDate');
+    const elapsed =
+      minutes < 60
+        ? t('settings.pairedDevices.minutesAgo', { count: minutes })
+        : t('settings.pairedDevices.hoursAgo', { count: Math.floor(minutes / 60) });
+    const result =
+      status.applied > 0 || status.sent > 0
+        ? t('settings.pairedDevices.syncedChanges')
+        : t('settings.pairedDevices.upToDate');
     return `${result} · ${elapsed}`;
   }
   return '';
@@ -248,9 +326,10 @@ const syncDeviceNow = async (deviceId: string) => {
     } else {
       Notify.create({
         type: 'positive',
-        message: report.applied > 0 || report.sent > 0
-          ? t('settings.pairedDevices.syncedChanges')
-          : t('settings.pairedDevices.upToDate'),
+        message:
+          report.applied > 0 || report.sent > 0
+            ? t('settings.pairedDevices.syncedChanges')
+            : t('settings.pairedDevices.upToDate'),
       });
     }
   } catch {

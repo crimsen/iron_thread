@@ -16,26 +16,49 @@
       :absolute="true"
     />
 
-    <div v-if="!projectStore.isLoading || projectStore.projects.length > 0" class="column folder-list-content" :class="{ 'folders-enabled': settings.foldersEnabled }">
-      <FolderNavigation v-if="settings.foldersEnabled" v-model="currentFolderId" scope="project" :enabled="true" />
-      <ListToolbar v-model="search" :filters-enabled="settings.foldersEnabled" :active-filter-count="Number(settings.foldersEnabled && !currentFolderId && onlyUnfiled)">
+    <div
+      v-if="!projectStore.isLoading || projectStore.projects.length > 0"
+      class="column folder-list-content"
+      :class="{ 'folders-enabled': settings.foldersEnabled }"
+    >
+      <FolderNavigation
+        v-if="settings.foldersEnabled"
+        v-model="currentFolderId"
+        scope="project"
+        :enabled="true"
+      />
+      <ListToolbar
+        v-model="search"
+        :filters-enabled="settings.foldersEnabled"
+        :active-filter-count="Number(settings.foldersEnabled && !currentFolderId && onlyUnfiled)"
+      >
         <template #filters>
-          <q-checkbox v-if="settings.foldersEnabled" v-model="onlyUnfiled" :disable="!!currentFolderId" :label="t('folders.onlyUnfiled')" />
+          <q-checkbox
+            v-if="settings.foldersEnabled"
+            v-model="onlyUnfiled"
+            :disable="!!currentFolderId"
+            :label="t('folders.onlyUnfiled')"
+          />
         </template>
         <template #view>
-        <q-btn-toggle
-          v-model="view"
-          dense
-          flat
-          no-caps
-          toggle-color="primary"
-          :options="viewOptions"
-          :aria-label="t('list.view.label')"
-        />
+          <q-btn-toggle
+            v-model="view"
+            dense
+            flat
+            no-caps
+            toggle-color="primary"
+            :options="viewOptions"
+            :aria-label="t('list.view.label')"
+          />
         </template>
       </ListToolbar>
-      <div v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled" class="row q-px-sm q-pb-sm">
-        <q-chip dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">{{ t('folders.onlyUnfiled') }}</q-chip>
+      <div
+        v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled"
+        class="row q-px-sm q-pb-sm"
+      >
+        <q-chip dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">{{
+          t('folders.onlyUnfiled')
+        }}</q-chip>
       </div>
 
       <!-- Leerzustand -->
@@ -50,10 +73,7 @@
 
       <!-- Projekt-Karten im Raster (`card-grid`, auto-fill). -->
       <div v-else-if="settings.projectView === 'grid'" class="card-grid q-pa-sm">
-        <div
-          v-for="project in filteredProjects"
-          :key="project.id"
-        >
+        <div v-for="project in filteredProjects" :key="project.id">
           <ProjectCard
             :project="project"
             :selected="project.id === selectedId"
@@ -85,10 +105,19 @@
             <q-item-section>
               <q-item-label>{{ project.name }}</q-item-label>
               <q-item-label caption>{{ project.size }}</q-item-label>
-              <FolderPath scope="project" :folder-id="project.folderId" :enabled="settings.foldersEnabled" />
+              <FolderPath
+                scope="project"
+                :folder-id="project.folderId"
+                :enabled="settings.foldersEnabled"
+              />
             </q-item-section>
             <q-item-section side>
-              <FolderMoveAction scope="project" :id="project.id" :name="project.name" :enabled="settings.foldersEnabled" />
+              <FolderMoveAction
+                scope="project"
+                :id="project.id"
+                :name="project.name"
+                :enabled="settings.foldersEnabled"
+              />
             </q-item-section>
           </q-item>
         </q-list>
@@ -128,11 +157,16 @@ const { search, onlyUnfiled } = useListFilters('project');
 const currentFolderId = ref<string | null>(null);
 const filteredProjects = computed(() => {
   const query = search.value.trim().toLocaleLowerCase();
-  return projectStore.projects.filter((project) =>
-    (!settings.foldersEnabled || (project.folderId ?? null) === currentFolderId.value) &&
-    (!settings.foldersEnabled || !!currentFolderId.value || !onlyUnfiled.value || (project.folderId ?? null) === null) &&
-    [project.name, project.size?.toString(), project.totalCosts?.toString(), project.notes]
-      .some((value) => value?.toLocaleLowerCase().includes(query)),
+  return projectStore.projects.filter(
+    (project) =>
+      (!settings.foldersEnabled || (project.folderId ?? null) === currentFolderId.value) &&
+      (!settings.foldersEnabled ||
+        !!currentFolderId.value ||
+        !onlyUnfiled.value ||
+        (project.folderId ?? null) === null) &&
+      [project.name, project.size?.toString(), project.totalCosts?.toString(), project.notes].some(
+        (value) => value?.toLocaleLowerCase().includes(query),
+      ),
   );
 });
 

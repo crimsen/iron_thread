@@ -16,16 +16,23 @@
         <div class="text-subtitle1">{{ person.name || t('persons.unnamed') }}</div>
         <div class="text-caption text-muted">{{ summary }}</div>
         <div class="row items-center">
-          <FolderPath scope="person" :folder-id="person.folderId" :enabled="settings.foldersEnabled" />
-        </div>
-      </div></q-card-section
-    >
+          <FolderPath
+            scope="person"
+            :folder-id="person.folderId"
+            :enabled="settings.foldersEnabled"
+          />
+        </div></div
+    ></q-card-section>
     <!-- Fußzeile: Verschieben-Button rechts unten. -->
     <div v-if="settings.foldersEnabled" class="row items-center justify-end q-pa-xs">
-      <FolderMoveAction scope="person" :id="person.id" :name="person.name || '—'" :enabled="settings.foldersEnabled" />
+      <FolderMoveAction
+        scope="person"
+        :id="person.id"
+        :name="person.name || '—'"
+        :enabled="settings.foldersEnabled"
+      />
     </div>
-  </q-card
-  >
+  </q-card>
 </template>
 <script setup lang="ts">
 import { computed } from 'vue';

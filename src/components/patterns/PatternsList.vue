@@ -16,12 +16,30 @@ Loads patterns from the store and renders them as PatternCard components.
       :absolute="true"
     />
 
-    <div v-if="!patternStore.isLoading || patternStore.patterns.length > 0" class="column folder-list-content" :class="{ 'folders-enabled': settings.foldersEnabled }">
-      <FolderNavigation v-if="settings.foldersEnabled" v-model="currentFolderId" scope="pattern" :enabled="true" />
-      <ListToolbar v-model="search" :filters-enabled="true" :active-filter-count="activeFilterCount">
+    <div
+      v-if="!patternStore.isLoading || patternStore.patterns.length > 0"
+      class="column folder-list-content"
+      :class="{ 'folders-enabled': settings.foldersEnabled }"
+    >
+      <FolderNavigation
+        v-if="settings.foldersEnabled"
+        v-model="currentFolderId"
+        scope="pattern"
+        :enabled="true"
+      />
+      <ListToolbar
+        v-model="search"
+        :filters-enabled="true"
+        :active-filter-count="activeFilterCount"
+      >
         <template #filters>
           <div class="column q-gutter-sm">
-            <q-checkbox v-if="settings.foldersEnabled" v-model="onlyUnfiled" :disable="!!currentFolderId" :label="t('folders.onlyUnfiled')" />
+            <q-checkbox
+              v-if="settings.foldersEnabled"
+              v-model="onlyUnfiled"
+              :disable="!!currentFolderId"
+              :label="t('folders.onlyUnfiled')"
+            />
             <q-select
               v-for="axis in categoryAxes"
               :key="axis.id"
@@ -39,19 +57,25 @@ Loads patterns from the store and renders them as PatternCard components.
           </div>
         </template>
         <template #view>
-        <q-btn-toggle
-          v-model="view"
-          dense
-          flat
-          no-caps
-          toggle-color="primary"
-          :options="viewOptions"
-          :aria-label="t('list.view.label')"
-        />
+          <q-btn-toggle
+            v-model="view"
+            dense
+            flat
+            no-caps
+            toggle-color="primary"
+            :options="viewOptions"
+            :aria-label="t('list.view.label')"
+          />
         </template>
       </ListToolbar>
       <div v-if="activeFilters" class="row q-px-sm q-pb-sm q-gutter-xs">
-        <q-chip v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled" dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">
+        <q-chip
+          v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled"
+          dense
+          removable
+          class="glass-bg-primary"
+          @remove="onlyUnfiled = false"
+        >
           {{ t('folders.onlyUnfiled') }}
         </q-chip>
         <q-chip
@@ -62,7 +86,8 @@ Loads patterns from the store and renders them as PatternCard components.
           class="glass-bg-primary"
           @remove="removeFilter(filter.axis, filter.value)"
         >
-          {{ t(`categories.axes.${filter.axis}`) }} · {{ categoryValueLabel(filter.axis, filter.value) }}
+          {{ t(`categories.axes.${filter.axis}`) }} ·
+          {{ categoryValueLabel(filter.axis, filter.value) }}
         </q-chip>
       </div>
 
@@ -78,10 +103,7 @@ Loads patterns from the store and renders them as PatternCard components.
 
       <!-- Pattern-Karten im Raster (`card-grid`, auto-fill). -->
       <div v-else-if="settings.patternView === 'grid'" class="card-grid q-pa-sm">
-        <div
-          v-for="pattern in filteredPatterns"
-          :key="pattern.id"
-        >
+        <div v-for="pattern in filteredPatterns" :key="pattern.id">
           <PatternCard
             :pattern="pattern"
             :selected="pattern.id === selectedId"
@@ -112,10 +134,19 @@ Loads patterns from the store and renders them as PatternCard components.
             <q-item-section>
               <q-item-label>{{ pattern.name || '—' }}</q-item-label>
               <q-item-label caption>{{ pattern.designer }}</q-item-label>
-              <FolderPath scope="pattern" :folder-id="pattern.folderId" :enabled="settings.foldersEnabled" />
+              <FolderPath
+                scope="pattern"
+                :folder-id="pattern.folderId"
+                :enabled="settings.foldersEnabled"
+              />
             </q-item-section>
             <q-item-section side>
-              <FolderMoveAction scope="pattern" :id="pattern.id" :name="pattern.name || '—'" :enabled="settings.foldersEnabled" />
+              <FolderMoveAction
+                scope="pattern"
+                :id="pattern.id"
+                :name="pattern.name || '—'"
+                :enabled="settings.foldersEnabled"
+              />
             </q-item-section>
           </q-item>
         </q-list>
@@ -158,12 +189,14 @@ const { search, onlyUnfiled, categories: categoryFilters } = useListFilters('pat
 const currentFolderId = ref<string | null>(null);
 const categoryOptions = (axis: string) => {
   const presets = categoryAxes.find((item) => item.id === axis)?.values ?? [];
-  const values = [...new Set([
-    ...presets,
-    ...patternStore.patterns.flatMap((pattern) =>
-      pattern.categories.filter((tag) => tag.axis === axis).map((tag) => tag.value),
-    ),
-  ])];
+  const values = [
+    ...new Set([
+      ...presets,
+      ...patternStore.patterns.flatMap((pattern) =>
+        pattern.categories.filter((tag) => tag.axis === axis).map((tag) => tag.value),
+      ),
+    ]),
+  ];
   return values.map((value) => ({ label: categoryValueLabel(axis, value), value }));
 };
 const categoryValueLabel = (axis: string, value: string) =>
@@ -175,8 +208,10 @@ const activeCategoryFilters = computed(() =>
     (values ?? []).map((value) => ({ axis, value })),
   ),
 );
-const activeFilters = computed(() =>
-  activeCategoryFilters.value.length + Number(settings.foldersEnabled && !currentFolderId.value && onlyUnfiled.value),
+const activeFilters = computed(
+  () =>
+    activeCategoryFilters.value.length +
+    Number(settings.foldersEnabled && !currentFolderId.value && onlyUnfiled.value),
 );
 const activeFilterCount = computed(() => activeFilters.value);
 const removeFilter = (axis: string, value: string) => {
@@ -185,10 +220,19 @@ const removeFilter = (axis: string, value: string) => {
 const filteredPatterns = computed(() => {
   const query = search.value.trim().toLocaleLowerCase();
   return patternStore.patterns.filter((pattern) => {
-    if (settings.foldersEnabled && (pattern.folderId ?? null) !== currentFolderId.value) return false;
-    if (settings.foldersEnabled && !currentFolderId.value && onlyUnfiled.value && (pattern.folderId ?? null) !== null) return false;
-    const matchesCategories = Object.entries(categoryFilters).every(([axis, values]) =>
-      !values?.length || pattern.categories.some((tag) => tag.axis === axis && values.includes(tag.value)),
+    if (settings.foldersEnabled && (pattern.folderId ?? null) !== currentFolderId.value)
+      return false;
+    if (
+      settings.foldersEnabled &&
+      !currentFolderId.value &&
+      onlyUnfiled.value &&
+      (pattern.folderId ?? null) !== null
+    )
+      return false;
+    const matchesCategories = Object.entries(categoryFilters).every(
+      ([axis, values]) =>
+        !values?.length ||
+        pattern.categories.some((tag) => tag.axis === axis && values.includes(tag.value)),
     );
     if (!matchesCategories) return false;
     const fields: (string | null | undefined)[] = [

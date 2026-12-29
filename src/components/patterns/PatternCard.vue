@@ -41,7 +41,11 @@ preview action must not trigger selection.
       <div class="col pattern-card-details">
         <div class="pattern-card-fields">
           <div class="q-px-sm q-py-xs">
-            <FolderPath scope="pattern" :folder-id="pattern.folderId" :enabled="settings.foldersEnabled" />
+            <FolderPath
+              scope="pattern"
+              :folder-id="pattern.folderId"
+              :enabled="settings.foldersEnabled"
+            />
             <q-input readonly :modelValue="pattern.name || '—'" :label="t('fields.name')" />
             <div v-if="pattern.sizes && pattern.sizes.length > 0" class="q-mt-xs">
               <div class="text-caption text-muted">{{ t('fields.sizes') }}</div>

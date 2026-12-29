@@ -94,7 +94,11 @@ dialog; a delete button is available directly on each row.
         }}</span>
       </q-card-section>
       <q-card-actions align="right">
-        <q-btn class="glass-btn glass-text border-radius-all" :label="t('common.cancel')" v-close-popup />
+        <q-btn
+          class="glass-btn glass-text border-radius-all"
+          :label="t('common.cancel')"
+          v-close-popup
+        />
         <q-btn
           class="glass-btn glass-bg-negative glass-text border-radius-all"
           :label="t('common.delete')"

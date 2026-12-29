@@ -17,36 +17,59 @@
       :absolute="true"
     />
 
-    <div v-if="!fabricStore.isLoading || fabricStore.fabrics.length > 0" class="column folder-list-content" :class="{ 'folders-enabled': settings.foldersEnabled }">
-      <FolderNavigation v-if="settings.foldersEnabled" v-model="currentFolderId" scope="fabric" :enabled="true" />
-      <ListToolbar v-model="search" :filters-enabled="settings.foldersEnabled" :active-filter-count="Number(settings.foldersEnabled && !currentFolderId && onlyUnfiled)">
+    <div
+      v-if="!fabricStore.isLoading || fabricStore.fabrics.length > 0"
+      class="column folder-list-content"
+      :class="{ 'folders-enabled': settings.foldersEnabled }"
+    >
+      <FolderNavigation
+        v-if="settings.foldersEnabled"
+        v-model="currentFolderId"
+        scope="fabric"
+        :enabled="true"
+      />
+      <ListToolbar
+        v-model="search"
+        :filters-enabled="settings.foldersEnabled"
+        :active-filter-count="Number(settings.foldersEnabled && !currentFolderId && onlyUnfiled)"
+      >
         <template #filters>
-          <q-checkbox v-if="settings.foldersEnabled" v-model="onlyUnfiled" :disable="!!currentFolderId" :label="t('folders.onlyUnfiled')" />
+          <q-checkbox
+            v-if="settings.foldersEnabled"
+            v-model="onlyUnfiled"
+            :disable="!!currentFolderId"
+            :label="t('folders.onlyUnfiled')"
+          />
         </template>
         <template #view>
-        <q-btn-toggle
-          v-model="view"
-          dense
-          flat
-          no-caps
-          toggle-color="primary"
-          :options="viewOptions"
-          :aria-label="t('list.view.label')"
-        />
+          <q-btn-toggle
+            v-model="view"
+            dense
+            flat
+            no-caps
+            toggle-color="primary"
+            :options="viewOptions"
+            :aria-label="t('list.view.label')"
+          />
         </template>
         <template #trash>
-        <q-btn
-          flat
-          dense
-          no-caps
-          :icon="showHidden ? 'visibility_off' : 'delete_sweep'"
-          :label="showHidden ? t('fabrics.hideHidden') : t('fabrics.showHidden')"
-          @click="toggleHidden"
-        />
+          <q-btn
+            flat
+            dense
+            no-caps
+            :icon="showHidden ? 'visibility_off' : 'delete_sweep'"
+            :label="showHidden ? t('fabrics.hideHidden') : t('fabrics.showHidden')"
+            @click="toggleHidden"
+          />
         </template>
       </ListToolbar>
-      <div v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled" class="row q-px-sm q-pb-sm">
-        <q-chip dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">{{ t('folders.onlyUnfiled') }}</q-chip>
+      <div
+        v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled"
+        class="row q-px-sm q-pb-sm"
+      >
+        <q-chip dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">{{
+          t('folders.onlyUnfiled')
+        }}</q-chip>
       </div>
 
       <!-- Papierkorb: ausgeblendete Stoffe, die noch in Projekten verwendet werden -->
@@ -96,10 +119,7 @@
       <!-- Stoff-Karten im Raster. `card-grid` (auto-fill) hält die Karten lesbar,
            auch wenn Ordner-Baum und Drawer Platz nehmen. -->
       <div v-else-if="settings.fabricView === 'grid'" class="card-grid q-pa-sm">
-        <div
-          v-for="fabric in filteredFabrics"
-          :key="fabric.id ?? `fabric-${fabric.name}`"
-        >
+        <div v-for="fabric in filteredFabrics" :key="fabric.id ?? `fabric-${fabric.name}`">
           <FabricCard
             :fabric="fabric"
             :selected="fabric.id === selectedId"
@@ -131,10 +151,19 @@
             <q-item-section>
               <q-item-label>{{ fabric.name || '—' }}</q-item-label>
               <q-item-label caption>{{ fabricMeta(fabric) }}</q-item-label>
-              <FolderPath scope="fabric" :folder-id="fabric.folderId" :enabled="settings.foldersEnabled" />
+              <FolderPath
+                scope="fabric"
+                :folder-id="fabric.folderId"
+                :enabled="settings.foldersEnabled"
+              />
             </q-item-section>
             <q-item-section side>
-              <FolderMoveAction scope="fabric" :id="fabric.id" :name="fabric.name || '—'" :enabled="settings.foldersEnabled" />
+              <FolderMoveAction
+                scope="fabric"
+                :id="fabric.id"
+                :name="fabric.name || '—'"
+                :enabled="settings.foldersEnabled"
+              />
             </q-item-section>
           </q-item>
         </q-list>
@@ -180,19 +209,22 @@ const { search, onlyUnfiled } = useListFilters('fabric');
 const currentFolderId = ref<string | null>(null);
 const filteredFabrics = computed(() => {
   const query = search.value.trim().toLocaleLowerCase();
-  return fabricStore.fabrics.filter((fabric) =>
-    (!settings.foldersEnabled || (fabric.folderId ?? null) === currentFolderId.value) &&
-    (!settings.foldersEnabled || !!currentFolderId.value || !onlyUnfiled.value || (fabric.folderId ?? null) === null) &&
-    [
-      fabric.name,
-      fabric.producer,
-      fabric.length?.toString(),
-      fabric.width?.toString(),
-      fabric.costs?.toString(),
-      fabric.totalCosts?.toString(),
-      fabric.dateOfPurchase,
-    ]
-      .some((value) => value?.toLocaleLowerCase().includes(query)),
+  return fabricStore.fabrics.filter(
+    (fabric) =>
+      (!settings.foldersEnabled || (fabric.folderId ?? null) === currentFolderId.value) &&
+      (!settings.foldersEnabled ||
+        !!currentFolderId.value ||
+        !onlyUnfiled.value ||
+        (fabric.folderId ?? null) === null) &&
+      [
+        fabric.name,
+        fabric.producer,
+        fabric.length?.toString(),
+        fabric.width?.toString(),
+        fabric.costs?.toString(),
+        fabric.totalCosts?.toString(),
+        fabric.dateOfPurchase,
+      ].some((value) => value?.toLocaleLowerCase().includes(query)),
   );
 });
 

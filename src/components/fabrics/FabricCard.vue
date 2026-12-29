@@ -105,7 +105,11 @@
 
           <!-- Chips -->
           <div class="row q-px-sm q-py-xs q-gutter-xs">
-            <FolderPath scope="fabric" :folder-id="fabric.folderId" :enabled="settings.foldersEnabled" />
+            <FolderPath
+              scope="fabric"
+              :folder-id="fabric.folderId"
+              :enabled="settings.foldersEnabled"
+            />
             <q-chip
               v-if="fabric.costs != null"
               size="sm"

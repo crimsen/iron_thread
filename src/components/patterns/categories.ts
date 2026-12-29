@@ -25,8 +25,12 @@ export function categoryDisplayList(
   translate: (key: string) => string,
 ): Array<{ axis: string; value: string; label: string }> {
   return tags.map(({ axis, value }) => {
-    const presetValues = categoryAxes.find((item) => item.id === axis)?.values as readonly string[] | undefined;
-    const displayValue = presetValues?.includes(value) ? translate(`categories.values.${value}`) : value;
+    const presetValues = categoryAxes.find((item) => item.id === axis)?.values as
+      | readonly string[]
+      | undefined;
+    const displayValue = presetValues?.includes(value)
+      ? translate(`categories.values.${value}`)
+      : value;
     return {
       axis,
       value,

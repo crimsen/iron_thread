@@ -6,14 +6,33 @@
       :absolute="true"
     />
     <div class="folder-list-content" :class="{ 'folders-enabled': settings.foldersEnabled }">
-      <FolderNavigation v-if="settings.foldersEnabled" v-model="currentFolderId" scope="person" :enabled="true" />
-      <ListToolbar v-model="search" :filters-enabled="settings.foldersEnabled" :active-filter-count="Number(settings.foldersEnabled && !currentFolderId && onlyUnfiled)">
+      <FolderNavigation
+        v-if="settings.foldersEnabled"
+        v-model="currentFolderId"
+        scope="person"
+        :enabled="true"
+      />
+      <ListToolbar
+        v-model="search"
+        :filters-enabled="settings.foldersEnabled"
+        :active-filter-count="Number(settings.foldersEnabled && !currentFolderId && onlyUnfiled)"
+      >
         <template #filters>
-          <q-checkbox v-if="settings.foldersEnabled" v-model="onlyUnfiled" :disable="!!currentFolderId" :label="t('folders.onlyUnfiled')" />
+          <q-checkbox
+            v-if="settings.foldersEnabled"
+            v-model="onlyUnfiled"
+            :disable="!!currentFolderId"
+            :label="t('folders.onlyUnfiled')"
+          />
         </template>
       </ListToolbar>
-      <div v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled" class="row q-px-sm q-pb-sm">
-        <q-chip dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">{{ t('folders.onlyUnfiled') }}</q-chip>
+      <div
+        v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled"
+        class="row q-px-sm q-pb-sm"
+      >
+        <q-chip dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">{{
+          t('folders.onlyUnfiled')
+        }}</q-chip>
       </div>
       <div
         v-if="store.persons.length === 0 && !store.isLoading"
@@ -27,10 +46,7 @@
         <div class="text-muted">{{ t('list.noResults') }}</div>
       </div>
       <div v-else class="card-grid q-pa-sm">
-        <div
-          v-for="person in filteredPersons"
-          :key="person.id"
-        >
+        <div v-for="person in filteredPersons" :key="person.id">
           <PersonCard
             :person="person"
             :selected="person.id === selectedId"
@@ -61,11 +77,18 @@ const currentFolderId = ref<string | null>(null);
 const { search, onlyUnfiled } = useListFilters('person');
 const filteredPersons = computed(() => {
   const query = search.value.trim().toLocaleLowerCase();
-  return store.persons.filter((person) =>
-    (!settings.foldersEnabled || (person.folderId ?? null) === currentFolderId.value) &&
-    (!settings.foldersEnabled || !!currentFolderId.value || !onlyUnfiled.value || (person.folderId ?? null) === null) &&
-    [person.name, person.measurements?.height?.toString(), person.measurements?.bust?.toString()]
-      .some((value) => value?.toLocaleLowerCase().includes(query)),
+  return store.persons.filter(
+    (person) =>
+      (!settings.foldersEnabled || (person.folderId ?? null) === currentFolderId.value) &&
+      (!settings.foldersEnabled ||
+        !!currentFolderId.value ||
+        !onlyUnfiled.value ||
+        (person.folderId ?? null) === null) &&
+      [
+        person.name,
+        person.measurements?.height?.toString(),
+        person.measurements?.bust?.toString(),
+      ].some((value) => value?.toLocaleLowerCase().includes(query)),
   );
 });
 const root = ref<HTMLElement | null>(null);

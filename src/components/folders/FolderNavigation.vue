@@ -4,7 +4,9 @@
       <nav class="row items-center col folder-crumbs" :aria-label="t('folders.navigation')">
         <template v-for="(folder, index) in path" :key="folder?.id ?? 'root'">
           <q-btn
-            flat dense no-caps
+            flat
+            dense
+            no-caps
             :label="folder?.name ?? t('folders.all')"
             :aria-current="index === path.length - 1 ? 'page' : undefined"
             @click="currentFolderId = folder?.id ?? null"
@@ -20,15 +22,26 @@
           >
             <q-menu>
               <q-list dense>
-                <q-item clickable v-close-popup @click="rename(folder)"><q-item-section>{{ t('folders.rename') }}</q-item-section></q-item>
-                <q-item clickable v-close-popup @click="remove(folder)"><q-item-section>{{ t('folders.delete') }}</q-item-section></q-item>
+                <q-item clickable v-close-popup @click="rename(folder)"
+                  ><q-item-section>{{ t('folders.rename') }}</q-item-section></q-item
+                >
+                <q-item clickable v-close-popup @click="remove(folder)"
+                  ><q-item-section>{{ t('folders.delete') }}</q-item-section></q-item
+                >
               </q-list>
             </q-menu>
           </q-btn>
           <span v-if="index < path.length - 1" class="text-muted" aria-hidden="true">›</span>
         </template>
       </nav>
-      <q-btn flat round dense icon="create_new_folder" :aria-label="t('folders.create')" @click="create" />
+      <q-btn
+        flat
+        round
+        dense
+        icon="create_new_folder"
+        :aria-label="t('folders.create')"
+        @click="create"
+      />
     </div>
     <div v-if="$q.screen.gt.sm" class="folder-tree glass border-radius-all q-pa-sm">
       <q-list dense>
@@ -53,11 +66,23 @@
           <q-item-section avatar><q-icon name="folder" size="18px" /></q-item-section>
           <q-item-section>{{ folder.name }}</q-item-section>
           <q-item-section side>
-            <q-btn flat round dense size="sm" icon="more_vert" :aria-label="t('folders.actions', { name: folder.name })" @click.stop>
+            <q-btn
+              flat
+              round
+              dense
+              size="sm"
+              icon="more_vert"
+              :aria-label="t('folders.actions', { name: folder.name })"
+              @click.stop
+            >
               <q-menu>
                 <q-list dense>
-                  <q-item clickable v-close-popup @click="rename(folder)"><q-item-section>{{ t('folders.rename') }}</q-item-section></q-item>
-                  <q-item clickable v-close-popup @click="remove(folder)"><q-item-section>{{ t('folders.delete') }}</q-item-section></q-item>
+                  <q-item clickable v-close-popup @click="rename(folder)"
+                    ><q-item-section>{{ t('folders.rename') }}</q-item-section></q-item
+                  >
+                  <q-item clickable v-close-popup @click="remove(folder)"
+                    ><q-item-section>{{ t('folders.delete') }}</q-item-section></q-item
+                  >
                 </q-list>
               </q-menu>
             </q-btn>
@@ -66,15 +91,32 @@
       </q-list>
     </div>
     <q-list v-if="$q.screen.lt.md" dense class="mobile-subfolders q-px-sm q-pb-sm">
-      <q-item v-for="folder in children" :key="folder.id" clickable @click="currentFolderId = folder.id">
+      <q-item
+        v-for="folder in children"
+        :key="folder.id"
+        clickable
+        @click="currentFolderId = folder.id"
+      >
         <q-item-section avatar><q-icon name="folder" size="18px" /></q-item-section>
         <q-item-section>{{ folder.name }}</q-item-section>
         <q-item-section side>
-          <q-btn flat round dense size="sm" icon="more_vert" :aria-label="t('folders.actions', { name: folder.name })" @click.stop>
+          <q-btn
+            flat
+            round
+            dense
+            size="sm"
+            icon="more_vert"
+            :aria-label="t('folders.actions', { name: folder.name })"
+            @click.stop
+          >
             <q-menu>
               <q-list dense>
-                <q-item clickable v-close-popup @click="rename(folder)"><q-item-section>{{ t('folders.rename') }}</q-item-section></q-item>
-                <q-item clickable v-close-popup @click="remove(folder)"><q-item-section>{{ t('folders.delete') }}</q-item-section></q-item>
+                <q-item clickable v-close-popup @click="rename(folder)"
+                  ><q-item-section>{{ t('folders.rename') }}</q-item-section></q-item
+                >
+                <q-item clickable v-close-popup @click="remove(folder)"
+                  ><q-item-section>{{ t('folders.delete') }}</q-item-section></q-item
+                >
               </q-list>
             </q-menu>
           </q-btn>
@@ -153,13 +195,18 @@ watch(
   () => store.folderSnapshots[props.scope],
   (current, previous) => {
     const selected = currentFolderId.value;
-    if (!props.enabled || !current || !selected || current.some((folder) => folder.id === selected)) return;
+    if (!props.enabled || !current || !selected || current.some((folder) => folder.id === selected))
+      return;
     const priorPath = folderTrail(previous ?? [], selected);
-    currentFolderId.value = priorPath.reverse().find((parent) => current.some((folder) => folder.id === parent.id))?.id ?? null;
+    currentFolderId.value =
+      priorPath.reverse().find((parent) => current.some((folder) => folder.id === parent.id))?.id ??
+      null;
   },
   { immediate: true },
 );
-const children = computed(() => folders.value.filter((folder) => folder.parentId === currentFolderId.value));
+const children = computed(() =>
+  folders.value.filter((folder) => folder.parentId === currentFolderId.value),
+);
 const treeFolders = computed(() => {
   const result: Array<Folder & { depth: number }> = [];
   const append = (parentId: string | null, depth: number) => {
@@ -220,15 +267,26 @@ watch(dialogName, (name) => {
   if (name.trim()) dialogNameInvalid.value = false;
 });
 onBeforeMount(() => {
-  if (props.enabled) void store.loadFolders(props.scope).catch(() => {
-    Notify.create({ type: 'warning', message: t('folders.refreshFailed') });
-  });
+  if (props.enabled)
+    void store.loadFolders(props.scope).catch(() => {
+      Notify.create({ type: 'warning', message: t('folders.refreshFailed') });
+    });
 });
 </script>
 
 <style scoped>
-.folder-active { color: var(--it-nav-active-text); background: var(--it-surface-strong); }
-.folder-crumbs { min-width: 0; overflow-x: auto; }
-.folder-navigation { min-width: 0; }
-.folder-breadcrumb { min-width: 0; }
+.folder-active {
+  color: var(--it-nav-active-text);
+  background: var(--it-surface-strong);
+}
+.folder-crumbs {
+  min-width: 0;
+  overflow-x: auto;
+}
+.folder-navigation {
+  min-width: 0;
+}
+.folder-breadcrumb {
+  min-width: 0;
+}
 </style>

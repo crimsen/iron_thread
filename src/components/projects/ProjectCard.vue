@@ -35,7 +35,11 @@ Shows project details. A click (or Enter/Space) reports the project via
       <div class="col">
         <div class="row full-width justify-center">
           <div class="col-12 q-px-sm q-py-xs row items-center">
-            <FolderPath scope="project" :folder-id="project.folderId" :enabled="settings.foldersEnabled" />
+            <FolderPath
+              scope="project"
+              :folder-id="project.folderId"
+              :enabled="settings.foldersEnabled"
+            />
           </div>
         </div>
         <div class="project-card-fields">
@@ -67,7 +71,12 @@ Shows project details. A click (or Enter/Space) reports the project via
     </q-card-section>
     <!-- Fußzeile: Verschieben-Button rechts unten. -->
     <div v-if="settings.foldersEnabled" class="row items-center justify-end q-pa-xs">
-      <FolderMoveAction scope="project" :id="project.id" :name="project.name" :enabled="settings.foldersEnabled" />
+      <FolderMoveAction
+        scope="project"
+        :id="project.id"
+        :name="project.name"
+        :enabled="settings.foldersEnabled"
+      />
     </div>
   </q-card>
 </template>

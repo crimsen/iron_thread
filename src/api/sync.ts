@@ -56,8 +56,7 @@ export const syncStatus = (): Promise<DeviceSyncStatus[]> =>
   invoke<DeviceSyncStatus[]>('sync_status');
 export const onSyncStatus = (callback: (status: DeviceSyncStatus) => void) =>
   listen<DeviceSyncStatus>('sync-status', (event) => callback(event.payload));
-export const onDataChanged = (callback: () => void) =>
-  listen('data-changed', () => callback());
+export const onDataChanged = (callback: () => void) => listen('data-changed', () => callback());
 
 export const listPairedDevices = (): Promise<PairedDevice[]> =>
   invoke<PairedDevice[]>('list_paired_devices');

@@ -56,7 +56,9 @@
 }
 
 @media (min-width: 1440px) {
-  :root { --it-folder-tree-width: 17rem; }
+  :root {
+    --it-folder-tree-width: 17rem;
+  }
 }
 
 @media (min-width: 1024px) {

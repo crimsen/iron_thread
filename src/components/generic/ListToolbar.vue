@@ -19,7 +19,10 @@
       icon="filter_list"
       :aria-label="t('list.options')"
       @click="optionsOpen = true"
-    ><q-badge v-if="activeFilterCount" floating rounded color="primary">{{ activeFilterCount }}</q-badge></q-btn>
+      ><q-badge v-if="activeFilterCount" floating rounded color="primary">{{
+        activeFilterCount
+      }}</q-badge></q-btn
+    >
     <slot name="controls" />
   </div>
   <q-dialog v-model="optionsOpen" position="bottom">

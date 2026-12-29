@@ -50,12 +50,7 @@
 <script setup lang="ts">
 import { reactive } from 'vue';
 import { useI18n } from 'vue-i18n';
-import {
-  addCategory,
-  categoryAxes,
-  removeCategory,
-  type CategoryTag,
-} from './categories';
+import { addCategory, categoryAxes, removeCategory, type CategoryTag } from './categories';
 
 const props = defineProps<{ readonly?: boolean }>();
 const modelValue = defineModel<CategoryTag[]>({ required: true });
@@ -65,9 +60,13 @@ const customInputs = reactive<Record<string, string>>({});
 const isSelected = (axis: string, value: string) =>
   modelValue.value.some((tag) => tag.axis === axis && tag.value === value);
 const visiblePresetValues = (axis: string) =>
-  categoryAxes.find((item) => item.id === axis)?.values.filter((value) => !props.readonly || isSelected(axis, value)) ?? [];
+  categoryAxes
+    .find((item) => item.id === axis)
+    ?.values.filter((value) => !props.readonly || isSelected(axis, value)) ?? [];
 const customTags = (axis: string) => {
-  const presetValues = categoryAxes.find((item) => item.id === axis)?.values as readonly string[] | undefined;
+  const presetValues = categoryAxes.find((item) => item.id === axis)?.values as
+    | readonly string[]
+    | undefined;
   return modelValue.value.filter((tag) => tag.axis === axis && !presetValues?.includes(tag.value));
 };
 const toggle = (axis: string, value: string) => {
