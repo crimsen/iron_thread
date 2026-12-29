@@ -49,11 +49,12 @@ pub fn safe_media_path(data_dir: &Path, relative: &str) -> Option<PathBuf> {
 
 /// Die einzigen Unterverzeichnisse, in denen die App Medien ablegt
 /// (`saveFileToDisk`/`takePhotoToDisk`, `pattern`-PDFs, Personen-Fotos).
-const MEDIA_DIRS: [&str; 4] = ["fabric", "project", "pattern", "person"];
+const MEDIA_DIRS: [&str; 5] =
+    ["fabric", "project", "pattern", "person", "knowledge"];
 
 /// Ist `relative` ein Pfad, den die App selbst als Medium verwaltet?
 ///
-/// Nur `fabric/…`, `project/…`, `pattern/…` und `person/…` — nie
+/// Nur `fabric/…`, `project/…`, `pattern/…`, `person/…` und `knowledge/…` — nie
 /// `device-key.pem`, `device-cert.pem`, `device-id`, `iron_thread.db` oder
 /// Ausbrüche.
 pub fn is_managed_media_path(relative: &str) -> bool {
@@ -113,15 +114,39 @@ pub async fn referenced_media<C: ConnectionTrait>(
 
 /// Die referenzierten Pfade, die unter `data_dir` **fehlen** — also vom Peer
 /// angefordert werden müssen. Unerlaubte Pfade (aus der DB) werden verworfen.
-pub fn missing_media(data_dir: &Path, referenced: &[String]) -> Vec<String> {
-    referenced
-        .iter()
-        .filter(|rel| {
-            is_managed_media_path(rel)
-                && safe_media_path(data_dir, rel).is_some_and(|p| !p.is_file())
-        })
-        .cloned()
-        .collect()
+pub fn missing_media(
+    data_dir: &Path,
+    referenced: &[String],
+) -> Result<Vec<String>, MyError> {
+    let mut missing = Vec::new();
+    for relative in referenced.iter().filter(|path| is_managed_media_path(path))
+    {
+        let Some(path) = safe_media_path(data_dir, relative) else {
+            return Err(MyError::Validation(format!(
+                "unsafe media path {relative}"
+            )));
+        };
+        match std::fs::metadata(path) {
+            Ok(meta) if meta.is_file() => (),
+            Ok(_) => {
+                return Err(MyError::Validation(format!(
+                    "non-file media path {relative}"
+                )))
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(relative.clone())
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(missing)
+}
+
+pub async fn pending_media_count(
+    db: &sea_orm::DatabaseConnection,
+    dir: &Path,
+) -> Result<usize, MyError> {
+    Ok(missing_media(dir, &referenced_media(db).await?)?.len())
 }
 
 /// SHA-256 (hex) einer Datei.
@@ -156,6 +181,9 @@ pub fn store_media(
     let path = safe_media_path(data_dir, relative).ok_or_else(|| {
         MyError::Validation(format!("unsafe media path {relative}"))
     })?;
+    if crate::dtos::knowledge::is_knowledge_media(relative) {
+        crate::dtos::knowledge::validate_media_bytes(relative, bytes)?;
+    }
     if path.is_file() {
         // Nie überschreiben: gleicher Inhalt ist ein No-op, anderer ein Fehler.
         return if file_hash(&path)? == expected_hex {
@@ -200,6 +228,21 @@ mod tests {
         assert!(!verify_media(b"abc", "deadbeef"));
     }
 
+    #[test]
+    fn knowledge_sync_rejects_mismatched_media_even_with_a_valid_hash() {
+        let dir = std::env::temp_dir()
+            .join(format!("knowledge-sync-media-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = "knowledge/01234567-89ab-4cde-8f01-234567890abc.pdf";
+        let invalid = b"<html>not a PDF</html>";
+        assert!(store_media(&dir, path, invalid, &sha256_hex(invalid)).is_err());
+        assert!(!dir.join(path).exists());
+        let pdf = b"%PDF-1.4\nknowledge fixture\n%%EOF";
+        store_media(&dir, path, pdf, &sha256_hex(pdf)).unwrap();
+        assert_eq!(std::fs::read(dir.join(path)).unwrap(), pdf);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// Referenzierte Pfade werden gesammelt; fehlende werden erkannt.
     #[tokio::test]
     async fn referenced_and_missing_media() {
@@ -235,17 +278,21 @@ mod tests {
         let dir = std::env::temp_dir()
             .join(format!("it-media-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join("fabric")).unwrap();
-        assert_eq!(missing_media(&dir, &referenced).len(), 2, "beide fehlen");
+        assert_eq!(
+            missing_media(&dir, &referenced).unwrap().len(),
+            2,
+            "beide fehlen"
+        );
 
         std::fs::write(dir.join("fabric/a.jpg"), b"x").unwrap();
         assert_eq!(
-            missing_media(&dir, &referenced),
+            missing_media(&dir, &referenced).unwrap(),
             vec!["fabric/a.preview.jpg".to_string()]
         );
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// Nur `fabric`/`project`/`pattern`/`person` sind Medien — nie Schlüssel, ID
+    /// Nur `fabric`/`project`/`pattern`/`person`/`knowledge` sind Medien — nie Schlüssel, ID
     /// oder DB.
     #[test]
     fn managed_media_paths_only() {
@@ -254,6 +301,8 @@ mod tests {
         assert!(is_managed_media_path("project/p.jpg"));
         assert!(is_managed_media_path("pattern/p.pdf"));
         assert!(is_managed_media_path("person/p.jpg"));
+        assert!(is_managed_media_path("knowledge/k.pdf"));
+        assert!(is_managed_media_path("knowledge/k.thumb.png"));
         for bad in [
             "",
             "device-key.pem",
@@ -267,6 +316,7 @@ mod tests {
             "fabric/../device-key.pem",
             "other/a.jpg",
             "fabrics/a.jpg",
+            "knowledge/../device-key.pem",
         ] {
             assert!(!is_managed_media_path(bad), "{bad} ist kein Medium");
         }

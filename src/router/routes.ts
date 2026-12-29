@@ -28,6 +28,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('pages/PatternPage.vue'),
       },
       {
+        path: 'knowledge',
+        name: 'knowledge',
+        component: () => import('pages/KnowledgePage.vue'),
+      },
+      {
         path: 'projects',
         name: 'projects',
         component: () => import('pages/ProjectPage.vue'),

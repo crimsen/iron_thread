@@ -57,8 +57,23 @@ describe('PairedDevicesSection', () => {
     ]);
     vi.mocked(unpair).mockResolvedValue();
     vi.mocked(renameDevice).mockResolvedValue();
-    vi.mocked(syncDevice).mockResolvedValue({ blocked: null, sent: 3, applied: 2, downloaded: 2, uploaded: 3 });
+    vi.mocked(syncDevice).mockResolvedValue({ blocked: null, sent: 3, applied: 2, downloaded: 2, uploaded: 3, pendingMedia: 0 });
     vi.mocked(Notify.create).mockClear();
+  });
+
+  it('shows missing media as incomplete and offers a retry without a success toast', async () => {
+    vi.mocked(syncStatus).mockResolvedValue([
+      { deviceId: 'device-1', state: 'incomplete', lastSyncedAt: null, applied: 0, sent: 0, message: null, pendingMedia: 2 },
+    ]);
+    vi.mocked(syncDevice).mockResolvedValue({ blocked: null, sent: 0, applied: 0, downloaded: 0, uploaded: 0, pendingMedia: 2 });
+    const wrapper = mount(PairedDevicesSection, { global: { stubs } });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('2 Dateien fehlen noch'));
+    await wrapper.get('[aria-label="Synchronisierung erneut versuchen"]').trigger('click');
+    await vi.waitFor(() => expect(Notify.create).toHaveBeenCalledWith(
+      { type: 'warning', message: '2 Dateien fehlen noch' },
+    ));
+    expect(Notify.create).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'positive' }));
+    wrapper.unmount();
   });
 
   it('shows online paired and discovered unpaired devices', async () => {
@@ -218,7 +233,7 @@ describe('PairedDevicesSection', () => {
   });
 
   it('reports blocked sync as a warning', async () => {
-    vi.mocked(syncDevice).mockResolvedValue({ blocked: 'Migrationsstand unterschiedlich', sent: 0, applied: 0, downloaded: 0, uploaded: 0 });
+    vi.mocked(syncDevice).mockResolvedValue({ blocked: 'Migrationsstand unterschiedlich', sent: 0, applied: 0, downloaded: 0, uploaded: 0, pendingMedia: 0 });
     const wrapper = mount(PairedDevicesSection, { global: { stubs } });
     await vi.waitFor(() => expect(wrapper.text()).toContain('Nähgerät'));
     await wrapper.get('button[aria-label="Jetzt synchronisieren"]').trigger('click');

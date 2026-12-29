@@ -374,6 +374,7 @@ pub(crate) async fn apply_person<C: ConnectionTrait>(
             fabric_id: Set(None),
             project_id: Set(None),
             person_id: Set(Some(final_id.clone())),
+            knowledge_id: Set(None),
             is_main: Set(true),
         };
         let saved_file = new_file.insert(db).await?;

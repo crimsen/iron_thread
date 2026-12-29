@@ -13,7 +13,13 @@
         <q-item clickable v-close-popup @click="move(null)">
           <q-item-section>{{ t('folders.noFolder') }}</q-item-section>
         </q-item>
-        <q-item v-for="folder in folders" :key="folder.id" clickable v-close-popup @click="move(folder.id)">
+        <q-item
+          v-for="folder in folders"
+          :key="folder.id"
+          clickable
+          v-close-popup
+          @click="move(folder.id)"
+        >
           <q-item-section>{{ folder.name }}</q-item-section>
         </q-item>
       </q-list>
@@ -29,6 +35,7 @@ import { useFabricStore } from 'src/stores/fabricStore';
 import { usePatternStore } from 'src/stores/patternStore';
 import { useProjectStore } from 'src/stores/projectStore';
 import { usePersonStore } from 'src/stores/personStore';
+import { useKnowledgeStore } from 'src/stores/knowledgeStore';
 import type { FolderScope } from 'src/api/folder';
 
 const props = defineProps<{ scope: FolderScope; id: string; name: string; enabled: boolean }>();
@@ -43,6 +50,7 @@ async function move(folderId: string | null) {
   if (props.scope === 'fabric') await useFabricStore().loadFabrics(true);
   else if (props.scope === 'pattern') await usePatternStore().loadPatterns(true);
   else if (props.scope === 'project') await useProjectStore().loadProjects(true);
+  else if (props.scope === 'knowledge') await useKnowledgeStore().loadKnowledge(true);
   else await usePersonStore().loadPersons(true);
 }
 </script>

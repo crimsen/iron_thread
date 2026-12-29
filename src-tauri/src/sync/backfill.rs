@@ -15,7 +15,7 @@ use crate::sync::{changes::build_fields, content_hash, record_change};
 
 /// Tabelle, Entity-Name und `row_uid`-Ausdruck. Die `row_uid`-Form muss exakt
 /// der Aufzeichnung in `dtos/`/`commands/` entsprechen (`id` bzw. `a|b`).
-const ENTITIES: [(&str, &str, &str); 9] = [
+const ENTITIES: [(&str, &str, &str); 10] = [
     ("fabric", "fabric", "fabric.id"),
     ("project", "project", "project.id"),
     ("pattern", "pattern", "pattern.id"),
@@ -23,6 +23,7 @@ const ENTITIES: [(&str, &str, &str); 9] = [
     ("kind_of_fabric", "kind_of_fabric", "kind_of_fabric.id"),
     ("person", "person", "person.id"),
     ("folder", "folder", "folder.id"),
+    ("knowledge", "knowledge", "knowledge.id"),
     (
         "fabric_x_project",
         "fabric_x_project",
@@ -41,6 +42,14 @@ pub async fn backfill_unversioned_rows(
     db: &DatabaseConnection,
 ) -> Result<u64, MyError> {
     let txn = db.begin().await?;
+    let filled = backfill_in_transaction(&txn).await?;
+    txn.commit().await?;
+    Ok(filled)
+}
+
+pub(crate) async fn backfill_in_transaction(
+    txn: &sea_orm::DatabaseTransaction,
+) -> Result<u64, MyError> {
     let mut filled: u64 = 0;
     for (entity, table, uid) in ENTITIES {
         let rows = txn
@@ -56,16 +65,15 @@ pub async fn backfill_unversioned_rows(
             .await?;
         for row in rows {
             let row_uid: String = row.try_get_by_index(0)?;
-            let Some(fields) = build_fields(&txn, entity, &row_uid).await?
+            let Some(fields) = build_fields(txn, entity, &row_uid).await?
             else {
                 continue; // Zeile nicht (mehr) vorhanden → nichts zu sichern
             };
-            record_change(&txn, entity, &row_uid, &content_hash(&fields))
+            record_change(txn, entity, &row_uid, &content_hash(&fields))
                 .await?;
             filled += 1;
         }
     }
-    txn.commit().await?;
     Ok(filled)
 }
 
@@ -95,6 +103,31 @@ mod tests {
         migration::Migrator::up(&db, None).await.unwrap();
         crate::database::ensure_local_device(&db).await.unwrap();
         db
+    }
+
+    #[tokio::test]
+    async fn knowledge_backfill_sends_restored_entry_and_attachment() {
+        let db = setup().await;
+        db.execute_unprepared("INSERT INTO knowledge (id, name, notes) VALUES ('kb', 'Reference', 'Notes')")
+            .await.unwrap();
+        let path = "knowledge/01234567-89ab-4cde-8f01-234567890abc.pdf";
+        db.execute_unprepared(&format!("INSERT INTO file (id, path, knowledge_id, is_main) VALUES ('f', '{path}', 'kb', 0)"))
+            .await.unwrap();
+        backfill_unversioned_rows(&db).await.unwrap();
+        let sent = crate::sync::changes::to_send(&db, &BTreeMap::new())
+            .await
+            .unwrap();
+        let entry = sent
+            .iter()
+            .find(|c| c.entity == "knowledge" && c.row_uid == "kb")
+            .unwrap();
+        assert_eq!(entry.fields.as_ref().unwrap()["notes"], "Notes");
+        let file = sent
+            .iter()
+            .find(|c| c.entity == "file" && c.row_uid == "f")
+            .unwrap();
+        assert_eq!(file.fields.as_ref().unwrap()["knowledgeId"], "kb");
+        assert_eq!(file.fields.as_ref().unwrap()["path"], path);
     }
 
     /// Legt je eine Zeile pro Tabelle an — ohne `row_version`/`row_meta`.
@@ -160,6 +193,7 @@ mod tests {
         .await
         .unwrap();
         let saved_file = file::ActiveModel {
+            knowledge_id: sea_orm::Set(None),
             id: sea_orm::Set("f1".into()),
             path: sea_orm::Set("fabric/x.jpg".into()),
             preview_path: sea_orm::Set(None),

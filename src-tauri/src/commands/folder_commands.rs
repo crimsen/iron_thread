@@ -7,7 +7,7 @@ use crate::entities::folder::Model;
 use crate::error::MyError;
 use crate::DbState;
 
-/// All folders of one list (`scope ∈ fabric|pattern|project|person`).
+/// All folders of one list (`scope ∈ fabric|pattern|project|person|knowledge`).
 #[tauri::command]
 pub async fn get_folders(
     db: State<'_, DbState>,
@@ -37,7 +37,7 @@ pub async fn delete_folder(
     folder::delete_folder(&db.db, folder_id).await
 }
 
-/// Assign/move a fabric/pattern/project/person into a folder (or out of it).
+/// Assign/move a fabric/pattern/project/person/knowledge entry into a folder (or out of it).
 #[tauri::command]
 pub async fn move_entry(
     db: State<'_, DbState>,

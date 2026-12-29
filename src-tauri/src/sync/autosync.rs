@@ -41,6 +41,7 @@ pub enum SyncState {
     Idle,
     Running,
     Ok,
+    Incomplete,
     Offline,
     Blocked,
     Error,
@@ -69,6 +70,74 @@ impl DeviceSyncStatus {
             message,
         }
     }
+
+    pub(crate) fn for_media(
+        device_id: &str,
+        applied: usize,
+        sent: usize,
+        pending: Result<usize, MyError>,
+    ) -> Self {
+        let (state, last_synced_at, message) = match pending {
+            Ok(0) => (SyncState::Ok, Some(now_ms()), None),
+            Ok(_) => (SyncState::Incomplete, None, None),
+            Err(error) => (SyncState::Error, None, Some(error.to_string())),
+        };
+        Self {
+            applied: applied as i64,
+            sent: sent as i64,
+            last_synced_at,
+            ..Self::new(device_id, state, message)
+        }
+    }
+}
+
+/// One cache for outgoing and TLS-authenticated incoming sync updates.
+#[derive(Default)]
+pub(crate) struct SyncStatuses {
+    entries: Mutex<HashMap<String, DeviceSyncStatus>>,
+    #[cfg(test)]
+    refreshes: std::sync::atomic::AtomicUsize,
+}
+
+impl SyncStatuses {
+    pub(crate) fn publish(
+        &self,
+        app: Option<&AppHandle>,
+        mut status: DeviceSyncStatus,
+    ) {
+        {
+            let mut entries = self.entries.lock().unwrap();
+            if status.last_synced_at.is_none() {
+                status.last_synced_at = entries
+                    .get(&status.device_id)
+                    .and_then(|previous| previous.last_synced_at);
+            }
+            entries.insert(status.device_id.clone(), status.clone());
+        }
+        if let Some(app) = app {
+            if let Err(e) = app.emit("sync-status", &status) {
+                log::warn!("emit sync-status failed: {e}");
+            }
+        }
+    }
+
+    pub(crate) fn statuses(&self) -> Vec<DeviceSyncStatus> {
+        self.entries.lock().unwrap().values().cloned().collect()
+    }
+
+    pub(crate) fn data_changed(&self, app: Option<&AppHandle>) {
+        #[cfg(test)]
+        self.refreshes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let Some(app) = app {
+            let _ = app.emit("data-changed", ());
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn refresh_count(&self) -> usize {
+        self.refreshes.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 /// Backoff-Zustand eines Geräts: Anzahl Fehlschläge + frühester neuer Versuch.
@@ -86,7 +155,7 @@ pub struct SyncRuntime {
     dir: PathBuf,
     identity: DeviceIdentity,
     trigger: tokio::sync::Notify,
-    status: Mutex<HashMap<String, DeviceSyncStatus>>,
+    status: Arc<SyncStatuses>,
     /// Global genau eine Sitzung gleichzeitig.
     session_lock: tokio::sync::Mutex<()>,
     failures: Mutex<HashMap<String, Backoff>>,
@@ -100,6 +169,7 @@ impl SyncRuntime {
         db: DatabaseConnection,
         dir: PathBuf,
         identity: DeviceIdentity,
+        status: Arc<SyncStatuses>,
     ) -> Arc<Self> {
         Arc::new(Self {
             app,
@@ -107,7 +177,7 @@ impl SyncRuntime {
             dir,
             identity,
             trigger: tokio::sync::Notify::new(),
-            status: Mutex::new(HashMap::new()),
+            status,
             session_lock: tokio::sync::Mutex::new(()),
             failures: Mutex::new(HashMap::new()),
             #[cfg(test)]
@@ -121,8 +191,9 @@ impl SyncRuntime {
         db: DatabaseConnection,
         dir: PathBuf,
         identity: DeviceIdentity,
+        status: Arc<SyncStatuses>,
     ) -> Arc<Self> {
-        let runtime = Self::new(Some(app), db, dir, identity);
+        let runtime = Self::new(Some(app), db, dir, identity, status);
         let loop_runtime = runtime.clone();
         tauri::async_runtime::spawn(async move {
             loop_runtime.run_loop().await;
@@ -137,7 +208,7 @@ impl SyncRuntime {
 
     /// Alle bekannten Status (Command `sync_status`).
     pub fn statuses(&self) -> Vec<DeviceSyncStatus> {
-        self.status.lock().unwrap().values().cloned().collect()
+        self.status.statuses()
     }
 
     async fn run_loop(self: Arc<Self>) {
@@ -198,12 +269,8 @@ impl SyncRuntime {
         let result = self.connect_and_sync(addr, fingerprint).await;
 
         // Übernommene Peer-Änderungen (oder geladene Medien) → UI lädt Stores neu.
-        if let Ok(report) = &result {
-            if report.applied > 0 || report.downloaded > 0 {
-                if let Some(app) = &self.app {
-                    let _ = app.emit("data-changed", ());
-                }
-            }
+        if result.as_ref().is_ok_and(SessionReport::data_changed) {
+            self.status.data_changed(self.app.as_ref());
         }
 
         let status = match &result {
@@ -213,12 +280,12 @@ impl SyncRuntime {
                     SyncState::Blocked,
                     Some(msg.clone()),
                 ),
-                None => DeviceSyncStatus {
-                    applied: report.applied as i64,
-                    sent: report.sent as i64,
-                    last_synced_at: Some(now_ms()),
-                    ..DeviceSyncStatus::new(device_id, SyncState::Ok, None)
-                },
+                None => DeviceSyncStatus::for_media(
+                    device_id,
+                    report.applied,
+                    report.sent,
+                    Ok(report.pending_media),
+                ),
             },
             // Nicht erreichbar ist kein Fehler der Sitzung: `offline`.
             Err(MyError::Offline(_)) => {
@@ -232,7 +299,9 @@ impl SyncRuntime {
         };
         match status.state {
             // Verbindung stand, nur Migration/Protokoll passt nicht → kein Backoff.
-            SyncState::Ok | SyncState::Blocked => self.clear_backoff(device_id),
+            SyncState::Ok | SyncState::Incomplete | SyncState::Blocked => {
+                self.clear_backoff(device_id)
+            }
             // Nicht erreichbar und Fehler: nicht im Sekundentakt hämmern.
             SyncState::Offline | SyncState::Error => {
                 self.note_failure(device_id)
@@ -311,23 +380,10 @@ impl SyncRuntime {
     }
 
     /// Status setzen und als Event veröffentlichen.
-    fn publish(&self, mut status: DeviceSyncStatus) {
-        {
-            let mut map = self.status.lock().unwrap();
-            // Der Zeitpunkt des letzten Erfolgs bleibt über Fehler/Running erhalten.
-            if status.last_synced_at.is_none() {
-                status.last_synced_at =
-                    map.get(&status.device_id).and_then(|s| s.last_synced_at);
-            }
-            map.insert(status.device_id.clone(), status.clone());
-        }
+    fn publish(&self, status: DeviceSyncStatus) {
         #[cfg(test)]
         self.transitions.lock().unwrap().push(status.state);
-        if let Some(app) = &self.app {
-            if let Err(e) = app.emit("sync-status", &status) {
-                log::warn!("emit sync-status failed: {e}");
-            }
-        }
+        self.status.publish(self.app.as_ref(), status);
     }
 
     fn backing_off(&self, device_id: &str) -> bool {
@@ -434,6 +490,7 @@ mod tests {
             fingerprint: id.fingerprint.clone(),
             pairing_token: Arc::new(Mutex::new(None)),
             app: None,
+            status: Default::default(),
         });
         tokio::spawn(serve_tls(listener, tls_config, state));
         addr
@@ -498,8 +555,20 @@ mod tests {
         pair(&db_a, "device-b", &id_b.fingerprint, Some(addr_b)).await;
         pair(&db_b, "device-a", &id_a.fingerprint, Some(addr_a)).await;
 
-        let rt_a = SyncRuntime::new(None, db_a.clone(), dir_a, id_a);
-        let rt_b = SyncRuntime::new(None, db_b.clone(), dir_b, id_b);
+        let rt_a = SyncRuntime::new(
+            None,
+            db_a.clone(),
+            dir_a,
+            id_a,
+            Default::default(),
+        );
+        let rt_b = SyncRuntime::new(
+            None,
+            db_b.clone(),
+            dir_b,
+            id_b,
+            Default::default(),
+        );
         rt_a.tick().await;
         rt_b.tick().await;
 
@@ -538,7 +607,13 @@ mod tests {
         .await;
         pair(&db, "ghost", &id.fingerprint, None).await;
 
-        let rt = SyncRuntime::new(None, db.clone(), temp_dir("dir"), id);
+        let rt = SyncRuntime::new(
+            None,
+            db.clone(),
+            temp_dir("dir"),
+            id,
+            Default::default(),
+        );
         rt.tick().await;
 
         let statuses = rt.statuses();
@@ -569,7 +644,8 @@ mod tests {
     async fn protocol_errors_still_report_error() {
         let db = setup_db().await;
         let id = identity::load_or_create(&temp_dir("id")).unwrap();
-        let rt = SyncRuntime::new(None, db, temp_dir("dir"), id);
+        let rt =
+            SyncRuntime::new(None, db, temp_dir("dir"), id, Default::default());
 
         // Kaputte Adresse: Fehler vor dem ersten Request, keine Verbindung.
         let err = rt
@@ -619,7 +695,13 @@ mod tests {
         )
         .await;
 
-        let rt = SyncRuntime::new(None, db_client, dir, client_id);
+        let rt = SyncRuntime::new(
+            None,
+            db_client,
+            dir,
+            client_id,
+            Default::default(),
+        );
         rt.tick().await;
 
         let status = rt.statuses().pop().unwrap();

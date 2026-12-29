@@ -5,6 +5,7 @@
 //! gepinnten TLS-Config. Setzt die transportneutrale Sitzung aus {@link session}
 //! um; `pair_handler` nimmt eine Gegenstelle in die Allowlist auf.
 
+use std::io::Read;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -30,6 +31,7 @@ use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
 use crate::error::MyError;
+use crate::sync::autosync::{DeviceSyncStatus, SyncStatuses};
 use crate::sync::identity::DeviceIdentity;
 use crate::sync::media::{is_referenced_media, safe_media_path, store_media};
 use crate::sync::session::{
@@ -55,6 +57,7 @@ pub struct ServerState {
     /// Tauri-Handle für Events (`data-changed` bei übernommenen Änderungen).
     /// `None` in Tests.
     pub app: Option<tauri::AppHandle>,
+    pub(crate) status: Arc<SyncStatuses>,
 }
 
 /// SHA-256-Fingerprint des Client-Zertifikats dieser Verbindung. Einzige
@@ -225,27 +228,32 @@ async fn changes_handler(
     let peer_id = peer.device_id;
     let resp = changes_reply(&state.db, &state.dir, req).await;
     if resp.error.is_none() {
-        // An incoming session means the peer is reachable and active: publish an
-        // "ok" status so a device that only receives (one-way sync) is not shown
-        // as offline.
-        if let Some(app) = &state.app {
-            let status = crate::sync::autosync::DeviceSyncStatus {
-                device_id: peer_id,
-                state: crate::sync::autosync::SyncState::Ok,
-                last_synced_at: Some(crate::sync::now_ms()),
-                applied: resp.applied as i64,
-                sent: 0,
-                message: None,
-            };
-            let _ = app.emit("sync-status", &status);
-        }
-        if resp.applied > 0 {
-            if let Some(app) = &state.app {
-                let _ = app.emit("data-changed", ());
-            }
-        }
+        publish_incoming_status(
+            &state,
+            &peer_id,
+            resp.applied,
+            resp.applied > 0,
+        )
+        .await;
     }
     Json(resp)
+}
+
+async fn publish_incoming_status(
+    state: &ServerState,
+    device_id: &str,
+    applied: usize,
+    refresh: bool,
+) {
+    let pending =
+        crate::sync::media::pending_media_count(&state.db, &state.dir).await;
+    state.status.publish(
+        state.app.as_ref(),
+        DeviceSyncStatus::for_media(device_id, applied, 0, pending),
+    );
+    if refresh {
+        state.status.data_changed(state.app.as_ref());
+    }
 }
 
 /// Body einer Kopplungs-Anfrage (vom scannenden Gerät).
@@ -452,11 +460,32 @@ async fn get_media(
     }
     let full =
         safe_media_path(&state.dir, &path).ok_or(StatusCode::BAD_REQUEST)?;
-    if !full.is_file() {
-        return Err(StatusCode::NOT_FOUND);
+    match std::fs::metadata(&full) {
+        Ok(meta) if meta.is_file() => (),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(StatusCode::NOT_FOUND)
+        }
+        _ => return Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
-    let bytes =
-        std::fs::read(&full).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let bytes = if crate::dtos::knowledge::is_knowledge_media(&path) {
+        tokio::task::spawn_blocking(move || {
+            let mut bytes = Vec::new();
+            std::fs::File::open(full)
+                .and_then(|file| {
+                    file.take(MAX_MEDIA_BYTES as u64 + 1)
+                        .read_to_end(&mut bytes)
+                })
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            if bytes.len() > MAX_MEDIA_BYTES {
+                return Err(StatusCode::PAYLOAD_TOO_LARGE);
+            }
+            Ok(bytes)
+        })
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??
+    } else {
+        std::fs::read(&full).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    };
     let value = HeaderValue::from_str(&sha256_hex(&bytes))
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut headers = HeaderMap::new();
@@ -466,6 +495,7 @@ async fn get_media(
 
 async fn put_media(
     State(state): State<Arc<ServerState>>,
+    Extension(peer): Extension<AuthorizedPeer>,
     UrlPath(path): UrlPath<String>,
     headers: HeaderMap,
     body: Bytes,
@@ -492,11 +522,24 @@ async fn put_media(
     {
         return StatusCode::PAYLOAD_TOO_LARGE;
     }
-    match store_media(&state.dir, &path, &body, sha) {
-        Ok(()) => StatusCode::NO_CONTENT,
-        Err(e) => {
+    let sha = sha.to_owned();
+    let dir = state.dir.clone();
+    match tokio::task::spawn_blocking(move || {
+        store_media(&dir, &path, &body, &sha)
+    })
+    .await
+    {
+        Ok(Ok(())) => {
+            publish_incoming_status(&state, &peer.device_id, 0, true).await;
+            StatusCode::NO_CONTENT
+        }
+        Ok(Err(e)) => {
             log::warn!("put_media rejected: {e}");
             StatusCode::BAD_REQUEST
+        }
+        Err(e) => {
+            log::warn!("put_media worker failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR
         }
     }
 }
@@ -628,7 +671,7 @@ impl Peer for HttpPeer {
         &self,
         relative: &str,
     ) -> Result<Option<(String, Vec<u8>)>, MyError> {
-        let resp = self
+        let mut resp = self
             .client
             .get(format!("{}/media/{relative}", self.base))
             .send()
@@ -637,16 +680,40 @@ impl Peer for HttpPeer {
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
+        resp = resp.error_for_status().map_err(reqwest_err)?;
         let sha = resp
             .headers()
             .get(SHA_HEADER)
             .and_then(|v| v.to_str().ok())
-            .map(str::to_string);
+            .map(str::to_string)
+            .ok_or_else(|| {
+                MyError::Validation("media response has no content hash".into())
+            })?;
+        if crate::dtos::knowledge::is_knowledge_media(relative) {
+            if resp
+                .content_length()
+                .is_some_and(|len| len > MAX_MEDIA_BYTES as u64)
+            {
+                return Err(MyError::Validation(
+                    "knowledge media body is too large".into(),
+                ));
+            }
+            let mut bytes = Vec::new();
+            while let Some(chunk) = resp.chunk().await.map_err(reqwest_err)? {
+                if chunk.len() > MAX_MEDIA_BYTES - bytes.len() {
+                    return Err(MyError::Validation(
+                        "knowledge media body is too large".into(),
+                    ));
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            return Ok(Some((sha, bytes)));
+        }
         let bytes = resp
             .bytes()
             .await
             .map_err(|e| MyError::Validation(format!("http body: {e}")))?;
-        Ok(sha.map(|sha| (sha, bytes.to_vec())))
+        Ok(Some((sha, bytes.to_vec())))
     }
 
     async fn put_media(
@@ -727,6 +794,15 @@ mod tests {
         dir: PathBuf,
         token: Option<(String, i64)>,
     ) -> (SocketAddr, DeviceIdentity) {
+        start_server_with_status(db, dir, token, Default::default()).await
+    }
+
+    async fn start_server_with_status(
+        db: DatabaseConnection,
+        dir: PathBuf,
+        token: Option<(String, i64)>,
+        status: Arc<SyncStatuses>,
+    ) -> (SocketAddr, DeviceIdentity) {
         let id = identity::load_or_create(&temp_dir("id")).unwrap();
         let tls_config = tls::server_config(&id).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -737,6 +813,7 @@ mod tests {
             fingerprint: id.fingerprint.clone(),
             pairing_token: Arc::new(Mutex::new(token)),
             app: None,
+            status,
         });
         tokio::spawn(serve_tls(listener, tls_config, state));
         (addr, id)
@@ -879,6 +956,128 @@ mod tests {
             b"PHOTO",
             "Medium über HTTPS übertragen"
         );
+    }
+
+    #[tokio::test]
+    async fn knowledge_http_download_rejects_an_oversized_declared_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0; 1024];
+            assert_ne!(stream.read(&mut request).await.unwrap(), 0);
+            stream.write_all(format!(
+                "HTTP/1.1 200 OK\r\n{SHA_HEADER}: test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                MAX_MEDIA_BYTES + 1,
+            ).as_bytes()).await.unwrap();
+        });
+        let dir = temp_dir("knowledge-limit");
+        let id = identity::load_or_create(&dir).unwrap();
+        let mut peer = HttpPeer::new(&id, &id.fingerprint, addr).unwrap();
+        peer.base = format!("http://{addr}");
+        let result = peer
+            .get_media("knowledge/01234567-89ab-4cde-8f01-234567890abc.pdf")
+            .await;
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("knowledge media body is too large"));
+        server.await.unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn knowledge_review_sync_http_missing_then_put_and_download_refresh_both_sides(
+    ) {
+        use crate::dtos::knowledge::{
+            save_knowledge, KnowledgeDTO, NewKnowledgeFile,
+        };
+        use crate::sync::autosync::{SyncRuntime, SyncState};
+        let server_db = setup().await;
+        let client_db = setup().await;
+        let root = temp_dir("knowledge-incomplete");
+        let server_dir = root.join("server");
+        let client_dir = root.join("client");
+        let id =
+            identity::load_or_create(&root.join("client-identity")).unwrap();
+        let client_device = local_device_id(&client_db).await.unwrap();
+        let server_device = local_device_id(&server_db).await.unwrap();
+        allow(&server_db, &client_device, &id.fingerprint, false).await;
+        let path = "knowledge/01234567-89ab-4cde-8f01-234567890abc.pdf";
+        let original = server_dir.join(path);
+        std::fs::create_dir_all(original.parent().unwrap()).unwrap();
+        let pdf = b"%PDF-1.4\nknowledge fixture\n%%EOF";
+        std::fs::write(&original, pdf).unwrap();
+        save_knowledge(
+            &server_db,
+            &server_dir,
+            KnowledgeDTO {
+                name: "Instructions".into(),
+                new_files: vec![NewKnowledgeFile {
+                    path: original.to_string_lossy().to_string(),
+                    preview_path: None,
+                    display_name: None,
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        std::fs::remove_file(&original).unwrap();
+
+        let server_status = Arc::new(SyncStatuses::default());
+        let (addr, server_id) = start_server_with_status(
+            server_db,
+            server_dir,
+            None,
+            server_status.clone(),
+        )
+        .await;
+        let client_status = Arc::new(SyncStatuses::default());
+        let rt = SyncRuntime::new(
+            None,
+            client_db,
+            client_dir.clone(),
+            id.clone(),
+            client_status.clone(),
+        );
+        let first = rt
+            .sync_now(
+                &server_device,
+                Some(&addr.to_string()),
+                Some(&server_id.fingerprint),
+            )
+            .await
+            .unwrap();
+        assert_eq!(first.applied, 2);
+        assert_eq!(first.pending_media, 1);
+        assert_eq!(rt.statuses()[0].state, SyncState::Incomplete);
+        assert_eq!(client_status.refresh_count(), 1);
+        assert_eq!(server_status.statuses()[0].device_id, client_device);
+        assert_eq!(server_status.statuses()[0].state, SyncState::Incomplete);
+        assert_eq!(server_status.refresh_count(), 0);
+
+        let peer = HttpPeer::new(&id, &server_id.fingerprint, addr).unwrap();
+        peer.put_media(path, &sha256_hex(pdf), pdf).await.unwrap();
+        assert_eq!(server_status.statuses()[0].state, SyncState::Ok);
+        assert_eq!(server_status.statuses()[0].applied, 0);
+        assert_eq!(server_status.refresh_count(), 1);
+        let second = rt
+            .sync_now(
+                &server_device,
+                Some(&addr.to_string()),
+                Some(&server_id.fingerprint),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            (second.applied, second.downloaded, second.pending_media),
+            (0, 1, 0)
+        );
+        assert_eq!(rt.statuses()[0].state, SyncState::Ok);
+        assert_eq!(client_status.refresh_count(), 2);
+        assert_eq!(std::fs::read(client_dir.join(path)).unwrap(), pdf);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// Kopplung über HTTPS: Token wird geprüft, das TLS-Zertifikat wird gepinnt.
@@ -1285,20 +1484,20 @@ mod three_node {
     use crate::dtos::folder::{delete_folder, move_entry, save_folder};
     use crate::dtos::pattern::{apply_pattern, PatternSave};
     use crate::entities::prelude::{Folder, Pattern};
-    use crate::sync::session::run_session;
+    use crate::sync::session::{run_session, SessionReport};
     use crate::sync::{mark_deleted, vector_of};
     use sea_orm::{EntityTrait, QueryResult};
 
     /// Ein eigenständiger Sync-Knoten: DB, Datenverzeichnis, Identität, Server.
-    struct Node {
-        db: DatabaseConnection,
-        dir: PathBuf,
-        id: DeviceIdentity,
-        addr: SocketAddr,
+    pub(super) struct Node {
+        pub(super) db: DatabaseConnection,
+        pub(super) dir: PathBuf,
+        pub(super) id: DeviceIdentity,
+        pub(super) addr: SocketAddr,
     }
 
     /// Frischer Knoten mit eigenem TLS-Server (in-memory DB + Migrationen).
-    async fn node() -> Node {
+    pub(super) async fn node() -> Node {
         let db = setup().await;
         let dir = temp_dir("node");
         let (addr, id) = start_server(db.clone(), dir.clone(), None).await;
@@ -1307,7 +1506,7 @@ mod three_node {
 
     /// Trägt A in die Allowlist von B ein (A's lokale Geräte-ID = Label,
     /// A's TLS-Fingerprint = das eigentliche Credential).
-    async fn link(a: &Node, b: &Node) {
+    pub(super) async fn link(a: &Node, b: &Node) {
         let rows =
             a.db.query_all_raw(Statement::from_string(
                 DbBackend::Sqlite,
@@ -1320,14 +1519,22 @@ mod three_node {
         allow(&b.db, &device_id, &a.id.fingerprint, false).await;
     }
 
-    /// Eine vollständige Sitzung `from` → `to` als Client (beide Richtungen).
-    async fn session(from: &Node, to: &Node) {
+    /// Eine vollständige Sitzung `from` → `to` als Client (beide Richtungen)
+    /// und liefert den Sitzungsbericht (angewandte Änderungen, Medien).
+    pub(super) async fn session_report(
+        from: &Node,
+        to: &Node,
+    ) -> SessionReport {
         let peer =
             HttpPeer::new(&from.id, &to.id.fingerprint, to.addr).unwrap();
-        let report =
-            run_session(&peer, &from.db, &from.dir, &to.id.fingerprint)
-                .await
-                .unwrap();
+        run_session(&peer, &from.db, &from.dir, &to.id.fingerprint)
+            .await
+            .unwrap()
+    }
+
+    /// Eine vollständige Sitzung `from` → `to` als Client (beide Richtungen).
+    pub(super) async fn session(from: &Node, to: &Node) {
+        let report = session_report(from, to).await;
         assert!(
             report.blocked.is_none(),
             "session blocked: {:?}",
@@ -1336,12 +1543,12 @@ mod three_node {
     }
 
     /// Erster Wert der ersten Zeile (kleiner Helfer für COUNT/ID-Abfragen).
-    fn first<T: sea_orm::TryGetable>(rows: &[QueryResult]) -> T {
+    pub(super) fn first<T: sea_orm::TryGetable>(rows: &[QueryResult]) -> T {
         rows.first().unwrap().try_get_by_index(0).unwrap()
     }
 
     /// Zahl der festgehaltenen Konflikte einer Knoten-DB.
-    async fn conflicts(db: &DatabaseConnection) -> i64 {
+    pub(super) async fn conflicts(db: &DatabaseConnection) -> i64 {
         let rows = db
             .query_all_raw(Statement::from_string(
                 DbBackend::Sqlite,
@@ -1618,5 +1825,753 @@ mod three_node {
             "P weg (getrennt)"
         );
         assert_eq!(conflicts(&e.db).await, 0);
+    }
+}
+
+/// Drei- und Vier-Knoten-Szenarien über echten TLS-Transport, aufbauend auf dem
+/// {@link three_node}-Harness. Prüft Konvergenz, Konflikt-Erhalt, Grabsteine und
+/// den Medien-Abgleich der echten Engine (inkl. `knowledge`).
+#[cfg(test)]
+mod multi_node {
+    use std::collections::{BTreeMap, HashSet};
+    use std::path::Path;
+
+    use super::three_node::{conflicts, link, node, session_report, Node};
+    use super::*;
+    use crate::dtos::fabric::{apply_fabric, FabricSave};
+    use crate::dtos::folder::{delete_folder, move_entry, save_folder};
+    use crate::dtos::knowledge::{
+        attach_knowledge_files, delete_knowledge, save_knowledge, KnowledgeDTO,
+        KnowledgeMetadata, NewKnowledgeFile,
+    };
+    use crate::dtos::pattern::{apply_pattern, PatternSave};
+    use crate::dtos::person::{apply_person, PersonSave};
+    use crate::dtos::project::{apply_project, ProjectSave};
+    use crate::entities::file;
+    use crate::entities::prelude::{
+        Fabric, File, Folder, Knowledge, Pattern, Person, Project,
+    };
+    use crate::sync::session::SessionReport;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+
+    /// Gültiges Minimal-PDF (Kopf + Trailer), wie im Rest der Suite.
+    const PDF: &[u8] = b"%PDF-1.4\nknowledge fixture\n%%EOF";
+
+    /// Vollständige Sitzung `from` → `to`; das Gate muss offen sein.
+    async fn sync(from: &Node, to: &Node) -> SessionReport {
+        let report = session_report(from, to).await;
+        assert!(
+            report.blocked.is_none(),
+            "session blocked: {:?}",
+            report.blocked
+        );
+        report
+    }
+
+    /// Legt eine gültige PDF-Anhangsdatei unter `dir/knowledge/<uuid>.pdf` an
+    /// und liefert (absoluter Pfad, relativer Pfad).
+    fn stage_pdf(dir: &Path) -> (String, String) {
+        let stem = uuid::Uuid::new_v4().to_string();
+        let relative = format!("knowledge/{stem}.pdf");
+        let abs = dir.join(&relative);
+        std::fs::create_dir_all(abs.parent().unwrap()).unwrap();
+        std::fs::write(&abs, PDF).unwrap();
+        (abs.to_string_lossy().into_owned(), relative)
+    }
+
+    fn attachment(abs: String) -> NewKnowledgeFile {
+        NewKnowledgeFile {
+            path: abs,
+            preview_path: None,
+            display_name: Some("Handbuch".into()),
+        }
+    }
+
+    /// Anhang-Zeilen eines Wissen-Eintrags.
+    async fn entry_files(
+        db: &DatabaseConnection,
+        entry: &str,
+    ) -> Vec<file::Model> {
+        File::find()
+            .filter(file::Column::KnowledgeId.eq(entry))
+            .all(db)
+            .await
+            .unwrap()
+    }
+
+    /// Kanonischer `row_meta.content_hash` einer Zeile (leer, wenn unbekannt).
+    async fn meta_hash(
+        db: &DatabaseConnection,
+        entity: &str,
+        uid: &str,
+    ) -> String {
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "SELECT content_hash FROM row_meta \
+                 WHERE entity = ? AND row_uid = ?",
+                [Value::from(entity), Value::from(uid)],
+            ))
+            .await
+            .unwrap();
+        rows.first()
+            .map(|r| r.try_get_by_index::<String>(0).unwrap())
+            .unwrap_or_default()
+    }
+
+    async fn has_knowledge(db: &DatabaseConnection, id: &str) -> bool {
+        Knowledge::find_by_id(id.to_string())
+            .one(db)
+            .await
+            .unwrap()
+            .is_some()
+    }
+
+    async fn has_folder(db: &DatabaseConnection, id: &str) -> bool {
+        Folder::find_by_id(id.to_string())
+            .one(db)
+            .await
+            .unwrap()
+            .is_some()
+    }
+
+    /// A → B → C: Wissen-Eintrag mit PDF-Anhang und Ordnerzuordnung konvergiert;
+    /// Anhang-Zeile, Medium, Ordnerverknüpfung und kanonische Hashes stimmen.
+    #[tokio::test]
+    async fn knowledge_with_pdf_and_folder_converges_a_b_c() {
+        let a = node().await;
+        let b = node().await;
+        let c = node().await;
+        link(&a, &b).await;
+        link(&b, &c).await;
+
+        let folder = save_folder(
+            &a.db,
+            None,
+            "knowledge".into(),
+            "Handbücher".into(),
+            None,
+        )
+        .await
+        .unwrap();
+        let (abs, rel) = stage_pdf(&a.dir);
+        let saved = save_knowledge(
+            &a.db,
+            &a.dir,
+            KnowledgeDTO {
+                name: "Nähmaschine".into(),
+                notes: Some("Anleitung".into()),
+                folder_id: Some(folder.id.clone()),
+                new_files: vec![attachment(abs)],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        sync(&a, &b).await;
+        sync(&b, &c).await;
+
+        let entry = Knowledge::find_by_id(saved.id.clone())
+            .one(&c.db)
+            .await
+            .unwrap()
+            .expect("Eintrag auf C");
+        assert_eq!(
+            entry.folder_id.as_deref(),
+            Some(folder.id.as_str()),
+            "Ordnerzuordnung auf C"
+        );
+        assert!(has_folder(&c.db, &folder.id).await, "Ordner auf C");
+
+        let files = entry_files(&c.db, &saved.id).await;
+        assert_eq!(files.len(), 1, "genau eine Anhang-Zeile auf C");
+        assert_eq!(
+            files[0].knowledge_id.as_deref(),
+            Some(saved.id.as_str()),
+            "Anhang gehört zum Eintrag"
+        );
+        assert_eq!(files[0].path, rel, "file.path auf C");
+        assert_eq!(
+            std::fs::read(c.dir.join(&rel)).unwrap(),
+            PDF,
+            "Medium auf C"
+        );
+
+        // Identische kanonische Hashes auf allen drei Knoten.
+        for (db, tag) in [(&a.db, "A"), (&b.db, "B"), (&c.db, "C")] {
+            assert_eq!(
+                meta_hash(db, "knowledge", &saved.id).await,
+                meta_hash(&a.db, "knowledge", &saved.id).await,
+                "Wissens-Hash auf {tag}"
+            );
+            assert_eq!(
+                meta_hash(db, "file", &files[0].id).await,
+                meta_hash(&a.db, "file", &files[0].id).await,
+                "Anhang-Hash auf {tag}"
+            );
+            assert_eq!(
+                meta_hash(db, "folder", &folder.id).await,
+                meta_hash(&a.db, "folder", &folder.id).await,
+                "Ordner-Hash auf {tag}"
+            );
+            assert_eq!(conflicts(db).await, 0, "kein Konflikt auf {tag}");
+        }
+    }
+
+    /// Gemischte Entitäten über ein volles Mesh (A↔B, A↔C, B↔C): alle Knoten
+    /// konvergieren ohne Konflikt, eine zweite Runde ist idempotent (0 neu).
+    #[tokio::test]
+    async fn full_mesh_mixed_entities_converge_and_are_idempotent() {
+        let a = node().await;
+        let b = node().await;
+        let c = node().await;
+        for (from, to) in [(&a, &b), (&b, &a), (&a, &c), (&c, &a)] {
+            link(from, to).await;
+        }
+        link(&b, &c).await;
+        link(&c, &b).await;
+
+        // A: Stoff + Ordner (Zuordnung).
+        let folder = save_folder(
+            &a.db,
+            None,
+            "fabric".into(),
+            "Sommerstoffe".into(),
+            None,
+        )
+        .await
+        .unwrap();
+        apply_fabric(
+            &a.db,
+            FabricSave {
+                id: "fab1".into(),
+                is_new: true,
+                name: Some("Leinen".into()),
+                length: Some(2.0),
+                width: None,
+                costs: None,
+                total_costs: None,
+                producer: None,
+                kind_of_fabric_id: None,
+                date_of_purchase: None,
+                hidden: false,
+                new_photo: None,
+                preview: None,
+                projects: vec![],
+            },
+        )
+        .await
+        .unwrap();
+        move_entry(
+            &a.db,
+            "fabric".into(),
+            "fab1".into(),
+            Some(folder.id.clone()),
+        )
+        .await
+        .unwrap();
+
+        // B: Projekt + Person.
+        apply_project(
+            &b.db,
+            ProjectSave {
+                id: "proj1".into(),
+                is_new: true,
+                existed: false,
+                name: "Sommerkleid".into(),
+                size: None,
+                notes: None,
+                person_id: None,
+                new_photos: vec![],
+                keep_photos: vec![],
+                fabrics: vec![],
+                patterns: vec![],
+            },
+        )
+        .await
+        .unwrap();
+        apply_person(
+            &b.db,
+            PersonSave {
+                id: "per1".into(),
+                is_new: true,
+                name: Some("Anna".into()),
+                notes: None,
+                measurements: BTreeMap::new(),
+                new_photo: None,
+                preview: None,
+                keep_photo: false,
+            },
+        )
+        .await
+        .unwrap();
+
+        // C: Schnittmuster + Wissen.
+        apply_pattern(&c.db, pattern_save("pat1")).await.unwrap();
+        let entry = save_knowledge(
+            &c.db,
+            &c.dir,
+            KnowledgeDTO {
+                name: "Tipps".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let mesh = [(&a, &b), (&b, &a), (&a, &c), (&c, &a), (&b, &c), (&c, &b)];
+        let mut last = usize::MAX;
+        for _ in 0..4 {
+            let mut applied = 0usize;
+            for (from, to) in mesh {
+                applied += sync(from, to).await.applied;
+            }
+            last = applied;
+            if applied == 0 {
+                break;
+            }
+        }
+        assert_eq!(last, 0, "Mesh konvergiert und ist in der Folgerunde leer");
+
+        for (db, tag) in [(&a.db, "A"), (&b.db, "B"), (&c.db, "C")] {
+            assert!(
+                Fabric::find_by_id("fab1".to_string())
+                    .one(db)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "Stoff auf {tag}"
+            );
+            assert!(
+                Project::find_by_id("proj1".to_string())
+                    .one(db)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "Projekt auf {tag}"
+            );
+            assert!(
+                Person::find_by_id("per1".to_string())
+                    .one(db)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "Person auf {tag}"
+            );
+            assert!(
+                Pattern::find_by_id("pat1".to_string())
+                    .one(db)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "Muster auf {tag}"
+            );
+            assert!(has_knowledge(db, &entry.id).await, "Wissen auf {tag}");
+            assert!(has_folder(db, &folder.id).await, "Ordner auf {tag}");
+            assert_eq!(conflicts(db).await, 0, "kein Konflikt auf {tag}");
+        }
+
+        // Ordnerzuordnung des Stoffes überall gleich.
+        let fabric = Fabric::find_by_id("fab1".to_string())
+            .one(&c.db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(fabric.folder_id.as_deref(), Some(folder.id.as_str()));
+        assert_eq!(
+            meta_hash(&c.db, "fabric", "fab1").await,
+            meta_hash(&a.db, "fabric", "fab1").await
+        );
+        assert_eq!(
+            meta_hash(&c.db, "knowledge", &entry.id).await,
+            meta_hash(&a.db, "knowledge", &entry.id).await
+        );
+    }
+
+    /// Unabhängige Anhänge auf A und B am selben Elternteil: beide überleben
+    /// A↔B, kein Verlust, kein Konflikt, Medien auf beiden Seiten.
+    #[tokio::test]
+    async fn concurrent_independent_attachments_merge_without_conflict() {
+        let a = node().await;
+        let b = node().await;
+        link(&a, &b).await;
+        link(&b, &a).await;
+
+        let (abs0, _) = stage_pdf(&a.dir);
+        let entry = save_knowledge(
+            &a.db,
+            &a.dir,
+            KnowledgeDTO {
+                name: "Sammlung".into(),
+                new_files: vec![attachment(abs0)],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        sync(&a, &b).await;
+        assert_eq!(entry_files(&b.db, &entry.id).await.len(), 1);
+
+        let (abs_a, rel_a) = stage_pdf(&a.dir);
+        attach_knowledge_files(
+            &a.db,
+            &a.dir,
+            &entry.id,
+            vec![attachment(abs_a)],
+        )
+        .await
+        .unwrap();
+        let (abs_b, rel_b) = stage_pdf(&b.dir);
+        attach_knowledge_files(
+            &b.db,
+            &b.dir,
+            &entry.id,
+            vec![attachment(abs_b)],
+        )
+        .await
+        .unwrap();
+
+        sync(&a, &b).await;
+        sync(&b, &a).await;
+
+        for (db, dir, tag) in [(&a.db, &a.dir, "A"), (&b.db, &b.dir, "B")] {
+            assert!(has_knowledge(db, &entry.id).await, "Eltern auf {tag}");
+            let files = entry_files(db, &entry.id).await;
+            assert_eq!(files.len(), 3, "drei Anhänge auf {tag}");
+            let paths: HashSet<&str> =
+                files.iter().map(|f| f.path.as_str()).collect();
+            assert!(paths.contains(rel_a.as_str()), "A-Anhang auf {tag}");
+            assert!(paths.contains(rel_b.as_str()), "B-Anhang auf {tag}");
+            for rel in [&rel_a, &rel_b] {
+                assert_eq!(
+                    std::fs::read(dir.join(rel)).unwrap(),
+                    PDF,
+                    "Medium {rel} auf {tag}"
+                );
+            }
+            assert_eq!(conflicts(db).await, 0, "kein Konflikt auf {tag}");
+        }
+    }
+
+    /// B hängt an, während A den Elternteil löscht: B hält genau einen Konflikt
+    /// und den lebenden Eintrag. Reproduziert die dokumentierte #42-Grenze
+    /// (Wasserzeichen) und belegt, dass sie sich nicht verschlechtert hat.
+    #[tokio::test]
+    async fn parent_delete_vs_child_attachment_keeps_conflict_and_documents_42()
+    {
+        let a = node().await;
+        let b = node().await;
+        let c = node().await;
+        link(&a, &b).await;
+        link(&b, &c).await;
+        link(&a, &c).await;
+
+        let (abs0, _) = stage_pdf(&a.dir);
+        let entry = save_knowledge(
+            &a.db,
+            &a.dir,
+            KnowledgeDTO {
+                name: "Handbuch".into(),
+                new_files: vec![attachment(abs0)],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        sync(&a, &b).await; // B kennt den Eintrag (A1)
+
+        // B hängt eine eigene Datei an (lebendes Kind).
+        let (abs_b, rel_b) = stage_pdf(&b.dir);
+        attach_knowledge_files(
+            &b.db,
+            &b.dir,
+            &entry.id,
+            vec![attachment(abs_b)],
+        )
+        .await
+        .unwrap();
+
+        // A löscht den Elternteil (A2) und erstellt ein unabhängiges Objekt (A3).
+        delete_knowledge(&a.db, entry.id.clone()).await.unwrap();
+        save_folder(&a.db, None, "fabric".into(), "Unabhängig".into(), None)
+            .await
+            .unwrap();
+
+        // A→B: der Grabstein wird wegen des lebenden Kindes abgewiesen.
+        sync(&a, &b).await;
+        assert!(
+            has_knowledge(&b.db, &entry.id).await,
+            "B behält den lebenden Eintrag"
+        );
+        assert_eq!(conflicts(&b.db).await, 1, "genau ein erhaltener Konflikt");
+        assert_eq!(
+            std::fs::read(b.dir.join(&rel_b)).unwrap(),
+            PDF,
+            "Anhang auf B unversehrt"
+        );
+
+        // B→C reicht den lebenden Eintrag samt Anhang und A3 weiter; A→C kann den
+        // älteren Grabstein (A2) hinter dem globalen A-Wasserzeichen (A3) nicht
+        // mehr anwenden. Das ist die dokumentierte #42-Grenze — kein Datenverlust.
+        sync(&b, &c).await;
+        sync(&a, &c).await;
+
+        assert!(!has_knowledge(&a.db, &entry.id).await, "A: Grabstein lokal");
+        assert!(
+            has_knowledge(&b.db, &entry.id).await,
+            "B: lebend + Konflikt"
+        );
+        // A bekommt B's lebenden Anhang zurück, kann ihn aber nicht an den
+        // gelöschten Elternteil hängen → als Konflikt festgehalten (kein Verlust).
+        assert_eq!(conflicts(&a.db).await, 1, "A: fremdes Kind als Konflikt");
+        assert_eq!(conflicts(&c.db).await, 0, "kein Scheinkonflikt auf C");
+        assert_eq!(
+            std::fs::read(c.dir.join(&rel_b)).unwrap(),
+            PDF,
+            "kein Medienverlust auf C"
+        );
+        // Bekannte Grenze: C behält den Eintrag, weil A's Grabstein (A2) durch
+        // C's A3-Wasserzeichen dauerhaft übersprungen wird. Wird diese Zusicherung
+        // rot, hat sich genau dieses Verhalten geändert (nicht automatisch besser).
+        assert!(
+            has_knowledge(&c.db, &entry.id).await,
+            "C behält den Eintrag (dokumentierte #42-Wasserzeichen-Grenze)"
+        );
+    }
+
+    /// Metadaten vorhanden, Medium fehlt lokal: die nächste Sitzung holt genau
+    /// das fehlende Medium, danach ist alles sauber (`pendingMedia` = 0).
+    #[tokio::test]
+    async fn missing_media_is_completed_by_a_later_session_then_clean() {
+        let a = node().await;
+        let b = node().await;
+        link(&a, &b).await;
+        link(&b, &a).await;
+
+        let (abs0, rel) = stage_pdf(&a.dir);
+        save_knowledge(
+            &a.db,
+            &a.dir,
+            KnowledgeDTO {
+                name: "Handbuch".into(),
+                new_files: vec![attachment(abs0)],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let first = sync(&a, &b).await;
+        assert!(b.dir.join(&rel).is_file(), "Medium auf B");
+        assert_eq!(first.pending_media, 0);
+
+        // Metadaten bleiben, aber die Datei fehlt lokal auf B.
+        std::fs::remove_file(b.dir.join(&rel)).unwrap();
+
+        let second = sync(&b, &a).await;
+        assert_eq!(second.downloaded, 1, "genau das fehlende Medium geholt");
+        assert_eq!(second.pending_media, 0);
+        assert_eq!(std::fs::read(b.dir.join(&rel)).unwrap(), PDF);
+
+        let third = sync(&b, &a).await;
+        assert_eq!(third.downloaded, 0);
+        assert_eq!(third.applied, 0);
+        assert_eq!(third.pending_media, 0);
+    }
+
+    /// Grabsteine eines Wissens-Eintrags und eines Ordners propagieren A→B→C;
+    /// ein Wiederanlegen auf C (Upsert) aufersteht ohne Scheinkonflikt.
+    #[tokio::test]
+    async fn tombstones_propagate_and_recreation_does_not_conflict() {
+        let a = node().await;
+        let b = node().await;
+        let c = node().await;
+        link(&a, &b).await;
+        link(&b, &c).await;
+        link(&c, &a).await;
+        link(&c, &b).await;
+
+        let (abs0, _) = stage_pdf(&a.dir);
+        let entry = save_knowledge(
+            &a.db,
+            &a.dir,
+            KnowledgeDTO {
+                name: "Alt".into(),
+                new_files: vec![attachment(abs0)],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let folder =
+            save_folder(&a.db, None, "knowledge".into(), "Ordner".into(), None)
+                .await
+                .unwrap();
+
+        sync(&a, &b).await;
+        sync(&b, &c).await;
+        assert!(has_knowledge(&c.db, &entry.id).await, "Eintrag auf C");
+        assert!(has_folder(&c.db, &folder.id).await, "Ordner auf C");
+
+        delete_knowledge(&a.db, entry.id.clone()).await.unwrap();
+        delete_folder(&a.db, folder.id.clone()).await.unwrap();
+        sync(&a, &b).await;
+        sync(&b, &c).await;
+
+        for (db, tag) in [(&b.db, "B"), (&c.db, "C")] {
+            assert!(
+                !has_knowledge(db, &entry.id).await,
+                "Eintrag weg auf {tag}"
+            );
+            assert!(
+                entry_files(db, &entry.id).await.is_empty(),
+                "Anhänge weg auf {tag}"
+            );
+            assert!(!has_folder(db, &folder.id).await, "Ordner weg auf {tag}");
+            assert_eq!(conflicts(db).await, 0, "keine Konflikte auf {tag}");
+        }
+
+        // Wiederanlegen auf C unter derselben ID (Upsert hebt den Grabstein auf).
+        let resurrected = save_folder(
+            &c.db,
+            Some(folder.id.clone()),
+            "knowledge".into(),
+            "Ordner neu".into(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(resurrected.id, folder.id);
+
+        sync(&c, &a).await;
+        sync(&c, &b).await;
+        sync(&a, &b).await; // weitere Runde
+
+        for (db, tag) in [(&a.db, "A"), (&b.db, "B"), (&c.db, "C")] {
+            let folder_row = Folder::find_by_id(folder.id.clone())
+                .one(db)
+                .await
+                .unwrap()
+                .unwrap_or_else(|| panic!("Ordner wieder lebendig auf {tag}"));
+            assert_eq!(folder_row.name, "Ordner neu");
+            assert_eq!(conflicts(db).await, 0, "keine Auferstehung auf {tag}");
+        }
+    }
+
+    /// Vier Knoten im Relais A→B→C→D; danach eine parallele Bearbeitung auf A
+    /// und D. Die Engine löst deterministisch auf (lokal bleibt Arbeitsstand,
+    /// Konflikt wird festgehalten) und bleibt in der Folgerunde stabil.
+    #[tokio::test]
+    async fn four_node_relay_and_concurrent_edit_resolve_deterministically() {
+        let a = node().await;
+        let b = node().await;
+        let c = node().await;
+        let d = node().await;
+        link(&a, &b).await;
+        link(&b, &c).await;
+        link(&c, &d).await;
+        link(&a, &d).await;
+        link(&d, &a).await;
+
+        let (abs0, rel) = stage_pdf(&a.dir);
+        let entry = save_knowledge(
+            &a.db,
+            &a.dir,
+            KnowledgeDTO {
+                name: "Relais".into(),
+                notes: Some("Start".into()),
+                new_files: vec![attachment(abs0)],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        sync(&a, &b).await;
+        sync(&b, &c).await;
+        sync(&c, &d).await;
+        assert!(
+            has_knowledge(&d.db, &entry.id).await,
+            "Eintrag erreicht D über das Relais"
+        );
+        assert_eq!(
+            std::fs::read(d.dir.join(&rel)).unwrap(),
+            PDF,
+            "Medium über das Relais auf D"
+        );
+
+        // Parallele Bearbeitung von A und D aus identischem Stand (kein Sync).
+        edit_notes(&a.db, &a.dir, &entry.id, "Von A").await;
+        edit_notes(&d.db, &d.dir, &entry.id, "Von D").await;
+
+        for _ in 0..2 {
+            sync(&a, &d).await;
+            sync(&d, &a).await;
+        }
+
+        assert_eq!(
+            notes_of(&a.db, &entry.id).await.as_deref(),
+            Some("Von A"),
+            "A behält lokalen Arbeitsstand"
+        );
+        assert_eq!(
+            notes_of(&d.db, &entry.id).await.as_deref(),
+            Some("Von D"),
+            "D behält lokalen Arbeitsstand"
+        );
+        assert_eq!(conflicts(&a.db).await, 1, "ein Konflikt auf A");
+        assert_eq!(conflicts(&d.db).await, 1, "ein Konflikt auf D");
+    }
+
+    async fn edit_notes(
+        db: &DatabaseConnection,
+        dir: &Path,
+        id: &str,
+        notes: &str,
+    ) {
+        save_knowledge(
+            db,
+            dir,
+            KnowledgeDTO {
+                id: id.to_string(),
+                name: "Relais".into(),
+                notes: Some(notes.to_string()),
+                base_metadata: Some(KnowledgeMetadata {
+                    name: "Relais".into(),
+                    notes: Some("Start".into()),
+                }),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn notes_of(db: &DatabaseConnection, id: &str) -> Option<String> {
+        Knowledge::find_by_id(id.to_string())
+            .one(db)
+            .await
+            .unwrap()
+            .and_then(|k| k.notes)
+    }
+
+    fn pattern_save(id: &str) -> PatternSave {
+        PatternSave {
+            id: id.to_string(),
+            is_new: true,
+            existed: false,
+            name: Some("Muster".into()),
+            designer: None,
+            price: None,
+            sizes: vec![],
+            categories: vec![],
+            notes: None,
+            new_files: vec![],
+            keep_paths: vec![],
+            main_path: None,
+            display_names: None,
+            projects: vec![],
+        }
     }
 }

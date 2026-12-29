@@ -10,6 +10,7 @@ import { usePatternStore } from 'src/stores/patternStore';
 import { useProjectStore } from 'src/stores/projectStore';
 import { usePersonStore } from 'src/stores/personStore';
 import { useFolderStore } from 'src/stores/folderStore';
+import { useKnowledgeStore } from 'src/stores/knowledgeStore';
 
 let unlisten: (() => void) | undefined;
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -51,7 +52,8 @@ async function refreshStores() {
       useProjectStore().loadProjects(true),
       usePersonStore().loadPersons(true),
       useKindOfFabricStore().loadKindOfFabrics(true),
-      ...(['fabric', 'pattern', 'project', 'person'] as const).map((scope) =>
+      useKnowledgeStore().loadKnowledge(true),
+      ...(['fabric', 'pattern', 'project', 'person', 'knowledge'] as const).map((scope) =>
         useFolderStore().loadFolders(scope, true),
       ),
     ]);

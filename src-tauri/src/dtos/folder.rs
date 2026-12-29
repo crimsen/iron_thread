@@ -1,7 +1,7 @@
 //! Data Transfer Object for Folder entities (#28).
 //!
 //! Ordner bilden einen Einzelfach-Baum je Liste (`scope ∈ fabric|pattern|project|
-//! person`). Der Schreibpfad prüft Scope-Unveränderlichkeit und Zyklen;
+//! person|knowledge`). Der Schreibpfad prüft Scope-Unveränderlichkeit und Zyklen;
 //! `move_entry` ist der **dedizierte** Weg, einen Eintrag in einen Ordner zu
 //! legen — die normalen Formular-Saves leeren die Zuordnung nie (dort `NotSet`).
 
@@ -13,14 +13,14 @@ use sea_orm::{
 use std::collections::HashSet;
 
 use crate::entities::{
-    fabric, folder, pattern, person,
-    prelude::{Fabric, Folder, Pattern, Person, Project},
+    fabric, folder, knowledge, pattern, person,
+    prelude::{Fabric, Folder, Knowledge, Pattern, Person, Project},
     project,
 };
 use crate::error::MyError;
 
-/// Erlaubte Ordner-Scopes (die vier Hauptlisten).
-const SCOPES: [&str; 4] = ["fabric", "pattern", "project", "person"];
+const SCOPES: [&str; 5] =
+    ["fabric", "pattern", "project", "person", "knowledge"];
 
 fn is_known_scope(scope: &str) -> bool {
     SCOPES.contains(&scope)
@@ -197,7 +197,12 @@ async fn folder_has_children<C: ConnectionTrait>(
             .await?
             .is_some()
         || Person::find()
-            .filter(person::Column::FolderId.eq(key))
+            .filter(person::Column::FolderId.eq(key.clone()))
+            .one(db)
+            .await?
+            .is_some()
+        || Knowledge::find()
+            .filter(knowledge::Column::FolderId.eq(key))
             .one(db)
             .await?
             .is_some();
@@ -309,6 +314,13 @@ pub async fn move_entry(
                 &crate::dtos::person::person_content_hash(&saved),
             )
             .await?;
+        }
+        "knowledge" => {
+            let row = crate::dtos::knowledge::find_entry(&txn, &id).await?;
+            let mut active: knowledge::ActiveModel = row.into();
+            active.folder_id = Set(folder_id);
+            let saved = active.update(&txn).await?;
+            crate::dtos::knowledge::record_entry_change(&txn, &saved).await?;
         }
         other => {
             return Err(MyError::Validation(format!(

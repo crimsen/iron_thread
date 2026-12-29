@@ -82,6 +82,7 @@ const navLinks = [
   { name: 'dashboard', icon: 'dashboard', label: 'nav.dashboard' },
   { name: 'fabrics', icon: 'inventory_2', label: 'nav.fabrics' },
   { name: 'patterns', icon: 'content_paste', label: 'nav.patterns' },
+  { name: 'knowledge', icon: 'menu_book', label: 'nav.knowledge' },
   { name: 'projects', icon: 'folder', label: 'nav.projects' },
   { name: 'persons', icon: 'person', label: 'nav.persons' },
   { name: 'kindOfFabrics', icon: 'category', label: 'nav.kindOfFabrics' },

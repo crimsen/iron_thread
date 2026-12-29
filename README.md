@@ -18,9 +18,10 @@ The primary target platforms are **Android and iOS** (mobile-first). Desktop bui
 - Categorize fabrics with a built-in, **multilingual** catalog of fabric kinds (e.g. cotton, linen, denim, silk, …) and add your own categories
 - Attach photos to fabrics **and** projects, captured with the device camera or picked from the gallery. Photo quality is configurable; supported JPEGs can be reduced when saving, and a separate preview is generated for fast display
 - Patterns: attach **several PDFs** per pattern, each with its own display name and an automatic first-page thumbnail. Import a PDF from a link or hand one over from another app; record the **available sizes** per pattern and pick one size per project
+- **Knowledge library**: collect sewing references and personal notes separately from patterns, with multiple PDF/JPEG/PNG attachments whose originals stay unchanged. Group entries in optional folders and search titles, notes and file names; import several files into one entry or create an entry per file. Knowledge entries and attachments participate in device sync and backups
 - Prices: enter the **total amount paid** and derive the **price per length unit** (or the other way round); each project shows the cost per used fabric and its total costs
 - Plan sewing projects and assign fabrics to them, including the fabric length consumed per project. Add **multi-line notes** to patterns and projects
-- **Backup and restore**: export all entries, photos and settings into a single archive and restore it later, replacing the local app data after confirmation
+- **Backup and restore**: export all entries, attachments and settings into a single archive and restore it later, replacing the local app data after confirmation
 - **Trash for fabrics**: fabrics that are still used by a project are only hidden and can be restored; unused hidden fabrics are removed automatically (optional)
 - Settings: theme (light/dark/system), language (German/English), length/width units (m/cm/in), currency and **screen orientation**
 - About page with the app version and a **log export** for support, plus an in-app list of every dependency with its license

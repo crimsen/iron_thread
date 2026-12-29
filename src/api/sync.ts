@@ -39,11 +39,13 @@ export interface SessionReport {
   applied: number;
   downloaded: number;
   uploaded: number;
+  pendingMedia: number;
 }
 
 export interface DeviceSyncStatus {
   deviceId: string;
-  state: 'idle' | 'running' | 'ok' | 'offline' | 'blocked' | 'error';
+  state: 'idle' | 'running' | 'ok' | 'incomplete' | 'offline' | 'blocked' | 'error';
+  pendingMedia?: number;
   lastSyncedAt: number | null;
   applied: number;
   sent: number;

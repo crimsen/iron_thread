@@ -25,7 +25,7 @@ use crate::entities::{
     fabric, fabric_x_project, file, folder, kind_of_fabric, pattern,
     pattern_x_project, person,
     prelude::{
-        Fabric, FabricXProject, File, Folder, KindOfFabric, Pattern,
+        Fabric, FabricXProject, File, Folder, KindOfFabric, Knowledge, Pattern,
         PatternXProject, Person, Project,
     },
     project,
@@ -307,7 +307,7 @@ fn apply_rank(change: &Change) -> (u8, u8) {
     let depth = match change.entity.as_str() {
         "folder" => 0,
         "kind_of_fabric" | "person" => 1,
-        "fabric" | "project" | "pattern" => 2,
+        "fabric" | "project" | "pattern" | "knowledge" => 2,
         _ => 3, // file + Verknüpfungen; Unbekanntes scheitert in `merge_row`
     };
     if change.deleted {
@@ -666,6 +666,7 @@ fn child_refs(entity: &str) -> &'static [(&'static str, &'static str)] {
         }
         "kind_of_fabric" => &[("fabric", "kind_of_fabric_id")],
         "person" => &[("file", "person_id"), ("project", "person_id")],
+        "knowledge" => &[("file", "knowledge_id")],
         // Ein belegter Ordner (Unterordner oder Eintrag, auch versteckte Stoffe)
         // darf nicht gelöscht werden.
         "folder" => &[
@@ -674,6 +675,7 @@ fn child_refs(entity: &str) -> &'static [(&'static str, &'static str)] {
             ("pattern", "folder_id"),
             ("project", "folder_id"),
             ("person", "folder_id"),
+            ("knowledge", "folder_id"),
         ],
         _ => &[],
     }
@@ -733,7 +735,7 @@ fn parent_refs(change: &Change) -> Vec<(&'static str, String)> {
                 out.push(("folder", id));
             }
         }
-        "pattern" | "person" => {
+        "pattern" | "person" | "knowledge" => {
             if let Some(id) = get("folderId") {
                 out.push(("folder", id));
             }
@@ -744,6 +746,7 @@ fn parent_refs(change: &Change) -> Vec<(&'static str, String)> {
                 ("fabricId", "fabric"),
                 ("projectId", "project"),
                 ("personId", "person"),
+                ("knowledgeId", "knowledge"),
             ] {
                 if let Some(id) = get(key) {
                     out.push((table, id));
@@ -868,6 +871,202 @@ mod tests {
         .unwrap()
         .try_get_by_index(0)
         .unwrap()
+    }
+
+    async fn relay(
+        from: &DatabaseConnection,
+        to: &DatabaseConnection,
+    ) -> Vec<Change> {
+        let batch = to_send(from, &device_seen(to).await.unwrap())
+            .await
+            .unwrap();
+        apply_changes(to, &batch).await.unwrap();
+        batch
+    }
+
+    async fn knowledge_file(
+        db: &DatabaseConnection,
+        parent: &str,
+    ) -> file::Model {
+        let id = crate::utils::new_uuid();
+        let row = file::ActiveModel {
+            id: Set(id.clone()),
+            knowledge_id: Set(Some(parent.into())),
+            path: Set(format!("knowledge/{id}.pdf")),
+            is_main: Set(false),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        crate::sync::record_change(
+            db,
+            "file",
+            &id,
+            &crate::sync::file_content_hash(&row),
+        )
+        .await
+        .unwrap();
+        row
+    }
+
+    async fn knowledge_entry(
+        db: &DatabaseConnection,
+    ) -> crate::dtos::knowledge::KnowledgeDTO {
+        crate::dtos::knowledge::save_knowledge(
+            db,
+            std::path::Path::new("/"),
+            crate::dtos::knowledge::KnowledgeDTO {
+                name: "Instructions".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn knowledge_sync_concurrent_attachments_and_parent_tombstone_relay()
+    {
+        use crate::dtos::knowledge::delete_knowledge;
+        let (a, b, c) = (setup().await, setup().await, setup().await);
+        let entry = knowledge_entry(&a).await;
+        relay(&a, &b).await;
+
+        let a_file = knowledge_file(&a, &entry.id).await;
+        let b_file = knowledge_file(&b, &entry.id).await;
+        relay(&a, &b).await;
+        relay(&b, &a).await;
+        relay(&b, &c).await;
+        for db in [&a, &b, &c] {
+            assert_eq!(
+                File::find()
+                    .filter(file::Column::KnowledgeId.eq(&entry.id))
+                    .count(db)
+                    .await
+                    .unwrap(),
+                2
+            );
+            assert_eq!(conflicts(db).await, 0);
+        }
+
+        // A deletes the entry and both known attachments while B adds a third.
+        let b_new = knowledge_file(&b, &entry.id).await;
+        let live_parent_vector =
+            vector_of(&b, "knowledge", &entry.id).await.unwrap();
+        delete_knowledge(&a, entry.id.clone()).await.unwrap();
+        let tombstones = relay(&a, &b).await;
+        assert_eq!(tombstones.len(), 3);
+        assert!(tombstones.iter().all(|change| change.deleted));
+        assert!(File::find_by_id(a_file.id).one(&b).await.unwrap().is_none());
+        assert!(File::find_by_id(b_file.id).one(&b).await.unwrap().is_none());
+        assert!(File::find_by_id(b_new.id.clone())
+            .one(&b)
+            .await
+            .unwrap()
+            .is_some());
+        assert_eq!(conflicts(&b).await, 1);
+        assert_eq!(
+            vector_of(&b, "knowledge", &entry.id).await.unwrap(),
+            live_parent_vector
+        );
+        assert_eq!(apply_changes(&b, &tombstones).await.unwrap(), 0);
+        assert_eq!(conflicts(&b).await, 1);
+        assert!(to_send(&a, &device_seen(&b).await.unwrap())
+            .await
+            .unwrap()
+            .is_empty());
+
+        // C can receive A's real tombstones and delete in the absence of B's
+        // third attachment. A (deleted parent) rejects B's new child.
+        relay(&a, &c).await;
+        assert!(Knowledge::find_by_id(entry.id.clone())
+            .one(&c)
+            .await
+            .unwrap()
+            .is_none());
+        relay(&b, &a).await;
+        assert!(File::find_by_id(b_new.id).one(&a).await.unwrap().is_none());
+        assert_eq!(conflicts(&a).await, 1);
+    }
+
+    #[tokio::test]
+    async fn knowledge_sync_rejects_bad_file_owners_and_preserves_legacy_hashes(
+    ) {
+        let (a, b) = (setup().await, setup().await);
+        let entry = knowledge_entry(&a).await;
+        let other_entry = knowledge_entry(&a).await;
+        apply_fabric(&a, fabric("legacy", true, "Existing fabric"))
+            .await
+            .unwrap();
+        let row = knowledge_file(&a, &entry.id).await;
+        let first = relay(&a, &b).await;
+        let mut bad_folder = first
+            .iter()
+            .find(|c| c.entity == "knowledge" && c.row_uid == entry.id)
+            .unwrap()
+            .clone();
+        *bad_folder.vector.values_mut().next().unwrap() += 1000;
+        bad_folder.fields.as_mut().unwrap()["folderId"] =
+            serde_json::json!({"not":"a string"});
+        assert_eq!(apply_changes(&b, &[bad_folder]).await.unwrap(), 0);
+        assert_eq!(conflicts(&b).await, 1);
+        let good = first.into_iter().find(|c| c.entity == "file").unwrap();
+        assert_eq!(
+            good.content_hash.as_deref(),
+            Some(crate::sync::file_content_hash(&row).as_str())
+        );
+        for (i, fields) in [
+            serde_json::json!({"knowledgeId": "missing"}),
+            serde_json::json!({"knowledgeId": "legacy"}),
+            serde_json::json!({"fabricId": "legacy"}),
+            serde_json::json!({"knowledgeId": 99}),
+            serde_json::json!({"isMain": true}),
+            serde_json::json!({"path": "pattern/a.pdf"}),
+            serde_json::json!({"knowledgeId": other_entry.id}),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut change = good.clone();
+            *change.vector.values_mut().next().unwrap() += i as i64 + 100;
+            let payload =
+                change.fields.as_mut().unwrap().as_object_mut().unwrap();
+            payload.extend(fields.as_object().unwrap().clone());
+            assert_eq!(apply_changes(&b, &[change]).await.unwrap(), 0);
+        }
+        assert_eq!(vector_of(&b, "file", &row.id).await.unwrap(), good.vector);
+        assert_eq!(
+            File::find_by_id(row.id)
+                .one(&b)
+                .await
+                .unwrap()
+                .unwrap()
+                .knowledge_id,
+            Some(entry.id)
+        );
+
+        // A row with no knowledge parent must still hash exactly like the old schema.
+        let old = file::ActiveModel {
+            id: Set("old".into()),
+            path: Set("fabric/old.jpg".into()),
+            fabric_id: Set(Some("legacy".into())),
+            is_main: Set(true),
+            ..Default::default()
+        }
+        .insert(&a)
+        .await
+        .unwrap();
+        let legacy = serde_json::json!({
+            "path": "fabric/old.jpg", "previewPath": null, "displayName": null,
+            "patternId": null, "fabricId": "legacy", "projectId": null,
+            "personId": null, "isMain": true
+        });
+        assert_eq!(crate::sync::file_content_hash(&old), content_hash(&legacy));
+        assert_eq!(
+            build_fields(&a, "file", &old.id).await.unwrap(),
+            Some(legacy)
+        );
     }
 
     /// Ein neues Change-Set wird geliefert und idempotent angewandt.
@@ -999,6 +1198,7 @@ mod tests {
 
         // B legt lokal ein Foto an (nur die Kindzeile, nicht den Stoff geändert).
         File::insert(file::ActiveModel {
+            knowledge_id: Set(None),
             id: Set("bfile".to_string()),
             path: Set("fabric/b.jpg".to_string()),
             preview_path: Set(None),
@@ -2152,6 +2352,14 @@ struct PersonFields {
     folder_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct KnowledgeFields {
+    name: String,
+    notes: Option<String>,
+    folder_id: Option<String>,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ProjectFields {
@@ -2206,6 +2414,8 @@ struct FileFields {
     project_id: Option<String>,
     #[serde(default)]
     person_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    knowledge_id: Option<String>,
     is_main: bool,
 }
 
@@ -2247,7 +2457,17 @@ fn normalize_fields(entity: &str, fields: Option<&Json>) -> Result<Json, ()> {
     let Some(obj) = value.as_object_mut() else {
         return Err(());
     };
-    if matches!(entity, "fabric" | "pattern" | "project" | "person") {
+    if matches!(
+        entity,
+        "fabric" | "pattern" | "project" | "person" | "knowledge"
+    ) {
+        if entity == "knowledge"
+            && obj
+                .get("folderId")
+                .is_some_and(|id| !id.is_null() && !id.is_string())
+        {
+            return Err(());
+        }
         match canonical_folder_id(
             obj.get("folderId")
                 .and_then(Json::as_str)
@@ -2259,6 +2479,33 @@ fn normalize_fields(entity: &str, fields: Option<&Json>) -> Result<Json, ()> {
             None => {
                 obj.remove("folderId");
             }
+        }
+    }
+    if entity == "file" {
+        match obj.get("knowledgeId") {
+            None => (),
+            Some(Json::Null) => {
+                obj.remove("knowledgeId");
+            }
+            Some(Json::String(id)) if !id.trim().is_empty() => (),
+            _ => return Err(()),
+        }
+    }
+    if entity == "knowledge" {
+        let name = obj
+            .get("name")
+            .and_then(Json::as_str)
+            .and_then(crate::dtos::knowledge::normalized_name)
+            .ok_or(())?;
+        obj.insert("name".to_owned(), Json::String(name.to_owned()));
+        match obj.get("notes") {
+            Some(Json::String(notes))
+                if crate::dtos::knowledge::normalized_notes(Some(notes))
+                    .is_some() => {}
+            Some(Json::String(_) | Json::Null) | None => {
+                obj.insert("notes".to_owned(), Json::Null);
+            }
+            _ => return Err(()),
         }
     }
     if entity == "pattern" {
@@ -2337,6 +2584,10 @@ pub(super) async fn build_fields<C: ConnectionTrait>(
                 })
                 .ok()
             }),
+        "knowledge" => Knowledge::find_by_id(row_uid.to_string())
+            .one(db)
+            .await?
+            .map(|m| crate::dtos::knowledge::knowledge_fields(&m)),
         "project" => Project::find_by_id(row_uid.to_string())
             .one(db)
             .await?
@@ -2398,6 +2649,7 @@ pub(super) async fn build_fields<C: ConnectionTrait>(
                     fabric_id: m.fabric_id,
                     project_id: m.project_id,
                     person_id: m.person_id,
+                    knowledge_id: m.knowledge_id,
                     is_main: m.is_main,
                 })
                 .ok()
@@ -2460,6 +2712,11 @@ async fn delete_payload<C: ConnectionTrait>(
         }
         "person" => {
             Person::delete_by_id(row_uid.to_string()).exec(db).await?;
+        }
+        "knowledge" => {
+            Knowledge::delete_by_id(row_uid.to_string())
+                .exec(db)
+                .await?;
         }
         "folder" => {
             Folder::delete_by_id(row_uid.to_string()).exec(db).await?;
@@ -2595,6 +2852,35 @@ async fn apply_payload<C: ConnectionTrait>(
                 )
                 .exec(db)
                 .await?;
+        }
+        "knowledge" => {
+            let f: KnowledgeFields =
+                serde_json::from_value(fields.clone()).map_err(json_err)?;
+            let folder_id = canonical_folder_id(f.folder_id);
+            if f.name.trim().is_empty()
+                || !entry_folder_ok(db, folder_id.as_deref(), "knowledge")
+                    .await?
+            {
+                return Ok(false);
+            }
+            use crate::entities::knowledge::{ActiveModel, Column};
+            Knowledge::insert(ActiveModel {
+                id: Set(row_uid.to_string()),
+                name: Set(f.name.trim().to_owned()),
+                notes: Set(f.notes.filter(|s| !s.trim().is_empty())),
+                folder_id: Set(folder_id),
+            })
+            .on_conflict(
+                sea_orm::sea_query::OnConflict::column(Column::Id)
+                    .update_columns([
+                        Column::Name,
+                        Column::Notes,
+                        Column::FolderId,
+                    ])
+                    .to_owned(),
+            )
+            .exec(db)
+            .await?;
         }
         "project" => {
             let f: ProjectFields =
@@ -2757,6 +3043,46 @@ async fn apply_payload<C: ConnectionTrait>(
                 log::warn!("reject file change with unmanaged path: {row_uid}");
                 return Ok(false);
             }
+            let knowledge_path = crate::dtos::knowledge::is_knowledge_media;
+            if f.knowledge_id.is_some() {
+                if f.is_main
+                    || f.pattern_id.is_some()
+                    || f.project_id.is_some()
+                    || f.fabric_id.is_some()
+                    || f.person_id.is_some()
+                    || !crate::dtos::knowledge::valid_attachment_paths(
+                        &f.path,
+                        f.preview_path.as_deref(),
+                    )
+                {
+                    return Ok(false);
+                }
+            } else if knowledge_path(&f.path)
+                || f.preview_path.as_deref().is_some_and(knowledge_path)
+            {
+                return Ok(false);
+            }
+            if let Some(old) =
+                File::find_by_id(row_uid.to_owned()).one(db).await?
+            {
+                // Attachments cannot change owners or swap original bytes under an
+                // existing id. Originals and their previews are immutable media.
+                if (old.knowledge_id.is_some() || f.knowledge_id.is_some())
+                    && (old.knowledge_id != f.knowledge_id
+                        || old.path != f.path
+                        || old.preview_path != f.preview_path)
+                {
+                    return Ok(false);
+                }
+            } else if f.knowledge_id.is_some()
+                && File::find()
+                    .filter(file::Column::Path.eq(&f.path))
+                    .one(db)
+                    .await?
+                    .is_some()
+            {
+                return Ok(false);
+            }
             let model = file::ActiveModel {
                 id: Set(row_uid.to_string()),
                 path: Set(f.path),
@@ -2766,6 +3092,7 @@ async fn apply_payload<C: ConnectionTrait>(
                 fabric_id: Set(f.fabric_id),
                 project_id: Set(f.project_id),
                 person_id: Set(f.person_id.filter(|s| !s.trim().is_empty())),
+                knowledge_id: Set(f.knowledge_id),
                 is_main: Set(f.is_main),
             };
             File::insert(model)
@@ -2779,6 +3106,7 @@ async fn apply_payload<C: ConnectionTrait>(
                             file::Column::FabricId,
                             file::Column::ProjectId,
                             file::Column::PersonId,
+                            file::Column::KnowledgeId,
                             file::Column::IsMain,
                         ])
                         .to_owned(),

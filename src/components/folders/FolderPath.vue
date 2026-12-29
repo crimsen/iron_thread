@@ -8,21 +8,13 @@
 import { computed } from 'vue';
 import { useFolderStore } from 'src/stores/folderStore';
 import type { FolderScope } from 'src/api/folder';
+import { folderTrail } from './folderTrail';
 
 const props = defineProps<{ scope: FolderScope; folderId: string | null; enabled: boolean }>();
 const store = useFolderStore();
-const path = computed(() => {
-  const folders = store.folders[props.scope] ?? [];
-  const names: string[] = [];
-  let id = props.folderId;
-  while (id) {
-    const folder = folders.find((item) => item.id === id);
-    if (!folder || names.length > folders.length) break;
-    names.unshift(folder.name);
-    id = folder.parentId;
-  }
-  return names.join(' › ');
-});
+const path = computed(() =>
+  folderTrail(store.folders[props.scope] ?? [], props.folderId).map((folder) => folder.name).join(' › '),
+);
 </script>
 
 <style scoped>

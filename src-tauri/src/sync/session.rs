@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use crate::error::MyError;
 use crate::sync::changes::{apply_changes, device_seen, to_send, Change};
 use crate::sync::media::{
-    is_managed_media_path, missing_media, referenced_media,
-    referenced_media_set, safe_media_path, store_media,
+    is_managed_media_path, missing_media, pending_media_count,
+    referenced_media, referenced_media_set, safe_media_path, store_media,
 };
 use crate::sync::{
     local_device_address, local_device_id, local_device_labels, sha256_hex,
@@ -102,6 +102,14 @@ pub struct SessionReport {
     pub applied: usize,
     pub downloaded: usize,
     pub uploaded: usize,
+    /// Referenced media still missing locally after the transfers.
+    pub pending_media: usize,
+}
+
+impl SessionReport {
+    pub(crate) fn data_changed(&self) -> bool {
+        self.applied > 0 || self.downloaded > 0
+    }
 }
 
 /// Die Gegenstelle — in-process oder über HTTPS.
@@ -271,7 +279,8 @@ pub async fn changes_reply(
     let media_wanted = missing_media(
         data_dir,
         &referenced_media(db).await.unwrap_or_default(),
-    );
+    )
+    .unwrap_or_default();
     ChangesResponse {
         device_id,
         protocol_version: PROTOCOL_VERSION,
@@ -353,7 +362,7 @@ pub async fn run_session<P: Peer>(
 
     let outgoing = to_send(db, &digest.vector).await?;
     let sent = outgoing.len();
-    let media_wanted = missing_media(data_dir, &referenced_media(db).await?);
+    let media_wanted = missing_media(data_dir, &referenced_media(db).await?)?;
     let changes = peer
         .send_changes(ChangesRequest {
             device_id: device_id.clone(),
@@ -375,10 +384,18 @@ pub async fn run_session<P: Peer>(
 
     // Fehlende Medien holen (nach dem Anwenden der Metadaten).
     let mut downloaded = 0;
-    let missing_now = missing_media(data_dir, &referenced_media(db).await?);
+    let missing_now = missing_media(data_dir, &referenced_media(db).await?)?;
     for path in &missing_now {
         if let Some((sha, bytes)) = peer.get_media(path).await? {
-            store_media(data_dir, path, &bytes, &sha)?;
+            let dir = data_dir.to_owned();
+            let path = path.clone();
+            tokio::task::spawn_blocking(move || {
+                store_media(&dir, &path, &bytes, &sha)
+            })
+            .await
+            .map_err(|e| {
+                MyError::Validation(format!("media worker failed: {e}"))
+            })??;
             downloaded += 1;
         }
     }
@@ -410,6 +427,7 @@ pub async fn run_session<P: Peer>(
         applied,
         downloaded,
         uploaded,
+        pending_media: pending_media_count(db, data_dir).await?,
     })
 }
 
@@ -528,6 +546,38 @@ mod tests {
         assert!(cdir.join("fabric/x.jpg").is_file(), "Medien übertragen");
         assert_eq!(std::fs::read(cdir.join("fabric/x.jpg")).unwrap(), b"PHOTO");
         assert_eq!(report.downloaded, 1);
+    }
+
+    #[tokio::test]
+    async fn knowledge_review_sync_reports_media_missing_then_downloaded_without_metadata(
+    ) {
+        let server = setup().await;
+        let client = setup().await;
+        apply_fabric(&server, fabric_with_photo()).await.unwrap();
+        let peer = LocalPeer {
+            db: server,
+            dir: temp_dir("pending-server"),
+        };
+        let client_dir = temp_dir("pending-client");
+        let first = run_session(&peer, &client, &client_dir, "fp-server")
+            .await
+            .unwrap();
+        assert!(first.applied > 0);
+        assert_eq!(serde_json::to_value(&first).unwrap()["pendingMedia"], 1);
+        std::fs::create_dir_all(peer.dir.join("fabric")).unwrap();
+        std::fs::write(peer.dir.join("fabric/x.jpg"), b"PHOTO").unwrap();
+        let next = run_session(&peer, &client, &client_dir, "fp-server")
+            .await
+            .unwrap();
+        assert_eq!(next.applied, 0);
+        assert_eq!(next.downloaded, 1);
+        assert_eq!(serde_json::to_value(next).unwrap()["pendingMedia"], 0);
+        assert_eq!(
+            std::fs::read(client_dir.join("fabric/x.jpg")).unwrap(),
+            b"PHOTO"
+        );
+        std::fs::remove_dir_all(&peer.dir).unwrap();
+        std::fs::remove_dir_all(client_dir).unwrap();
     }
 
     /// Peer, der `media_wanted` frei bestimmt (kompromittierte Gegenstelle).

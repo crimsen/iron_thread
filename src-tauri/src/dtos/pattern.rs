@@ -609,6 +609,7 @@ pub(crate) async fn apply_pattern<C: ConnectionTrait>(
             fabric_id: Set(None),
             project_id: Set(None),
             person_id: Set(None),
+            knowledge_id: Set(None),
             is_main: Set(false),
         };
         let saved_file = new_file.insert(db).await?;
@@ -1180,6 +1181,7 @@ mod tests {
                 fabric_id: None,
                 project_id: None,
                 person_id: None,
+                knowledge_id: None,
                 is_main: true,
             },
             file::Model {
@@ -1191,6 +1193,7 @@ mod tests {
                 fabric_id: None,
                 project_id: None,
                 person_id: None,
+                knowledge_id: None,
                 is_main: false,
             },
         ];

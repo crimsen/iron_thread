@@ -96,12 +96,14 @@
           <q-btn
             class="glass-btn glass-text border-radius-all"
             :label="t('common.cancel')"
+            :disable="deleting"
             @click="dialogOpen = false"
           />
           <q-btn
             v-if="dialogMode === 'delete'"
             class="glass-btn glass-bg-negative glass-text border-radius-all"
             :label="t('common.delete')"
+            :loading="deleting"
             @click="submitDialog"
           />
           <q-btn
@@ -123,6 +125,7 @@ import { useI18n } from 'vue-i18n';
 import { useFolderStore } from 'src/stores/folderStore';
 import type { Folder } from 'src/types/folder';
 import type { FolderScope } from 'src/api/folder';
+import { folderTrail } from './folderTrail';
 
 const props = defineProps<{ scope: FolderScope; enabled: boolean }>();
 const currentFolderId = defineModel<string | null>({ default: null });
@@ -133,20 +136,20 @@ const dialogMode = ref<'create' | 'rename' | 'delete'>('create');
 const dialogFolder = ref<Folder | null>(null);
 const dialogName = ref('');
 const dialogNameInvalid = ref(false);
+const deleting = ref(false);
 const dialogTitle = computed(() => t(`folders.${dialogMode.value}`));
 const folders = computed(() => store.folders[props.scope] ?? []);
-const path = computed(() => {
-  const result: Array<Folder | null> = [null];
-  let id = currentFolderId.value;
-  const chain: Folder[] = [];
-  while (id) {
-    const folder = folders.value.find((item) => item.id === id);
-    if (!folder || chain.some((item) => item.id === folder.id)) break;
-    chain.unshift(folder);
-    id = folder.parentId;
-  }
-  return [...result, ...chain];
-});
+const path = computed(() => [null, ...folderTrail(folders.value, currentFolderId.value)]);
+watch(
+  () => store.folderSnapshots[props.scope],
+  (current, previous) => {
+    const selected = currentFolderId.value;
+    if (!props.enabled || !current || !selected || current.some((folder) => folder.id === selected)) return;
+    const priorPath = folderTrail(previous ?? [], selected);
+    currentFolderId.value = priorPath.reverse().find((parent) => current.some((folder) => folder.id === parent.id))?.id ?? null;
+  },
+  { immediate: true },
+);
 const children = computed(() => folders.value.filter((folder) => folder.parentId === currentFolderId.value));
 const treeFolders = computed(() => {
   const result: Array<Folder & { depth: number }> = [];
@@ -178,13 +181,17 @@ function openDialog(mode: typeof dialogMode.value, folder?: Folder) {
 }
 async function submitDialog() {
   if (dialogMode.value === 'delete') {
-    if (!dialogFolder.value) return;
+    if (!dialogFolder.value || deleting.value) return;
+    deleting.value = true;
     try {
-      await store.deleteFolder(props.scope, dialogFolder.value.id);
+      const refreshed = await store.deleteFolder(props.scope, dialogFolder.value.id);
       dialogOpen.value = false;
+      if (!refreshed) Notify.create({ type: 'warning', message: t('folders.refreshFailed') });
     } catch (error) {
       console.warn('FolderNavigation: could not delete folder', error);
       Notify.create({ type: 'negative', message: t('folders.deleteFailed') });
+    } finally {
+      deleting.value = false;
     }
     return;
   }
@@ -203,7 +210,11 @@ async function submitDialog() {
 watch(dialogName, (name) => {
   if (name.trim()) dialogNameInvalid.value = false;
 });
-onBeforeMount(() => { if (props.enabled) void store.loadFolders(props.scope); });
+onBeforeMount(() => {
+  if (props.enabled) void store.loadFolders(props.scope).catch(() => {
+    Notify.create({ type: 'warning', message: t('folders.refreshFailed') });
+  });
+});
 </script>
 
 <style scoped>

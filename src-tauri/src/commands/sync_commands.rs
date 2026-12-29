@@ -18,7 +18,7 @@ use sea_orm::{
 
 use crate::entities::{device, prelude::Device};
 use crate::error::MyError;
-use crate::sync::autosync::{DeviceSyncStatus, SyncRuntime};
+use crate::sync::autosync::{DeviceSyncStatus, SyncRuntime, SyncStatuses};
 use crate::sync::discovery::Discovery;
 use crate::sync::http::{self, ServerState};
 use crate::sync::{identity, pairing, session, tls};
@@ -60,7 +60,7 @@ pub struct PairingTicket {
 
 /// Verwalteter Zustand: der zuletzt gestartete Sync-Server.
 #[derive(Default)]
-pub struct SyncServer(pub Mutex<Option<SyncServerInfo>>);
+pub struct SyncServer(pub Mutex<Option<SyncServerInfo>>, Arc<SyncStatuses>);
 
 /// Verwalteter Zustand: das Einmal-Token der aktuellen Kopplung
 /// (Token + Ablaufzeit in Millisekunden).
@@ -164,6 +164,7 @@ async fn ensure_server(
         fingerprint: id.fingerprint.clone(),
         pairing_token: pairing_state.0.clone(),
         app: Some(app.clone()),
+        status: server.1.clone(),
     });
     tauri::async_runtime::spawn(async move {
         if let Err(e) = http::serve_tls(listener, tls_config, state).await {
@@ -211,6 +212,7 @@ pub async fn start_runtime(
         db_state.db.clone(),
         dir,
         identity,
+        server.1.clone(),
     ))
 }
 
@@ -240,6 +242,19 @@ pub async fn sync_with(
     addr: String,
     fingerprint: String,
 ) -> Result<session::SessionReport, MyError> {
+    let paired = Device::find()
+        .filter(device::Column::PublicKey.eq(&fingerprint))
+        .filter(device::Column::IsLocal.eq(false))
+        .filter(device::Column::Revoked.eq(false))
+        .one(&db_state.db)
+        .await?;
+    if let (Some(device), Some(runtime)) =
+        (paired, app.try_state::<Arc<SyncRuntime>>())
+    {
+        return runtime
+            .sync_now(&device.device_id, Some(&addr), Some(&fingerprint))
+            .await;
+    }
     let dir = data_dir(&app)?;
     let sock: std::net::SocketAddr = addr
         .parse()
@@ -249,7 +264,12 @@ pub async fn sync_with(
         &fingerprint,
         sock,
     )?;
-    session::run_session(&peer, &db_state.db, &dir, &fingerprint).await
+    let report =
+        session::run_session(&peer, &db_state.db, &dir, &fingerprint).await?;
+    if report.data_changed() {
+        app.state::<SyncServer>().1.data_changed(Some(&app));
+    }
+    Ok(report)
 }
 
 /// Synchronisiert mit einem gekoppelten Gerät über dessen gespeicherte Adresse.

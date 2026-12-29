@@ -217,6 +217,9 @@
               {{ t('settings.restoreDialogProjects') }}: {{ restorePreview.counts.projects }}
             </div>
             <div>{{ t('settings.restoreDialogFiles') }}: {{ restorePreview.counts.files }}</div>
+            <div>
+              {{ t('settings.restoreDialogKnowledge') }}: {{ restorePreview.counts.knowledge ?? 0 }}
+            </div>
           </template>
           <div class="text-negative text-weight-bold">{{ t('settings.restoreWarning') }}</div>
         </q-card-section>

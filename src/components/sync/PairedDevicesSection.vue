@@ -45,8 +45,8 @@
                 flat
                 no-caps
                 icon="sync"
-                :label="t('settings.pairedDevices.syncNow')"
-                :aria-label="t('settings.pairedDevices.syncNow')"
+                 :label="syncActionLabel(device.deviceId)"
+                 :aria-label="syncActionLabel(device.deviceId)"
                 :loading="syncingDeviceIds.has(device.deviceId)"
                 :disable="loading || syncingDeviceIds.has(device.deviceId)"
                 @click="syncDeviceNow(device.deviceId)"
@@ -179,6 +179,11 @@ let stopped = false;
 const applySyncStatus = (status: DeviceSyncStatus) => {
   syncStatuses.value = new Map(syncStatuses.value).set(status.deviceId, status);
 };
+const syncActionLabel = (deviceId: string) => t(syncStatuses.value.get(deviceId)?.state === 'incomplete'
+  ? 'settings.pairedDevices.syncRetry' : 'settings.pairedDevices.syncNow');
+const incompleteText = (pending = 0) => pending > 0
+  ? t('settings.pairedDevices.syncPendingFiles', pending)
+  : t('settings.pairedDevices.syncIncomplete');
 const statusText = (deviceId: string) => {
   const status = syncStatuses.value.get(deviceId);
   if (!status || status.state === 'idle') return '';
@@ -186,6 +191,7 @@ const statusText = (deviceId: string) => {
   if (status.state === 'offline') return t('settings.pairedDevices.stateOffline');
   if (status.state === 'blocked') return t('settings.pairedDevices.syncBlockedTitle');
   if (status.state === 'error') return t('settings.pairedDevices.syncErrorTitle');
+  if (status.state === 'incomplete') return incompleteText(status.pendingMedia);
   if (status.state === 'ok') {
     if (status.lastSyncedAt === null) return t('settings.pairedDevices.neverSynced');
     const minutes = Math.max(0, Math.floor((Date.now() - status.lastSyncedAt) / 60000));
@@ -239,6 +245,8 @@ const syncDeviceNow = async (deviceId: string) => {
     const report = await syncDevice(deviceId);
     if (report.blocked !== null) {
       Notify.create({ type: 'warning', message: t('settings.pairedDevices.syncBlocked') });
+    } else if (report.pendingMedia > 0) {
+      Notify.create({ type: 'warning', message: incompleteText(report.pendingMedia) });
     } else {
       Notify.create({
         type: 'positive',

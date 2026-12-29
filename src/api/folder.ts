@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Folder } from 'src/types/folder';
 
-export type FolderScope = 'fabric' | 'pattern' | 'project' | 'person';
+export type FolderScope = 'fabric' | 'pattern' | 'project' | 'person' | 'knowledge';
 
 export const folderApi = {
   getFolders: (scope: FolderScope) => invoke<Folder[]>('get_folders', { scope }),

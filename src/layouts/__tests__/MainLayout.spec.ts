@@ -83,6 +83,7 @@ describe('MainLayout.vue', () => {
     expect(text).toContain('Übersicht');
     expect(text).toContain('Stoffe');
     expect(text).toContain('Schnittmuster');
+    expect(text).toContain('Wissen');
     expect(text).toContain('Projekte');
     expect(text).toContain('Stoffarten');
   });

@@ -6,6 +6,7 @@ pub use super::fabric_x_project::Entity as FabricXProject;
 pub use super::file::Entity as File;
 pub use super::folder::Entity as Folder;
 pub use super::kind_of_fabric::Entity as KindOfFabric;
+pub use super::knowledge::Entity as Knowledge;
 pub use super::pattern::Entity as Pattern;
 pub use super::pattern_x_project::Entity as PatternXProject;
 pub use super::person::Entity as Person;

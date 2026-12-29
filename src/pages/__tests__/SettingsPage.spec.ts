@@ -270,7 +270,19 @@ describe('SettingsPage restore', () => {
     expect(text).toContain('Stoffe: 2');
     expect(text).toContain('Projekte: 3');
     expect(text).toContain('Dateien: 4');
+    expect(text).toContain('Wissenseinträge: 0');
     expect(text).toContain('Alle aktuellen Daten werden durch das Backup ersetzt.');
+  });
+
+  it('counts knowledge-only backups even when there are no media files', async () => {
+    invoke.mockResolvedValueOnce({
+      ...preview,
+      fileCount: 0,
+      counts: { patterns: 0, fabrics: 0, projects: 0, files: 0, knowledge: 3 },
+    });
+    const wrapper = await stageAndOpenDialog();
+    expect(wrapper.text()).toContain('Dateien: 0');
+    expect(wrapper.text()).toContain('Wissenseinträge: 3');
   });
 
   it('reloads the app after a successful confirm_restore', async () => {

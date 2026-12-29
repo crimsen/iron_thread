@@ -62,6 +62,7 @@ describe('Router-Konfiguration', () => {
         'dashboard',
         'fabrics',
         'kindOfFabrics',
+        'knowledge',
         'licenses',
         'patterns',
         'persons',

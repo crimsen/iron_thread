@@ -422,7 +422,13 @@ export interface RestorePreview {
   appVersion: string;
   formatVersion: number;
   fileCount: number;
-  counts: { patterns: number; fabrics: number; projects: number; files: number };
+  counts: {
+    patterns: number;
+    fabrics: number;
+    projects: number;
+    files: number;
+    knowledge?: number;
+  };
 }
 
 /**

@@ -13,6 +13,7 @@ pub mod fabric_x_project;
 pub mod file;
 pub mod folder;
 pub mod kind_of_fabric;
+pub mod knowledge;
 pub mod pattern;
 pub mod pattern_x_project;
 pub mod person;
