@@ -71,9 +71,13 @@ pub fn run() {
         .plugin(tauri_plugin_os::init());
     // Native save dialog for the desktop backup export (desktop-only dependency).
     #[cfg(desktop)]
-    let builder = builder
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build());
+    let builder = builder.plugin(tauri_plugin_dialog::init());
+    // In-app self-update (#34). The updater reads `plugins.updater`, which exists only
+    // in `tauri.windows.conf.json`; registering it on Linux/macOS leaves the plugin
+    // with a null config and aborts startup ("invalid type: null, expected struct
+    // Config"). Windows is the only platform with an update channel.
+    #[cfg(target_os = "windows")]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
         .setup(|app| {
             // Recover an interrupted/finished restore BEFORE migrations run: a confirmed

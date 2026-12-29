@@ -17,6 +17,14 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2.0.2", features = [] }
 
+[features]
+# Production builds must embed `frontendDist` instead of loading `build.devUrl`.
+# `tauri`'s build script derives `dev` from this feature, so without it a plain
+# `cargo build` yields a binary that renders "Could not connect to localhost:9090".
+# `cargo tauri build` enables it; `cargo tauri dev` deliberately leaves it off.
+# Upstream template contract — keep it out of `default`.
+custom-protocol = ["tauri/custom-protocol"]
+
 [dependencies]
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
@@ -72,7 +80,11 @@ url = "2"
 # the existing cache + share-sheet flow and must not pull in rfd/GTK.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-dialog = "2"
-# In-app self-update (#34). Windows-only feature; gated so mobile never links it.
+
+# In-app self-update (#34). Windows-only: it deserialises `plugins.updater`, which is
+# defined only in `tauri.windows.conf.json`, and its capability is Windows-only too.
+# Gating the dependency keeps Linux/macOS/mobile from linking an unusable plugin.
+[target.'cfg(target_os = "windows")'.dependencies]
 tauri-plugin-updater = "2"
 
 # `gethostname` for the local device name (all unix, incl. Android/iOS) and O_NONBLOCK
