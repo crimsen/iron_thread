@@ -16,3 +16,4 @@ pub mod person_commands;
 pub mod project_commands;
 pub mod restore_commands;
 pub mod sync_commands;
+pub mod update_commands;

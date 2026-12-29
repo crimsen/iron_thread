@@ -199,6 +199,7 @@ pub fn run() {
             commands::sync_commands::pair_qr_png,
             commands::sync_commands::decode_qr,
             commands::sync_commands::discover_peers,
+            commands::update_commands::check_update_hint,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

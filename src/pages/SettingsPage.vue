@@ -196,6 +196,43 @@
       </q-dialog>
     </template>
 
+    <!-- Updates hint: every platform without the in-app updater (Linux/macOS,
+         Android, iOS). No download or install here — only a link to the
+         release page. -->
+    <q-card v-else-if="hintSupported" class="glass border-radius-all q-mt-md" flat>
+      <q-card-section class="text-subtitle1 text-weight-bold">
+        {{ t('settings.updates.title') }}
+      </q-card-section>
+      <q-card-section class="q-pt-none column q-gutter-sm">
+        <div class="field-caption">{{ t('settings.updates.version') }}: {{ appVersion }}</div>
+        <div v-if="hintStatus" class="field-caption">{{ hintStatus }}</div>
+        <template v-if="availableHint?.notes">
+          <div class="text-weight-bold">{{ t('settings.updates.notes') }}</div>
+          <div class="update-notes">{{ availableHint.notes }}</div>
+        </template>
+        <q-btn
+          :label="t('settings.updates.check')"
+          icon="refresh"
+          no-caps
+          unelevated
+          color="primary"
+          data-update-action="check-hint"
+          :loading="hintUpdating"
+          :disable="hintUpdating"
+          @click="checkForUpdateHint"
+        />
+        <q-btn
+          :label="t('settings.updates.openDownload')"
+          icon="download"
+          no-caps
+          unelevated
+          color="primary"
+          data-update-action="download"
+          @click="openDownloadPage"
+        />
+      </q-card-section>
+    </q-card>
+
     <PairedDevicesSection />
 
     <!-- Backup & Wiederherstellung -->
@@ -350,8 +387,12 @@ import type { RestorePreview } from 'src/utils';
 import { isNativeDesktop } from 'src/utils/nativeDesktop';
 import PairedDevicesSection from 'src/components/sync/PairedDevicesSection.vue';
 import { getVersion } from '@tauri-apps/api/app';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { isTauri } from '@tauri-apps/api/core';
 import { checkForUpdate, installUpdate, isUpdaterSupported } from 'src/utils/updater';
 import type { Update } from '@tauri-apps/plugin-updater';
+import { checkUpdateHint, DOWNLOAD_URL } from 'src/api/update';
+import type { UpdateHint } from 'src/api/update';
 
 const $q = useQuasar();
 const { t, locale } = useI18n();
@@ -678,6 +719,8 @@ const confirmRestore = async () => {
 
 // ── Updates (Windows desktop only) ───────────────────────────────────────────
 const updaterSupported = isUpdaterSupported();
+// Every other native build (Linux/macOS desktop, Android, iOS): plain hint only.
+const hintSupported = !updaterSupported && isTauri();
 const appVersion = ref('');
 const updating = ref(false);
 const installRunning = ref(false);
@@ -687,7 +730,12 @@ const updateStatus = ref('');
 const updateDownloadedBytes = ref(0);
 const updateTotalBytes = ref(0);
 
-if (updaterSupported) {
+// Hint state (non-Windows).
+const hintUpdating = ref(false);
+const hintStatus = ref('');
+const availableHint = shallowRef<UpdateHint | null>(null);
+
+if (updaterSupported || hintSupported) {
   void getVersion()
     .then((v) => (appVersion.value = v))
     .catch(() => {});
@@ -743,6 +791,34 @@ const startInstall = async () => {
 const deferUpdate = () => {
   if (installRunning.value) return;
   updateDialogOpen.value = false;
+};
+
+/** Non-Windows: check the manifest and show the available version (no install). */
+const checkForUpdateHint = async () => {
+  if (hintUpdating.value) return;
+  hintUpdating.value = true;
+  hintStatus.value = t('settings.updates.checking');
+  try {
+    const hint = await checkUpdateHint();
+    availableHint.value = hint;
+    hintStatus.value = hint
+      ? t('settings.updates.available', { version: hint.version })
+      : t('settings.updates.upToDate');
+  } catch (e) {
+    console.warn('checkForUpdateHint failed', e);
+    hintStatus.value = t('settings.updates.checkFailed');
+  } finally {
+    hintUpdating.value = false;
+  }
+};
+
+/** Open the fixed release page in the system browser. */
+const openDownloadPage = async () => {
+  try {
+    await openUrl(DOWNLOAD_URL);
+  } catch (e) {
+    console.warn('openDownloadPage failed', e);
+  }
 };
 
 onUnmounted(() => {

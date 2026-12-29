@@ -19,11 +19,14 @@ vi.mock('src/api/sync', () => ({
   acceptPairing: vi.fn(),
 }));
 
-const { notify, checkForUpdate, isUpdaterSupported } = vi.hoisted(() => ({
+const { notify, checkForUpdate, isUpdaterSupported, checkUpdateHint, isTauri } = vi.hoisted(() => ({
   notify: vi.fn(),
   checkForUpdate: vi.fn(),
   // Off by default so the layout tests below stay platform-neutral.
   isUpdaterSupported: vi.fn(() => false),
+  checkUpdateHint: vi.fn(),
+  // Default: the browser/dev build is not Tauri, so the hint path stays off.
+  isTauri: vi.fn(() => false),
 }));
 
 // useQuasar wird nicht über den echten Quasar-Plugin benötigt.
@@ -35,8 +38,12 @@ vi.mock('quasar', () => ({
   Notify: { create: notify },
 }));
 
+vi.mock('@tauri-apps/api/core', () => ({ isTauri }));
+
 // The startup update check must not touch the real plugin in tests.
 vi.mock('src/utils/updater', () => ({ isUpdaterSupported, checkForUpdate }));
+// The non-Windows hint check must not hit the real invoke in tests.
+vi.mock('src/api/update', () => ({ checkUpdateHint }));
 
 const globalStubs = {
   stubs: {
@@ -123,6 +130,7 @@ describe('MainLayout.vue', () => {
 
   it('does not run the update check on platforms without updater support', async () => {
     isUpdaterSupported.mockReturnValue(false);
+    isTauri.mockReturnValue(false);
     checkForUpdate.mockReset();
 
     const wrapper = mount(MainLayout, { global: globalStubs });
@@ -130,5 +138,47 @@ describe('MainLayout.vue', () => {
 
     expect(checkForUpdate).not.toHaveBeenCalled();
     wrapper.unmount();
+  });
+
+  it('hints about an available version on non-Windows Tauri builds', async () => {
+    isUpdaterSupported.mockReturnValue(false);
+    isTauri.mockReturnValue(true);
+    checkUpdateHint.mockResolvedValue({ version: '1.3.0', notes: 'neu' });
+    notify.mockReset();
+
+    const wrapper = mount(MainLayout, { global: globalStubs });
+    await flushPromises();
+
+    expect(checkUpdateHint).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('1.3.0') }),
+    );
+    wrapper.unmount();
+  });
+
+  it('stays silent when the hint command reports nothing or fails', async () => {
+    isUpdaterSupported.mockReturnValue(false);
+    isTauri.mockReturnValue(true);
+    notify.mockReset();
+
+    checkUpdateHint.mockResolvedValue(null);
+    const a = mount(MainLayout, { global: globalStubs });
+    await flushPromises();
+    expect(notify).not.toHaveBeenCalled();
+    a.unmount();
+
+    checkUpdateHint.mockRejectedValue(new Error('offline'));
+    const b = mount(MainLayout, { global: globalStubs });
+    await flushPromises();
+    expect(notify).not.toHaveBeenCalled();
+    b.unmount();
+
+    // A plain browser (no Tauri) never asks at all.
+    isTauri.mockReturnValue(false);
+    checkUpdateHint.mockClear();
+    const c = mount(MainLayout, { global: globalStubs });
+    await flushPromises();
+    expect(checkUpdateHint).not.toHaveBeenCalled();
+    c.unmount();
   });
 });

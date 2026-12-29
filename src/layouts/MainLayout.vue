@@ -63,10 +63,12 @@ import { onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Notify, useQuasar } from 'quasar';
 import { useRouter } from 'vue-router';
+import { isTauri } from '@tauri-apps/api/core';
 import OpenedPdfDialog from 'src/components/patterns/OpenedPdfDialog.vue';
 import PairingDeepLinkHandler from 'src/components/sync/PairingDeepLinkHandler.vue';
 import SyncDataRefresh from 'src/components/sync/SyncDataRefresh.vue';
 import { checkForUpdate, isUpdaterSupported } from 'src/utils/updater';
+import { checkUpdateHint } from 'src/api/update';
 
 const $q = useQuasar();
 const router = useRouter();
@@ -81,14 +83,18 @@ function toggleLeftDrawer() {
 }
 
 /**
- * Windows-Desktop: nach dem Start einmal still nach einer neuen stabilen Version
- * suchen. Es wird nur ein Hinweis gezeigt – die Installation erfordert immer eine
- * ausdrückliche Bestätigung auf der Einstellungsseite.
+ * Nach dem Start einmal still nach einer neuen Version suchen.
+ *
+ * Windows-Desktop hat den echten, signatur-geprüften In-App-Updater: dort wird
+ * nur ein Hinweis gezeigt – die Installation erfordert immer eine ausdrückliche
+ * Bestätigung auf der Einstellungsseite. Auf allen anderen Plattformen
+ * (Linux/macOS, Android, iOS) gibt es nur einen Hinweis mit Link, kein Download
+ * und keine Installation.
  */
-onMounted(() => {
-  if (!isUpdaterSupported()) return;
-  void checkForUpdate()
-    .then((update) => {
+onMounted(async () => {
+  if (isUpdaterSupported()) {
+    try {
+      const update = await checkForUpdate();
       if (!update) return;
       Notify.create({
         type: 'info',
@@ -101,8 +107,32 @@ onMounted(() => {
           },
         ],
       });
-    })
-    .catch((e) => console.warn('startup update check failed', e));
+    } catch (e) {
+      console.warn('startup update check failed', e);
+    }
+    return;
+  }
+
+  // Every other native build (Linux/macOS desktop, Android, iOS) — a plain hint.
+  // `isTauri()` alone covers mobile too (unlike `isNativeDesktop()`).
+  if (!isTauri()) return;
+  try {
+    const hint = await checkUpdateHint();
+    if (!hint) return;
+    Notify.create({
+      type: 'info',
+      message: t('settings.updates.available', { version: hint.version }),
+      actions: [
+        {
+          label: t('settings.updates.notifyAction'),
+          color: 'white',
+          handler: () => void router.push({ name: 'settings' }),
+        },
+      ],
+    });
+  } catch (e) {
+    console.warn('startup update hint failed', e);
+  }
 });
 
 /** Navigationseinträge (Route-Name + Icon + i18n-Key). */

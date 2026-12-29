@@ -24,7 +24,7 @@ const { invoke, shareFile, notify, listen, mkdir, writeFile, pickRestoreBackup, 
     isNativeDesktop: vi.fn(() => false),
   }));
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke, isTauri: () => false }));
 vi.mock('@tauri-apps/api/path', () => ({
   appCacheDir: vi.fn().mockResolvedValue('/cache'),
   appDataDir: vi.fn().mockResolvedValue('/data'),

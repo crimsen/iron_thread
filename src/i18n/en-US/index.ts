@@ -551,6 +551,7 @@ export default {
         'The app closes briefly during installation and restarts automatically afterwards.',
       checkFailed: 'Could not check for updates.',
       installFailed: 'The update could not be installed.',
+      openDownload: 'Open download page',
       notifyAction: 'Settings',
     },
     pairedDevices: {

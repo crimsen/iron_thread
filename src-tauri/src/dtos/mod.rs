@@ -6,3 +6,4 @@ pub mod pattern;
 pub mod pdf_import;
 pub mod person;
 pub mod project;
+pub mod update;

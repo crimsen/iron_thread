@@ -558,6 +558,7 @@ export default {
         'Die App wird für die Installation kurz geschlossen und startet danach automatisch neu.',
       checkFailed: 'Nach Updates konnte nicht gesucht werden.',
       installFailed: 'Das Update konnte nicht installiert werden.',
+      openDownload: 'Download-Seite öffnen',
       notifyAction: 'Einstellungen',
     },
     pairedDevices: {
