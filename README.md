@@ -259,6 +259,15 @@ key; earlier builds require one manual installation. The update check is a plain
 HTTPS request to that manifest, so desktop privacy wording must not claim that
 the app never contacts the network.
 
+**Unsigned installer (deliberate)**
+
+The installer is not Authenticode-signed, and that is a conscious decision for
+now: Windows SmartScreen shows "Unknown publisher" on a fresh publisher until it
+has accumulated reputation, and we accept that warning. Only the Tauri updater
+key above is used — it signs the update package for the in-app updater and does
+not give Windows a publisher identity. Public code signing (an OV certificate or
+a managed signing service) is not set up.
+
 **Release acceptance**
 
 - Verify 16-KB compatibility of every shipped 64-bit native library and APKs
