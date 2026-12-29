@@ -6,8 +6,29 @@
         <q-btn flat round icon="close" :aria-label="t('common.close')" @click="open = false" />
       </q-card-section>
       <q-card-section v-if="step === 'choose'" class="column q-gutter-sm q-pt-none">
-        <q-btn class="glass-btn glass-text border-radius-all" no-caps icon="qr_code_2" :label="t('settings.pairing.showQr')" @click="showQr" />
-        <q-btn class="glass-btn glass-text border-radius-all" no-caps icon="photo_camera" :label="t('settings.pairing.scanQr')" @click="scanQr" />
+        <q-btn
+          class="glass-btn glass-text border-radius-all"
+          no-caps
+          icon="qr_code_2"
+          :label="t('settings.pairing.showQr')"
+          @click="showQr"
+        />
+        <q-btn
+          v-if="!isNativeDesktop()"
+          class="glass-btn glass-text border-radius-all"
+          no-caps
+          icon="photo_camera"
+          :label="t('settings.pairing.scanQr')"
+          @click="scanQr"
+        />
+        <q-btn
+          class="glass-btn glass-text border-radius-all"
+          no-caps
+          icon="keyboard"
+          data-pair-action="enterCode"
+          :label="t('settings.pairing.enterCode')"
+          @click="step = 'code'"
+        />
       </q-card-section>
       <q-card-section v-else class="column items-center q-gutter-md q-pt-none">
         <div v-if="busy" role="status" class="row items-center q-gutter-sm">
@@ -15,10 +36,26 @@
           <span>{{ t('common.loading') }}</span>
         </div>
         <template v-if="pairingCompleted">
-          <div class="text-subtitle1 text-weight-medium">{{ t('settings.pairing.pairedTitle', { name: pairingName }) }}</div>
-          <div class="pair-sas" :aria-label="t('settings.pairing.sasLabel', { sas: pairingCompleted.sas.replace(/\D/g, '').split('').join(' ') })">{{ pairingCompleted.sas.replace(/\D/g, '') }}</div>
+          <div class="text-subtitle1 text-weight-medium">
+            {{ t('settings.pairing.pairedTitle', { name: pairingName }) }}
+          </div>
+          <div
+            class="pair-sas"
+            :aria-label="
+              t('settings.pairing.sasLabel', {
+                sas: pairingCompleted.sas.replace(/\D/g, '').split('').join(' '),
+              })
+            "
+          >
+            {{ pairingCompleted.sas.replace(/\D/g, '') }}
+          </div>
           <div class="field-caption">{{ t('settings.pairing.pairedSasHint') }}</div>
-          <q-btn class="glass-btn glass-bg-primary glass-text border-radius-all" no-caps :label="t('settings.pairing.confirmCode')" @click="confirmPairing" />
+          <q-btn
+            class="glass-btn glass-bg-primary glass-text border-radius-all"
+            no-caps
+            :label="t('settings.pairing.confirmCode')"
+            @click="confirmPairing"
+          />
         </template>
         <template v-else-if="qrImage">
           <div class="pair-qr-frame">
@@ -28,10 +65,53 @@
             <img class="pair-qr" :src="qrImage" :alt="t('settings.pairing.qrAlt')" />
           </div>
           <div class="field-caption">{{ t('settings.pairing.scanHint') }}</div>
-          <q-btn class="glass-btn glass-text border-radius-all" no-caps :label="t('settings.pairing.done')" @click="finish" />
+          <q-input
+            class="full-width"
+            :model-value="payload"
+            readonly
+            dense
+            outlined
+            data-pair-code="payload"
+            :label="t('settings.pairing.codeLabel')"
+            @focus="selectAll"
+          />
+          <div class="field-caption">{{ t('settings.pairing.codeAlternative') }}</div>
+          <q-btn
+            class="glass-btn glass-text border-radius-all"
+            no-caps
+            :label="t('settings.pairing.done')"
+            @click="finish"
+          />
+        </template>
+        <template v-else-if="step === 'code'">
+          <q-input
+            v-model="codeInput"
+            class="full-width"
+            type="textarea"
+            autogrow
+            dense
+            outlined
+            data-pair-code="input"
+            :label="t('settings.pairing.codeLabel')"
+          />
+          <div class="field-caption">{{ t('settings.pairing.codeHint') }}</div>
+          <q-btn
+            class="glass-btn glass-bg-primary glass-text border-radius-all"
+            no-caps
+            data-pair-action="pair"
+            :label="t('settings.pairing.pairNow')"
+            :disable="!codeInput.trim()"
+            @click="submitCode"
+          />
         </template>
         <div v-if="message" role="status" class="field-caption">{{ message }}</div>
-        <q-btn v-if="step === 'scan' && !busy" class="glass-btn glass-text border-radius-all" no-caps :label="t('common.cancel')" @click="step = 'choose'" />
+        <q-btn
+          v-if="(step === 'scan' || step === 'code') && !busy"
+          class="glass-btn glass-text border-radius-all"
+          no-caps
+          :label="t('common.cancel')"
+          @click="step = 'choose'"
+        />
       </q-card-section>
     </q-card>
   </q-dialog>
@@ -41,16 +121,25 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { invoke } from '@tauri-apps/api/core';
-import { acceptPairing, beginPairing, onPairingCompleted, pairQrPng, type PairSession, type PairingCompleted } from 'src/api/sync';
+import {
+  acceptPairing,
+  beginPairing,
+  onPairingCompleted,
+  pairQrPng,
+  type PairSession,
+  type PairingCompleted,
+} from 'src/api/sync';
+import { isNativeDesktop } from 'src/utils/nativeDesktop';
 
 const props = defineProps<{ modelValue: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; paired: [] }>();
 const { t } = useI18n();
 const open = ref(props.modelValue);
-const step = ref<'choose' | 'show' | 'scan'>('choose');
+const step = ref<'choose' | 'show' | 'scan' | 'code'>('choose');
 const busy = ref(false);
 const qrImage = ref('');
 const payload = ref('');
+const codeInput = ref('');
 const session = ref<PairSession | null>(null);
 const message = ref('');
 const pairingCompleted = ref<PairingCompleted | null>(null);
@@ -59,23 +148,38 @@ const stopPairingListener = () => {
   unlistenPairing?.();
   unlistenPairing = undefined;
 };
-const pairingName = computed(() => pairingCompleted.value?.name?.trim()
-  || (pairingCompleted.value?.platform
-    ? t(`settings.pairedDevices.platformNames.${pairingCompleted.value.platform}`, t('settings.pairedDevices.unknownDevice'))
-    : t('settings.pairedDevices.unknownDevice')));
-watch(() => props.modelValue, (value) => { open.value = value; });
+const pairingName = computed(
+  () =>
+    pairingCompleted.value?.name?.trim() ||
+    (pairingCompleted.value?.platform
+      ? t(
+          `settings.pairedDevices.platformNames.${pairingCompleted.value.platform}`,
+          t('settings.pairedDevices.unknownDevice'),
+        )
+      : t('settings.pairedDevices.unknownDevice')),
+);
+watch(
+  () => props.modelValue,
+  (value) => {
+    open.value = value;
+  },
+);
 watch(open, (value) => emit('update:modelValue', value));
 
 const reset = () => {
   step.value = 'choose';
   qrImage.value = '';
   payload.value = '';
+  codeInput.value = '';
   session.value = null;
   message.value = '';
   pairingCompleted.value = null;
   stopPairingListener();
 };
-watch(open, (value) => { if (value) reset(); else stopPairingListener(); });
+watch(open, (value) => {
+  if (value) reset();
+  else stopPairingListener();
+});
 onUnmounted(stopPairingListener);
 
 const showQr = async () => {
@@ -108,23 +212,52 @@ const scanQr = async () => {
       // Cancelled, camera permission denied or no scanner: not an error.
       return;
     }
-    if (!code.startsWith('ironthread://pair?')) {
-      message.value = t('settings.pairing.noQr');
-      return;
-    }
-    const paired = await acceptPairing(code);
-    pairingCompleted.value = {
-      deviceId: paired.deviceId,
-      name: paired.name,
-      platform: paired.platform,
-      sas: paired.sas || '',
-    };
-    emit('paired');
+    await applyCode(code);
   } catch {
     message.value = t('settings.pairing.failed');
   } finally {
     busy.value = false;
   }
+};
+
+/** Accept a pairing code that was scanned or pasted by the user. */
+const applyCode = async (code: string) => {
+  if (!code.startsWith('ironthread://pair?')) {
+    message.value = t('settings.pairing.noQr');
+    return;
+  }
+  const paired = await acceptPairing(code);
+  pairingCompleted.value = {
+    deviceId: paired.deviceId,
+    name: paired.name,
+    platform: paired.platform,
+    sas: paired.sas || '',
+  };
+  emit('paired');
+};
+
+/**
+ * Pair by pasting the code the other device shows. The only path on platforms
+ * without a camera scanner (Windows/Linux/macOS), and a fallback everywhere else.
+ */
+const submitCode = async () => {
+  const code = codeInput.value.trim();
+  if (!code || busy.value) return;
+  busy.value = true;
+  message.value = '';
+  try {
+    await applyCode(code);
+  } catch {
+    message.value = t('settings.pairing.failed');
+  } finally {
+    busy.value = false;
+  }
+};
+
+/** Select the whole code on focus so it can be copied with one keystroke. */
+const selectAll = (event: Event) => {
+  const target = event.target as HTMLInputElement | HTMLTextAreaElement | null;
+  target?.select();
 };
 
 const finish = () => {

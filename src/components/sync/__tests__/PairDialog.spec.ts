@@ -20,6 +20,9 @@ vi.mock('quasar', async (importOriginal) => ({
   Notify: { create: vi.fn() },
 }));
 
+// The live scanner only exists on mobile; these tests cover that path.
+vi.mock('src/utils/nativeDesktop', () => ({ isNativeDesktop: () => false }));
+
 const stubs = {
   'q-dialog': { template: '<div><slot /></div>' },
   'q-card': { template: '<div><slot /></div>' },
@@ -89,16 +92,30 @@ describe('PairDialog', () => {
   });
 
   it('closes the QR display when pairing completes so the global SAS dialog can take over', async () => {
-    let completed: ((pairing: { deviceId: string; name: string | null; platform: string | null; sas: string }) => void) | undefined;
+    let completed:
+      | ((pairing: {
+          deviceId: string;
+          name: string | null;
+          platform: string | null;
+          sas: string;
+        }) => void)
+      | undefined;
     const unlisten = vi.fn();
-    vi.mocked(beginPairing).mockResolvedValue({ payload: 'pair payload', fingerprint: 'fp', addr: 'addr' });
+    vi.mocked(beginPairing).mockResolvedValue({
+      payload: 'pair payload',
+      fingerprint: 'fp',
+      addr: 'addr',
+    });
     vi.mocked(pairQrPng).mockResolvedValue('data:image/png;base64,qr');
     vi.mocked(onPairingCompleted).mockImplementation(async (callback) => {
       completed = callback;
       return unlisten;
     });
     const wrapper = mountDialog();
-    await wrapper.findAll('button').find((button) => button.text().includes('QR-Code anzeigen'))!.trigger('click');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('QR-Code anzeigen'))!
+      .trigger('click');
     await flushPromises();
 
     completed?.({ deviceId: 'd2', name: 'Nähgerät', platform: null, sas: '48-2731' });
@@ -118,7 +135,10 @@ describe('PairDialog', () => {
     vi.mocked(pairQrPng).mockResolvedValue('data:image/png;base64,qr');
     vi.mocked(onPairingCompleted).mockResolvedValue(vi.fn());
     const wrapper = mountDialog();
-    await wrapper.findAll('button').find((button) => button.text().includes('QR-Code anzeigen'))!.trigger('click');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('QR-Code anzeigen'))!
+      .trigger('click');
     await flushPromises();
 
     expect(wrapper.find('.pair-qr').attributes('src')).toBe('data:image/png;base64,qr');
@@ -131,13 +151,23 @@ describe('PairDialog', () => {
 
   it('unlistens when the dialog is closed', async () => {
     const unlisten = vi.fn();
-    vi.mocked(beginPairing).mockResolvedValue({ payload: 'pair payload', fingerprint: 'fp', addr: 'addr' });
+    vi.mocked(beginPairing).mockResolvedValue({
+      payload: 'pair payload',
+      fingerprint: 'fp',
+      addr: 'addr',
+    });
     vi.mocked(pairQrPng).mockResolvedValue('data:image/png;base64,qr');
     vi.mocked(onPairingCompleted).mockResolvedValue(unlisten);
     const wrapper = mountDialog();
-    await wrapper.findAll('button').find((button) => button.text().includes('QR-Code anzeigen'))!.trigger('click');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('QR-Code anzeigen'))!
+      .trigger('click');
     await flushPromises();
-    await wrapper.findAll('button').find((button) => button.attributes('aria-label') === 'Schließen')?.trigger('click');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.attributes('aria-label') === 'Schließen')
+      ?.trigger('click');
     // Stub buttons do not forward attributes, so close by updating the dialog model.
     await wrapper.setProps({ modelValue: false });
     await flushPromises();
