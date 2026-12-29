@@ -102,19 +102,14 @@ mod tests {
         let uid = preset_uid("cotton");
         assert_ne!(old, uid, "Alt-Zustand hat eine Zufalls-UUID");
 
-        fabric::ActiveModel {
-            id: Set("f1".into()),
-            name: Set(Some("Blau".into())),
-            length: Set(Some(1.0)),
-            width: Set(None),
-            costs: Set(None),
-            total_costs: Set(None),
-            producer: Set(None),
-            kind_of_fabric_id: Set(Some(old.clone())),
-            date_of_purchase: Set(None),
-            hidden: Set(false),
-        }
-        .insert(&db)
+        // Der Bestand ist älter als `folder_id`/`categories`; die Zeile daher per
+        // Roh-SQL einfügen (die Entity kennt die neuen Spalten schon).
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO fabric (id, name, length, kind_of_fabric_id) \
+             VALUES ('f1', 'Blau', 1.0, ?)",
+            [old.as_str().into()],
+        ))
         .await
         .unwrap();
         // Eigene Stoffart (kein Preset) als Kontrolle: darf unangetastet bleiben.
@@ -247,6 +242,7 @@ mod tests {
             kind_of_fabric_id: Set(Some(cotton.clone())),
             date_of_purchase: Set(None),
             hidden: Set(false),
+            folder_id: Set(None),
         }
         .insert(&a)
         .await

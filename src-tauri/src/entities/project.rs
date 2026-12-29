@@ -35,6 +35,8 @@ pub struct Model {
     pub size: Option<i32>,
     pub notes: Option<String>,
     pub person_id: Option<String>,
+    /// Ordner-Zuordnung (#28); `NULL` = ohne Ordner.
+    pub folder_id: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -44,6 +46,7 @@ pub enum Column {
     Size,
     Notes,
     PersonId,
+    FolderId,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -75,6 +78,7 @@ impl ColumnTrait for Column {
             Self::Size => ColumnType::Integer.def().null(),
             Self::Notes => ColumnType::Text.def().null(),
             Self::PersonId => ColumnType::String(StringLen::None).def().null(),
+            Self::FolderId => ColumnType::String(StringLen::None).def().null(),
         }
     }
 }

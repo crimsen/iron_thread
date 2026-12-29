@@ -22,17 +22,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
 use crate::entities::{
-    fabric, fabric_x_project, file, kind_of_fabric, pattern, pattern_x_project,
-    person,
+    fabric, fabric_x_project, file, folder, kind_of_fabric, pattern,
+    pattern_x_project, person,
     prelude::{
-        Fabric, FabricXProject, File, KindOfFabric, Pattern, PatternXProject,
-        Person, Project,
+        Fabric, FabricXProject, File, Folder, KindOfFabric, Pattern,
+        PatternXProject, Person, Project,
     },
     project,
 };
 use crate::error::MyError;
 use crate::sync::media::is_managed_media_path;
-use crate::sync::{dominates, now_ms, vector_of};
+use crate::sync::{content_hash, dominates, now_ms, vector_of};
 
 /// Eine Zeilenänderung, wie sie über den Transport geht.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -145,27 +145,56 @@ pub async fn apply_changes(
     let mut ordered: Vec<Change> =
         changes.iter().map(|c| remap_kind_ref(c, &alias)).collect();
     ordered.sort_by_key(apply_rank);
+    order_folder_dependencies(&mut ordered);
     let mut applied = 0usize;
-    for change in &mut ordered {
-        if change.entity == "kind_of_fabric" {
-            if let Some(local) = alias.get(&change.row_uid) {
-                if KindOfFabric::find_by_id(local.clone())
-                    .one(&txn)
-                    .await?
-                    .is_some()
-                {
-                    // Die lokale Stoffart bleibt; nur die Vektor-Sicht angleichen.
-                    advance_seen(&txn, &change.vector).await?;
-                    continue;
+    // Ordner-Moves/Grabsteine können im selben Batch von einer *anderen* Änderung
+    // abhängen (vorübergehender Zyklus bzw. Kind-Grabstein noch nicht angewandt).
+    // Solche Änderungen werden erneut versucht; erst ohne Fortschritt im ganzen
+    // Durchlauf werden sie als echter Konflikt festgehalten.
+    let mut queue = ordered;
+    loop {
+        let mut progress = false;
+        let mut blocked: Vec<Change> = Vec::new();
+        for mut change in queue.drain(..) {
+            if change.entity == "kind_of_fabric" {
+                if let Some(local) = alias.get(&change.row_uid) {
+                    if KindOfFabric::find_by_id(local.clone())
+                        .one(&txn)
+                        .await?
+                        .is_some()
+                    {
+                        // Die lokale Stoffart bleibt; nur die Vektor-Sicht angleichen.
+                        advance_seen(&txn, &change.vector).await?;
+                        continue;
+                    }
+                    // Zielzeile lokal entfernt: unter der bekannten lokalen ID
+                    // übernehmen, damit Referenzen weiter auflösen.
+                    change.row_uid = local.clone();
                 }
-                // Zielzeile lokal entfernt: unter der bekannten lokalen ID
-                // übernehmen, damit Referenzen weiter auflösen.
-                change.row_uid = local.clone();
+            }
+            match merge_row(&txn, &change).await? {
+                Merge::Applied => {
+                    applied += 1;
+                    progress = true;
+                }
+                Merge::Noop => {}
+                Merge::Blocked => blocked.push(change),
             }
         }
-        if merge_row(&txn, change).await? {
-            applied += 1;
+        if blocked.is_empty() {
+            break;
         }
+        if !progress {
+            // Kein Fortschritt: die verbleibenden Änderungen sind nicht auflösbar
+            // → als Konflikt festhalten (nichts still verlieren).
+            for change in &blocked {
+                let local =
+                    vector_of(&txn, &change.entity, &change.row_uid).await?;
+                defer_to_local(&txn, change, &local).await?;
+            }
+            break;
+        }
+        queue = blocked;
     }
     txn.commit().await?;
     Ok(applied)
@@ -271,17 +300,91 @@ fn remap_kind_ref(change: &Change, remap: &BTreeMap<String, String>) -> Change {
 }
 
 /// Anwendungsrang einer Änderung: Upserts Eltern vor Kindern, Deletes umgekehrt.
+///
+/// Ordner stehen vor allem anderen (Upserts) bzw. zuletzt (Tombstones), damit
+/// Eintrags-Moves im selben Batch ihren Ordner schon vorfinden.
 fn apply_rank(change: &Change) -> (u8, u8) {
     let depth = match change.entity.as_str() {
-        "kind_of_fabric" | "person" => 0,
-        "fabric" | "project" | "pattern" => 1,
-        _ => 2, // file + Verknüpfungen; Unbekanntes scheitert in `merge_row`
+        "folder" => 0,
+        "kind_of_fabric" | "person" => 1,
+        "fabric" | "project" | "pattern" => 2,
+        _ => 3, // file + Verknüpfungen; Unbekanntes scheitert in `merge_row`
     };
     if change.deleted {
-        (1, 2 - depth)
+        (1, 3 - depth)
     } else {
         (0, depth)
     }
+}
+
+/// Ordnet die Ordner-**Upserts** eines Batches abhängigkeitsgerecht: Eltern vor
+/// Kindern. Ein fester Rang allein reicht nicht — ein noch fehlender
+/// Ordner-Elternteil würde sonst als Konflikt festgehalten, obwohl er im selben
+/// Batch mitkommt.
+///
+/// Ordner-**Tombstones** bleiben in ihrer Reihenfolge: sie tragen keine
+/// `fields`/`parentId`, ihre Abhängigkeit (Kinder zuerst) löst die
+/// Wiederholungsrunde in `apply_changes` (ein belegter Elternteil wird erneut
+/// geprüft, sobald sein Kind gelöscht ist).
+fn order_folder_dependencies(changes: &mut Vec<Change>) {
+    let parent_of = |c: &Change| -> Option<String> {
+        c.fields
+            .as_ref()?
+            .get("parentId")?
+            .as_str()
+            .map(str::to_string)
+    };
+    let upserts: Vec<Change> = changes
+        .iter()
+        .filter(|c| c.entity == "folder" && !c.deleted)
+        .cloned()
+        .collect();
+    if upserts.is_empty() {
+        return;
+    }
+    let tombstones: Vec<Change> = changes
+        .iter()
+        .filter(|c| c.entity == "folder" && c.deleted)
+        .cloned()
+        .collect();
+    let upserts = dependency_order(upserts, &parent_of);
+    changes.retain(|c| c.entity != "folder");
+    changes.splice(0..0, upserts);
+    changes.extend(tombstones);
+}
+
+/// Sortiert die Ordner-Upserts nach Abhängigkeit: ein Elternteil steht vor
+/// seinen Kindern. Ein Zyklus bricht die Schleife ab und lässt die Reste in
+/// ursprünglicher Reihenfolge stehen.
+fn dependency_order(
+    items: Vec<Change>,
+    parent_of: &impl Fn(&Change) -> Option<String>,
+) -> Vec<Change> {
+    let mut pending = items;
+    let mut ordered: Vec<Change> = Vec::new();
+    while !pending.is_empty() {
+        let pending_ids: std::collections::HashSet<String> =
+            pending.iter().map(|c| c.row_uid.clone()).collect();
+        let mut ready: Vec<Change> = Vec::new();
+        let mut deferred: Vec<Change> = Vec::new();
+        for change in pending.drain(..) {
+            // Blockiert, solange ein Elternteil noch im selben Batch aussteht.
+            let blocked =
+                parent_of(&change).is_some_and(|p| pending_ids.contains(&p));
+            if blocked {
+                deferred.push(change);
+            } else {
+                ready.push(change);
+            }
+        }
+        if ready.is_empty() {
+            ordered.extend(deferred); // Zyklus: Rest unverändert anhängen
+            break;
+        }
+        ordered.extend(ready);
+        pending = deferred;
+    }
+    ordered
 }
 
 struct RowMeta {
@@ -311,19 +414,44 @@ async fn row_meta<C: ConnectionTrait>(
     })
 }
 
-/// Merged eine einzelne Zeile in der offenen Transaktion. `true`, wenn etwas
-/// übernommen wurde.
+/// Ergebnis eines Merge-Versuchs.
+enum Merge {
+    /// Zeile wurde übernommen.
+    Applied,
+    /// Nichts (mehr) zu tun: idempotent, lokal neuer, paralleler Konflikt o. Ä.
+    Noop,
+    /// Vorläufig nicht möglich (Ordner-Reihenfolge im Batch) — im nächsten
+    /// Durchlauf erneut versuchen.
+    Blocked,
+}
+
+/// Kanonischer Hash des **lokal gespeicherten** Zeileninhalts.
+///
+/// Wird nach einem angewandten Upsert statt des Peer-Hashs gespeichert: sind die
+/// eingehenden Felder normalisiert worden (leeres `folderId` → NULL, kanonisches
+/// `categories`), würde der Peer-Hash sonst nicht mehr zum Inhalt passen.
+async fn local_content_hash<C: ConnectionTrait>(
+    db: &C,
+    entity: &str,
+    row_uid: &str,
+) -> Result<Option<String>, MyError> {
+    Ok(build_fields(db, entity, row_uid)
+        .await?
+        .map(|v| content_hash(&v)))
+}
+
+/// Merged eine einzelne Zeile in der offenen Transaktion.
 async fn merge_row<C: ConnectionTrait>(
     db: &C,
     change: &Change,
-) -> Result<bool, MyError> {
+) -> Result<Merge, MyError> {
     let local = vector_of(db, &change.entity, &change.row_uid).await?;
     let incoming_newer = dominates(&change.vector, &local);
     let local_newer = dominates(&local, &change.vector);
 
     if local == change.vector {
         advance_seen(db, &change.vector).await?;
-        return Ok(false); // idempotent
+        return Ok(Merge::Noop); // idempotent
     }
 
     let local_meta = row_meta(db, &change.entity, &change.row_uid).await?;
@@ -331,19 +459,38 @@ async fn merge_row<C: ConnectionTrait>(
         .as_ref()
         .map(|m| m.deleted_at.is_some())
         .unwrap_or(false);
-    // Gleicher Inhalt (beide Seiten lebendig, gleicher Hash) ist keine Divergenz.
+    // Felder **einmal** dekodieren und kanonisieren: die Referenzprüfung, der
+    // Inhaltsvergleich und der Write nutzen dieselben normalisierten Felder.
+    let normalized = match change.deleted {
+        true => None,
+        false => match normalize_fields(&change.entity, change.fields.as_ref())
+        {
+            Ok(fields) => Some(fields),
+            Err(()) => {
+                // Strukturell ungültiger Inhalt (z. B. kaputtes
+                // `categories`-JSON): als Konflikt festhalten, nichts anwenden.
+                defer_to_local(db, change, &local).await?;
+                return Ok(Merge::Noop);
+            }
+        },
+    };
+    let incoming_hash = normalized.as_ref().map(content_hash);
+    let local_hash = local_meta.as_ref().and_then(|m| m.content_hash.clone());
+    // Gleicher **tatsächlicher** Inhalt (beide Seiten lebendig) ist keine
+    // Divergenz. Verglichen wird der kanonische Hash der normalisierten Felder,
+    // nicht der vom Peer behauptete Hash — sonst würde ein abweichender Inhalt
+    // ohne Konflikt quittiert.
     let same_content = !change.deleted
         && !local_deleted
-        && change.content_hash.as_deref().is_some()
-        && change.content_hash.as_deref()
-            == local_meta.as_ref().and_then(|m| m.content_hash.as_deref());
+        && incoming_hash.is_some()
+        && incoming_hash == local_hash;
 
     if local_newer && !incoming_newer {
         // Lokal kausal neuer → nichts übernehmen, aber Vektor angleichen.
         union_row_version(db, &change.entity, &change.row_uid, &change.vector)
             .await?;
         advance_seen(db, &change.vector).await?;
-        return Ok(false);
+        return Ok(Merge::Noop);
     }
     if !incoming_newer && !local_newer {
         // Parallel (keiner dominiert): die lokale Fassung bleibt Arbeitsstand.
@@ -360,66 +507,97 @@ async fn merge_row<C: ConnectionTrait>(
         } else {
             defer_to_local(db, change, &local).await?;
         }
-        return Ok(false);
+        return Ok(Merge::Noop);
     }
 
     // Eingehend dominiert lokal → übernehmen (außer identischer Inhalt).
     if change.deleted
         && has_children(db, &change.entity, &change.row_uid).await?
     {
-        // Der Grabstein würde per Kaskade noch vorhandene Kinder mitlöschen —
-        // womöglich lokal geänderte. Erhalten und als Konflikt festhalten.
+        // Ordner: ein im selben Batch mitgelieferter Kind-Grabstein kann den
+        // Eltern noch leeren → erneut versuchen (sonst Scheinkonflikt und der
+        // leere Elternordner bliebe für immer stehen).
+        if change.entity == "folder" {
+            return Ok(Merge::Blocked);
+        }
+        // Sonst würde die Kaskade lokal geänderte Kinder mitlöschen → erhalten
+        // und als Konflikt festhalten.
         defer_to_local(db, change, &local).await?;
-        return Ok(false);
+        return Ok(Merge::Noop);
     }
 
-    let mut written = true;
     if change.deleted {
         delete_payload(db, &change.entity, &change.row_uid).await?;
     } else if !same_content {
-        if let Some(parent) = missing_parent(db, change).await? {
-            // Ohne Elternzeile würde erst der Commit scheitern und die ganze
-            // Menge verlieren → als Konflikt festhalten.
-            log::warn!(
-                "skip {} {}: parent {parent} missing",
+        // Referenz-/Existenzprüfung auf den **normalisierten** Feldern (ein per
+        // Whitespace „verunstaltetes" `folderId` trifft so den echten Ordner).
+        let normalized_change = Change {
+            fields: normalized.clone(),
+            ..change.clone()
+        };
+        if let Some(parent) = missing_parent(db, &normalized_change).await? {
+            // Der Elternteil kann im selben Batch noch eintreffen → erneut
+            // versuchen; fehlt er endgültig, wird er unten zum Konflikt.
+            log::debug!(
+                "defer {} {}: parent {parent} not applied yet",
                 change.entity,
                 change.row_uid
             );
-            defer_to_local(db, change, &local).await?;
-            return Ok(false);
+            return Ok(Merge::Blocked);
         }
-        written = apply_payload(
+        let written = apply_payload(
             db,
             &change.entity,
             &change.row_uid,
-            change.fields.as_ref(),
+            normalized.as_ref(),
         )
         .await?;
+        if !written {
+            // Abgelehnt (Scope/Zyklus/fremder Pfad): **nicht** als aktuellen
+            // Inhalt buchen. Ein Ordner-Move kann im selben Batch noch auflösbar
+            // sein; alles andere wird als Konflikt festgehalten.
+            if change.entity == "folder" {
+                return Ok(Merge::Blocked);
+            }
+            defer_to_local(db, change, &local).await?;
+            return Ok(Merge::Noop);
+        }
     }
+
+    // Bei einem Grabstein bleibt der leere Peer-Hash; sonst den kanonischen Hash
+    // des tatsächlich gespeicherten Inhalts ablegen.
+    let stored_hash = if change.deleted {
+        change.content_hash.clone()
+    } else {
+        local_content_hash(db, &change.entity, &change.row_uid).await?
+    };
     set_row_meta(
         db,
         &change.entity,
         &change.row_uid,
-        change.content_hash.as_deref(),
+        stored_hash.as_deref(),
         change.deleted,
     )
     .await?;
     union_row_version(db, &change.entity, &change.row_uid, &change.vector)
         .await?;
     advance_seen(db, &change.vector).await?;
-    Ok(written)
+    Ok(Merge::Applied)
 }
 
-/// Hält die eingehende Fassung als Konflikt fest, ohne sie zu übernehmen, und
-/// gleicht den Zeilen-Vektor an (sonst käme sie immer wieder).
+/// Hält die eingehende Fassung als Konflikt fest, ohne sie zu übernehmen.
+///
+/// Nur die **Dedup-Sicht** (`device_seen`) wird fortgeschrieben, damit dieselbe
+/// Änderung nicht immer wieder gemeldet wird. Die abgelehnte Peer-Version darf
+/// **nicht** in `row_version` landen: sonst trüge ein weitergegebenes Abbild der
+/// lokal behaltenen Zeile den Vektor des Peer-Grabsteins, und ein drittes Gerät
+/// würde den echten Grabstein als Dublette verwerfen (A→B→C).
 async fn defer_to_local<C: ConnectionTrait>(
     db: &C,
     change: &Change,
     local: &BTreeMap<String, i64>,
 ) -> Result<(), MyError> {
     record_conflict(db, change, local).await?;
-    union_row_version(db, &change.entity, &change.row_uid, &change.vector)
-        .await?;
     advance_seen(db, &change.vector).await?;
     Ok(())
 }
@@ -488,6 +666,15 @@ fn child_refs(entity: &str) -> &'static [(&'static str, &'static str)] {
         }
         "kind_of_fabric" => &[("fabric", "kind_of_fabric_id")],
         "person" => &[("file", "person_id"), ("project", "person_id")],
+        // Ein belegter Ordner (Unterordner oder Eintrag, auch versteckte Stoffe)
+        // darf nicht gelöscht werden.
+        "folder" => &[
+            ("folder", "parent_id"),
+            ("fabric", "folder_id"),
+            ("pattern", "folder_id"),
+            ("project", "folder_id"),
+            ("person", "folder_id"),
+        ],
         _ => &[],
     }
 }
@@ -525,14 +712,30 @@ fn parent_refs(change: &Change) -> Vec<(&'static str, String)> {
     };
     let mut out: Vec<(&'static str, String)> = Vec::new();
     match change.entity.as_str() {
+        "folder" => {
+            if let Some(id) = get("parentId") {
+                out.push(("folder", id));
+            }
+        }
         "fabric" => {
             if let Some(id) = get("kindOfFabricId") {
                 out.push(("kind_of_fabric", id));
+            }
+            if let Some(id) = get("folderId") {
+                out.push(("folder", id));
             }
         }
         "project" => {
             if let Some(id) = get("personId") {
                 out.push(("person", id));
+            }
+            if let Some(id) = get("folderId") {
+                out.push(("folder", id));
+            }
+        }
+        "pattern" | "person" => {
+            if let Some(id) = get("folderId") {
+                out.push(("folder", id));
             }
         }
         "file" => {
@@ -582,6 +785,32 @@ async fn missing_parent<C: ConnectionTrait>(
         }
     }
     Ok(None)
+}
+
+/// Prüft die Elternkette eines Ordner-Upserts: Der Elternteil muss existieren,
+/// denselben Scope haben und darf kein Nachfahre des Ordners sein (Zyklus).
+/// `false` = ablehnen.
+async fn folder_parent_ok<C: ConnectionTrait>(
+    db: &C,
+    child_id: &str,
+    parent_id: &str,
+    scope: &str,
+) -> Result<bool, MyError> {
+    let mut current = Some(parent_id.to_string());
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = current {
+        if id == child_id || !seen.insert(id.clone()) {
+            return Ok(false); // eigener/wiederholter Vorfahre → Zyklus
+        }
+        let Some(parent) = Folder::find_by_id(id).one(db).await? else {
+            return Ok(false); // Elternteil fehlt
+        };
+        if parent.scope.as_str() != scope {
+            return Ok(false); // Scope-Wechsel entlang der Kette
+        }
+        current = parent.parent_id;
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -1324,6 +1553,503 @@ mod tests {
         assert!(project.person_id.is_none());
         assert_eq!(conflicts(&b).await, 0);
     }
+
+    /// Ordner + Move: Ein Muster wird in einen Ordner gelegt und überträgt sich
+    /// samt Zuordnung auf das zweite Gerät.
+    #[tokio::test]
+    async fn folder_and_move_transfer_to_the_peer() {
+        use crate::dtos::folder::{move_entry, save_folder};
+
+        let a = setup().await;
+        let b = setup().await;
+        let folder = save_folder(
+            &a,
+            None,
+            "pattern".to_string(),
+            "Kinder".to_string(),
+            None,
+        )
+        .await
+        .unwrap();
+        a.execute_unprepared(
+            "INSERT INTO pattern (id, name) VALUES ('pat1', 'M')",
+        )
+        .await
+        .unwrap();
+        move_entry(
+            &a,
+            "pattern".to_string(),
+            "pat1".to_string(),
+            Some(folder.id.clone()),
+        )
+        .await
+        .unwrap();
+
+        let changes =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert!(changes.iter().any(|c| c.entity == "folder"));
+        assert!(changes.iter().any(|c| c.entity == "pattern"));
+        assert_eq!(apply_changes(&b, &changes).await.unwrap(), changes.len());
+
+        assert!(
+            Folder::find_by_id(folder.id.clone())
+                .one(&b)
+                .await
+                .unwrap()
+                .is_some(),
+            "Ordner übertragen"
+        );
+        let pattern = Pattern::find_by_id("pat1".to_string())
+            .one(&b)
+            .await
+            .unwrap()
+            .expect("Muster übertragen");
+        assert_eq!(pattern.folder_id.as_deref(), Some(folder.id.as_str()));
+        assert_eq!(conflicts(&b).await, 0);
+    }
+
+    /// Ein Ordner-Grabstein mit einem noch vorhandenen Kind wird zum Konflikt;
+    /// der belegte Ordner samt Kind bleibt beim Peer erhalten.
+    #[tokio::test]
+    async fn folder_tombstone_with_a_child_is_a_conflict_and_keeps_it() {
+        use crate::dtos::folder::save_folder;
+
+        let a = setup().await;
+        let b = setup().await;
+        let parent = save_folder(
+            &a,
+            None,
+            "pattern".to_string(),
+            "Eltern".to_string(),
+            None,
+        )
+        .await
+        .unwrap();
+        let child = save_folder(
+            &a,
+            None,
+            "pattern".to_string(),
+            "Kind".to_string(),
+            Some(parent.id.clone()),
+        )
+        .await
+        .unwrap();
+        let first = to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        apply_changes(&b, &first).await.unwrap();
+        assert!(Folder::find_by_id(parent.id.clone())
+            .one(&b)
+            .await
+            .unwrap()
+            .is_some());
+
+        // A setzt einen Grabstein auf den belegten Eltern-Ordner, obwohl das Kind
+        // bleibt (hartes Löschen würde der FK verbieten; hier zählt die Änderung).
+        crate::sync::mark_deleted(&a, "folder", &parent.id)
+            .await
+            .unwrap();
+
+        let second =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert!(second.iter().any(|c| c.entity == "folder" && c.deleted));
+        apply_changes(&b, &second).await.unwrap();
+
+        assert!(
+            Folder::find_by_id(parent.id.clone())
+                .one(&b)
+                .await
+                .unwrap()
+                .is_some(),
+            "belegter Ordner bleibt"
+        );
+        assert!(Folder::find_by_id(child.id)
+            .one(&b)
+            .await
+            .unwrap()
+            .is_some());
+        assert_eq!(conflicts(&b).await, 1);
+    }
+
+    /// A→B→C: Behält B eine Zeile lokal (hier ein belegter Ordner), darf die
+    /// **abgelehnte** Grabstein-Version nicht in `row_version` wandern. Sonst
+    /// gibt B das lebende Abbild samt Grabstein-Vektor weiter, und C verwirft den
+    /// echten Grabstein als Dublette (der Ordner bliebe für immer stehen).
+    #[tokio::test]
+    async fn deferred_tombstone_does_not_poison_the_relay() {
+        use crate::dtos::folder::{delete_folder, save_folder};
+
+        let a = setup().await;
+        let b = setup().await;
+        let c = setup().await;
+
+        // A legt X an; B kennt X.
+        let x = save_folder(&a, None, "pattern".into(), "X".into(), None)
+            .await
+            .unwrap();
+        let first = to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        apply_changes(&b, &first).await.unwrap();
+
+        // B hängt ein lokales Kind unter X.
+        let child = save_folder(
+            &b,
+            None,
+            "pattern".into(),
+            "Kind".into(),
+            Some(x.id.clone()),
+        )
+        .await
+        .unwrap();
+        let b_vector_before = vector_of(&b, "folder", &x.id).await.unwrap();
+
+        // A setzt einen Grabstein auf den (bei A leeren) Ordner X.
+        crate::sync::mark_deleted(&a, "folder", &x.id)
+            .await
+            .unwrap();
+        Folder::delete_by_id(x.id.clone()).exec(&a).await.unwrap();
+
+        // A→B: B behält X (lokales Kind) → Konflikt, kein Vektor-Merge.
+        let second =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        apply_changes(&b, &second).await.unwrap();
+        assert!(
+            Folder::find_by_id(x.id.clone())
+                .one(&b)
+                .await
+                .unwrap()
+                .is_some(),
+            "B behält den belegten Ordner"
+        );
+        assert_eq!(conflicts(&b).await, 1);
+        assert_eq!(
+            vector_of(&b, "folder", &x.id).await.unwrap(),
+            b_vector_before,
+            "abgelehnter Grabstein nicht in den Zeilen-Vektor übernommen"
+        );
+
+        // B wird wieder leer, liefert X (lebend) + Kind-Grabstein an C; C hat
+        // danach X **ohne** Kind.
+        delete_folder(&b, child.id.clone()).await.unwrap();
+        let third = to_send(&b, &device_seen(&c).await.unwrap()).await.unwrap();
+        apply_changes(&c, &third).await.unwrap();
+        assert!(
+            Folder::find_by_id(x.id.clone())
+                .one(&c)
+                .await
+                .unwrap()
+                .is_some(),
+            "C kennt X lebend (von B)"
+        );
+
+        // A→C: der echte Grabstein muss ankommen **und** greifen.
+        let fourth =
+            to_send(&a, &device_seen(&c).await.unwrap()).await.unwrap();
+        assert!(
+            fourth.iter().any(|ch| ch.entity == "folder"
+                && ch.row_uid == x.id
+                && ch.deleted),
+            "der echte Grabstein wird an C gesendet"
+        );
+        apply_changes(&c, &fourth).await.unwrap();
+        assert!(
+            Folder::find_by_id(x.id.clone())
+                .one(&c)
+                .await
+                .unwrap()
+                .is_none(),
+            "C wendet den echten Grabstein an"
+        );
+    }
+
+    /// Ein per Whitespace „verunstaltetes" `folderId` wird kanonisiert, **bevor**
+    /// die Referenzprüfung läuft — sonst entstünde dafür ein Scheinkonflikt.
+    #[tokio::test]
+    async fn inbound_folder_id_is_trimmed_before_the_reference_check() {
+        use crate::dtos::folder::save_folder;
+
+        let b = setup().await;
+        let folder = save_folder(&b, None, "pattern".into(), "F".into(), None)
+            .await
+            .unwrap();
+        let change = Change {
+            entity: "pattern".to_string(),
+            row_uid: "patws".to_string(),
+            fields: Some(serde_json::json!({
+                "name": "Muster",
+                "designer": null,
+                "price": null,
+                "sizes": null,
+                "notes": null,
+                "categories": null,
+                "folderId": format!("  {}  ", folder.id),
+            })),
+            vector: BTreeMap::from([("peer".to_string(), 1)]),
+            content_hash: Some("h".to_string()),
+            deleted: false,
+        };
+
+        assert_eq!(apply_changes(&b, &[change]).await.unwrap(), 1);
+        let pattern = Pattern::find_by_id("patws".to_string())
+            .one(&b)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(pattern.folder_id.as_deref(), Some(folder.id.as_str()));
+        assert_eq!(conflicts(&b).await, 0, "kein Scheinkonflikt");
+    }
+
+    /// Strukturell ungültiges `categories`-JSON ist ein Konflikt (nicht still
+    /// `NULL`), eine leere Liste dagegen gültig und kein Konflikt.
+    #[tokio::test]
+    async fn invalid_incoming_categories_are_a_conflict() {
+        let b = setup().await;
+        let bad = Change {
+            entity: "pattern".to_string(),
+            row_uid: "patbad".to_string(),
+            fields: Some(serde_json::json!({
+                "name": "Muster",
+                "designer": null,
+                "price": null,
+                "sizes": null,
+                "notes": null,
+                "categories": "not json",
+                "folderId": null,
+            })),
+            vector: BTreeMap::from([("peer".to_string(), 1)]),
+            content_hash: Some("h".to_string()),
+            deleted: false,
+        };
+        assert_eq!(apply_changes(&b, &[bad]).await.unwrap(), 0);
+        assert!(
+            Pattern::find_by_id("patbad".to_string())
+                .one(&b)
+                .await
+                .unwrap()
+                .is_none(),
+            "ungültige Tags nicht als akzeptiertes Löschen verbucht"
+        );
+        assert_eq!(conflicts(&b).await, 1);
+
+        let empty = Change {
+            entity: "pattern".to_string(),
+            row_uid: "patempty".to_string(),
+            fields: Some(serde_json::json!({
+                "name": "Muster",
+                "designer": null,
+                "price": null,
+                "sizes": null,
+                "notes": null,
+                "categories": "[]",
+                "folderId": null,
+            })),
+            vector: BTreeMap::from([("peer".to_string(), 2)]),
+            content_hash: Some("h2".to_string()),
+            deleted: false,
+        };
+        assert_eq!(apply_changes(&b, &[empty]).await.unwrap(), 1);
+        assert_eq!(
+            conflicts(&b).await,
+            1,
+            "leere Tags kein zusätzlicher Konflikt"
+        );
+    }
+
+    /// Ein Eltern- und ein Kind-Ordner-Grabstein im **selben** Batch löschen
+    /// beide; der zuerst gelieferte Eltern-Grabstein wird nach dem Löschen des
+    /// Kindes erneut geprüft (kein Scheinkonflikt, kein liegenbleibender Ordner).
+    #[tokio::test]
+    async fn batched_parent_and_child_folder_delete_applies_without_conflict() {
+        use crate::dtos::folder::{delete_folder, save_folder};
+
+        let a = setup().await;
+        let b = setup().await;
+        let parent = save_folder(
+            &a,
+            None,
+            "pattern".to_string(),
+            "Eltern".to_string(),
+            None,
+        )
+        .await
+        .unwrap();
+        let child = save_folder(
+            &a,
+            None,
+            "pattern".to_string(),
+            "Kind".to_string(),
+            Some(parent.id.clone()),
+        )
+        .await
+        .unwrap();
+        let first = to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        apply_changes(&b, &first).await.unwrap();
+        assert_eq!(conflicts(&b).await, 0);
+
+        // Kind zuerst (leer), dann der nun leere Eltern-Ordner.
+        delete_folder(&a, child.id.clone()).await.unwrap();
+        delete_folder(&a, parent.id.clone()).await.unwrap();
+
+        let mut second =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert_eq!(
+            second.iter().filter(|c| c.entity == "folder").count(),
+            2,
+            "zwei Ordner-Grabsteine"
+        );
+        // Eltern-Grabstein zuerst liefern: der Kind-Grabstein im selben Batch
+        // muss ihn auflösen.
+        second.sort_by_key(|c| if c.row_uid == parent.id { 0 } else { 1 });
+        assert_eq!(apply_changes(&b, &second).await.unwrap(), 2);
+        assert!(
+            Folder::find_by_id(parent.id.clone())
+                .one(&b)
+                .await
+                .unwrap()
+                .is_none(),
+            "Eltern-Ordner gelöscht"
+        );
+        assert!(
+            Folder::find_by_id(child.id.clone())
+                .one(&b)
+                .await
+                .unwrap()
+                .is_none(),
+            "Kind-Ordner gelöscht"
+        );
+        assert_eq!(conflicts(&b).await, 0, "kein falscher Konflikt");
+    }
+
+    /// Ein gültiger Batch-Move, bei dem ein **unveränderter** Zwischenordner
+    /// nicht im Batch liegt: der neue Elternteil bildet vorübergehend einen
+    /// Zyklus, den erst ein anderer Move im selben Batch auflöst. Beide Moves
+    /// werden angewandt, kein Scheinkonflikt.
+    #[tokio::test]
+    async fn batched_move_with_unchanged_intermediate_folder_applies() {
+        use crate::dtos::folder::save_folder;
+
+        let a = setup().await;
+        let b = setup().await;
+        // X (Wurzel) → M (Kind von X) → P (Kind von M).
+        let x =
+            save_folder(&a, None, "pattern".to_string(), "X".to_string(), None)
+                .await
+                .unwrap();
+        let m = save_folder(
+            &a,
+            None,
+            "pattern".to_string(),
+            "M".to_string(),
+            Some(x.id.clone()),
+        )
+        .await
+        .unwrap();
+        let p = save_folder(
+            &a,
+            None,
+            "pattern".to_string(),
+            "P".to_string(),
+            Some(m.id.clone()),
+        )
+        .await
+        .unwrap();
+        let first = to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        assert_eq!(apply_changes(&b, &first).await.unwrap(), first.len());
+
+        // A verschiebt M an die Wurzel und X unter P (lokal gültig, in dieser
+        // Reihenfolge). Endbaum: Wurzel → M → P → X; P bleibt unverändert.
+        save_folder(
+            &a,
+            Some(m.id.clone()),
+            "pattern".to_string(),
+            "M".to_string(),
+            None,
+        )
+        .await
+        .unwrap();
+        save_folder(
+            &a,
+            Some(x.id.clone()),
+            "pattern".to_string(),
+            "X".to_string(),
+            Some(p.id.clone()),
+        )
+        .await
+        .unwrap();
+
+        let mut second =
+            to_send(&a, &device_seen(&b).await.unwrap()).await.unwrap();
+        // X (neuer Elternteil P, P nicht im Batch) **vor** M liefern: der Move
+        // von X sähe P → M → X als vorübergehenden Zyklus, den erst der M-Move
+        // auflöst.
+        second.sort_by_key(|c| if c.row_uid == x.id { 0 } else { 1 });
+        assert_eq!(
+            apply_changes(&b, &second).await.unwrap(),
+            2,
+            "beide Moves werden angewandt"
+        );
+        assert_eq!(conflicts(&b).await, 0, "kein Scheinkonflikt");
+
+        let m_row = Folder::find_by_id(m.id.clone())
+            .one(&b)
+            .await
+            .unwrap()
+            .unwrap();
+        let x_row = Folder::find_by_id(x.id.clone())
+            .one(&b)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(m_row.parent_id.is_none(), "M an der Wurzel");
+        assert_eq!(
+            x_row.parent_id.as_deref(),
+            Some(p.id.as_str()),
+            "X unter P"
+        );
+    }
+
+    /// Ein eingehendes `folderId` mit fremdem Scope (Muster → Stoff-Ordner) wird
+    /// als Konflikt festgehalten statt still übernommen.
+    #[tokio::test]
+    async fn peer_folder_id_with_wrong_scope_is_a_conflict() {
+        use crate::dtos::folder::save_folder;
+
+        let b = setup().await;
+        let fabric_folder = save_folder(
+            &b,
+            None,
+            "fabric".to_string(),
+            "Stoffe".to_string(),
+            None,
+        )
+        .await
+        .unwrap();
+
+        let change = Change {
+            entity: "pattern".to_string(),
+            row_uid: "patx".to_string(),
+            fields: Some(serde_json::json!({
+                "name": "Muster",
+                "designer": null,
+                "price": null,
+                "sizes": null,
+                "notes": null,
+                "categories": null,
+                "folderId": fabric_folder.id,
+            })),
+            vector: BTreeMap::from([("peer".to_string(), 1)]),
+            content_hash: Some("h".to_string()),
+            deleted: false,
+        };
+
+        assert_eq!(apply_changes(&b, &[change]).await.unwrap(), 0);
+        assert!(
+            Pattern::find_by_id("patx".to_string())
+                .one(&b)
+                .await
+                .unwrap()
+                .is_none(),
+            "fremde Zuordnung nicht übernommen"
+        );
+        assert_eq!(conflicts(&b).await, 1, "ungültige Zuordnung als Konflikt");
+    }
 }
 
 /// Schreibt die übernommene Version in `row_meta` (Hash, Grabstein).
@@ -1409,6 +2135,8 @@ struct FabricFields {
     kind_of_fabric_id: Option<String>,
     date_of_purchase: Option<sea_orm::prelude::Date>,
     hidden: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1420,6 +2148,8 @@ struct PersonFields {
     measurements: Option<String>,
     #[serde(default)]
     notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1430,6 +2160,8 @@ struct ProjectFields {
     notes: Option<String>,
     #[serde(default)]
     person_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1440,6 +2172,20 @@ struct PatternFields {
     price: Option<f32>,
     sizes: Option<String>,
     notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    categories: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder_id: Option<String>,
+}
+
+/// Felder eines Ordners. `parentId` ist immer enthalten (`null` = Wurzel).
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FolderFields {
+    scope: String,
+    name: String,
+    #[serde(default)]
+    parent_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1482,6 +2228,74 @@ fn split_uid(row_uid: &str) -> Result<(&str, &str), MyError> {
     })
 }
 
+/// Kanonisiert ein eingehendes `folderId`: leer/whitespace → NULL, sonst
+/// getrimmt (wie der lokale Speicherpfad), damit gespeicherter Inhalt und
+/// Content-Hash zusammenpassen.
+fn canonical_folder_id(id: Option<String>) -> Option<String> {
+    id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Dekodiert und normalisiert die semantischen Felder eines Changes **einmal**:
+/// `folderId` wird getrimmt (leer → Schlüssel entfernt, wie `build_fields`),
+/// `categories` (nur `pattern`) kanonisiert.
+///
+/// `Err(())` = strukturell ungültig (kein JSON-Objekt bzw. kaputtes
+/// `categories`-JSON) → der Aufrufer behandelt das als Konflikt. Der
+/// zurückgegebene Wert ist mit `build_fields` hash-kompatibel.
+fn normalize_fields(entity: &str, fields: Option<&Json>) -> Result<Json, ()> {
+    let mut value = fields.cloned().ok_or(())?;
+    let Some(obj) = value.as_object_mut() else {
+        return Err(());
+    };
+    if matches!(entity, "fabric" | "pattern" | "project" | "person") {
+        match canonical_folder_id(
+            obj.get("folderId")
+                .and_then(Json::as_str)
+                .map(str::to_string),
+        ) {
+            Some(id) => {
+                obj.insert("folderId".to_string(), Json::String(id));
+            }
+            None => {
+                obj.remove("folderId");
+            }
+        }
+    }
+    if entity == "pattern" {
+        let raw = obj
+            .get("categories")
+            .and_then(Json::as_str)
+            .map(str::to_string);
+        match crate::dtos::pattern::canonicalize_categories_checked(
+            raw.as_deref(),
+        ) {
+            Ok(Some(json)) => {
+                obj.insert("categories".to_string(), Json::String(json));
+            }
+            Ok(None) => {
+                obj.remove("categories");
+            }
+            Err(()) => return Err(()),
+        }
+    }
+    Ok(value)
+}
+
+/// Prüft das `folderId` eines Eintrags gegen dessen festen Scope. `false`, wenn
+/// der Ordner fehlt oder zu einer anderen Liste gehört (ungültige Zuordnung).
+async fn entry_folder_ok<C: ConnectionTrait>(
+    db: &C,
+    folder_id: Option<&str>,
+    scope: &str,
+) -> Result<bool, MyError> {
+    match folder_id {
+        Some(fid) => {
+            crate::dtos::folder::folder_scope_matches(db, fid, scope).await
+        }
+        None => Ok(true),
+    }
+}
+
 /// Aktuelle semantische Felder einer Zeile als JSON (für den Versand).
 pub(super) async fn build_fields<C: ConnectionTrait>(
     db: &C,
@@ -1503,6 +2317,7 @@ pub(super) async fn build_fields<C: ConnectionTrait>(
                     kind_of_fabric_id: m.kind_of_fabric_id,
                     date_of_purchase: m.date_of_purchase,
                     hidden: m.hidden,
+                    folder_id: m.folder_id,
                 })
                 .ok()
             }),
@@ -1518,6 +2333,7 @@ pub(super) async fn build_fields<C: ConnectionTrait>(
                         ),
                     ),
                     notes: m.notes,
+                    folder_id: m.folder_id,
                 })
                 .ok()
             }),
@@ -1530,6 +2346,7 @@ pub(super) async fn build_fields<C: ConnectionTrait>(
                     size: m.size,
                     notes: m.notes,
                     person_id: m.person_id,
+                    folder_id: m.folder_id,
                 })
                 .ok()
             }),
@@ -1543,6 +2360,19 @@ pub(super) async fn build_fields<C: ConnectionTrait>(
                     price: m.price,
                     sizes: m.sizes,
                     notes: m.notes,
+                    categories: m.categories,
+                    folder_id: m.folder_id,
+                })
+                .ok()
+            }),
+        "folder" => Folder::find_by_id(row_uid.to_string())
+            .one(db)
+            .await?
+            .and_then(|m| {
+                serde_json::to_value(FolderFields {
+                    scope: m.scope,
+                    name: m.name,
+                    parent_id: m.parent_id,
                 })
                 .ok()
             }),
@@ -1631,6 +2461,9 @@ async fn delete_payload<C: ConnectionTrait>(
         "person" => {
             Person::delete_by_id(row_uid.to_string()).exec(db).await?;
         }
+        "folder" => {
+            Folder::delete_by_id(row_uid.to_string()).exec(db).await?;
+        }
         "file" => {
             File::delete_by_id(row_uid.to_string()).exec(db).await?;
         }
@@ -1670,8 +2503,9 @@ async fn delete_payload<C: ConnectionTrait>(
 }
 
 /// Legt eine Zeile an bzw. überschreibt sie mit den eingehenden Feldern
-/// (Upsert ohne Cascade-Effekt auf Kinder). `false`, wenn die Zeile wegen
-/// unerlaubter Medienpfade verworfen wurde.
+/// (Upsert ohne Cascade-Effekt auf Kinder). `false`, wenn der Peer-Inhalt
+/// abgelehnt wurde (fremde Medienpfade, unbekannter/wechselnder Ordner-Scope,
+/// leerer Ordnername, ungültiges `folderId`, Ordner-Zyklus).
 async fn apply_payload<C: ConnectionTrait>(
     db: &C,
     entity: &str,
@@ -1684,6 +2518,14 @@ async fn apply_payload<C: ConnectionTrait>(
         "fabric" => {
             let f: FabricFields =
                 serde_json::from_value(fields.clone()).map_err(json_err)?;
+            let folder_id = canonical_folder_id(f.folder_id);
+            if !entry_folder_ok(db, folder_id.as_deref(), "fabric").await? {
+                log::warn!(
+                    "reject fabric {row_uid}: folder {:?} scope mismatch",
+                    folder_id
+                );
+                return Ok(false);
+            }
             let model = fabric::ActiveModel {
                 id: Set(row_uid.to_string()),
                 name: Set(f.name),
@@ -1695,6 +2537,7 @@ async fn apply_payload<C: ConnectionTrait>(
                 kind_of_fabric_id: Set(f.kind_of_fabric_id),
                 date_of_purchase: Set(f.date_of_purchase),
                 hidden: Set(f.hidden),
+                folder_id: Set(folder_id),
             };
             Fabric::insert(model)
                 .on_conflict(
@@ -1709,6 +2552,7 @@ async fn apply_payload<C: ConnectionTrait>(
                             fabric::Column::KindOfFabricId,
                             fabric::Column::DateOfPurchase,
                             fabric::Column::Hidden,
+                            fabric::Column::FolderId,
                         ])
                         .to_owned(),
                 )
@@ -1718,6 +2562,14 @@ async fn apply_payload<C: ConnectionTrait>(
         "person" => {
             let f: PersonFields =
                 serde_json::from_value(fields.clone()).map_err(json_err)?;
+            let folder_id = canonical_folder_id(f.folder_id);
+            if !entry_folder_ok(db, folder_id.as_deref(), "person").await? {
+                log::warn!(
+                    "reject person {row_uid}: folder {:?} scope mismatch",
+                    folder_id
+                );
+                return Ok(false);
+            }
             let measurements = crate::dtos::person::measurements_to_db(
                 &crate::dtos::person::measurements_from_db(
                     f.measurements.as_deref(),
@@ -1728,6 +2580,7 @@ async fn apply_payload<C: ConnectionTrait>(
                 name: Set(f.name),
                 measurements: Set(measurements),
                 notes: Set(f.notes.filter(|s| !s.trim().is_empty())),
+                folder_id: Set(folder_id),
             };
             Person::insert(model)
                 .on_conflict(
@@ -1736,6 +2589,7 @@ async fn apply_payload<C: ConnectionTrait>(
                             person::Column::Name,
                             person::Column::Measurements,
                             person::Column::Notes,
+                            person::Column::FolderId,
                         ])
                         .to_owned(),
                 )
@@ -1745,12 +2599,21 @@ async fn apply_payload<C: ConnectionTrait>(
         "project" => {
             let f: ProjectFields =
                 serde_json::from_value(fields.clone()).map_err(json_err)?;
+            let folder_id = canonical_folder_id(f.folder_id);
+            if !entry_folder_ok(db, folder_id.as_deref(), "project").await? {
+                log::warn!(
+                    "reject project {row_uid}: folder {:?} scope mismatch",
+                    folder_id
+                );
+                return Ok(false);
+            }
             let model = project::ActiveModel {
                 id: Set(row_uid.to_string()),
                 name: Set(f.name),
                 size: Set(f.size),
                 notes: Set(f.notes),
                 person_id: Set(f.person_id.filter(|s| !s.trim().is_empty())),
+                folder_id: Set(folder_id),
             };
             Project::insert(model)
                 .on_conflict(
@@ -1760,6 +2623,7 @@ async fn apply_payload<C: ConnectionTrait>(
                             project::Column::Size,
                             project::Column::Notes,
                             project::Column::PersonId,
+                            project::Column::FolderId,
                         ])
                         .to_owned(),
                 )
@@ -1769,6 +2633,17 @@ async fn apply_payload<C: ConnectionTrait>(
         "pattern" => {
             let f: PatternFields =
                 serde_json::from_value(fields.clone()).map_err(json_err)?;
+            let folder_id = canonical_folder_id(f.folder_id);
+            if !entry_folder_ok(db, folder_id.as_deref(), "pattern").await? {
+                log::warn!(
+                    "reject pattern {row_uid}: folder {:?} scope mismatch",
+                    folder_id
+                );
+                return Ok(false);
+            }
+            // `categories` sind in `merge_row`/`normalize_fields` bereits
+            // kanonisiert (ungültiges JSON wurde dort zum Konflikt).
+            let categories = f.categories;
             let model = pattern::ActiveModel {
                 id: Set(row_uid.to_string()),
                 name: Set(f.name),
@@ -1776,6 +2651,8 @@ async fn apply_payload<C: ConnectionTrait>(
                 price: Set(f.price),
                 sizes: Set(f.sizes),
                 notes: Set(f.notes),
+                categories: Set(categories),
+                folder_id: Set(folder_id),
             };
             Pattern::insert(model)
                 .on_conflict(
@@ -1786,6 +2663,60 @@ async fn apply_payload<C: ConnectionTrait>(
                             pattern::Column::Price,
                             pattern::Column::Sizes,
                             pattern::Column::Notes,
+                            pattern::Column::Categories,
+                            pattern::Column::FolderId,
+                        ])
+                        .to_owned(),
+                )
+                .exec(db)
+                .await?;
+        }
+        "folder" => {
+            let f: FolderFields =
+                serde_json::from_value(fields.clone()).map_err(json_err)?;
+            // Dieselben Prüfungen wie der lokale Schreibpfad (`save_folder`):
+            // unbekannter Scope und leerer Name werden abgelehnt.
+            if let Err(e) =
+                crate::dtos::folder::validate_folder(&f.scope, &f.name)
+            {
+                log::warn!("reject folder {row_uid}: {e}");
+                return Ok(false);
+            }
+            // Scope ist unveränderlich: nur derselbe Ordner wird umbenannt/verschoben.
+            if let Some(local) =
+                Folder::find_by_id(row_uid.to_string()).one(db).await?
+            {
+                if local.scope != f.scope {
+                    log::warn!(
+                        "reject folder {row_uid}: scope change {} -> {}",
+                        local.scope,
+                        f.scope
+                    );
+                    return Ok(false);
+                }
+            }
+            // Zyklenschutz direkt vor dem Upsert (gleiche Transaktion): fehlender
+            // Elternteil, Scope-Wechsel oder eigener Nachfahre werden abgelehnt.
+            if let Some(parent_id) = &f.parent_id {
+                if !folder_parent_ok(db, row_uid, parent_id, &f.scope).await? {
+                    log::warn!(
+                        "reject folder {row_uid}: invalid parent {parent_id}"
+                    );
+                    return Ok(false);
+                }
+            }
+            let model = folder::ActiveModel {
+                id: Set(row_uid.to_string()),
+                scope: Set(f.scope),
+                name: Set(f.name.trim().to_string()),
+                parent_id: Set(f.parent_id),
+            };
+            Folder::insert(model)
+                .on_conflict(
+                    sea_orm::sea_query::OnConflict::column(folder::Column::Id)
+                        .update_columns([
+                            folder::Column::Name,
+                            folder::Column::ParentId,
                         ])
                         .to_owned(),
                 )

@@ -104,6 +104,8 @@ describe('PatternCard.vue', () => {
     price: 10.99,
     projects: [],
     sizes: [],
+    categories: [],
+    folderId: null,
     filePaths: [],
     newFilePaths: [],
     mainFilePath: null,

@@ -12,6 +12,7 @@ export const emptyPerson: Person = {
   id: '',
   name: null,
   notes: null,
+  folderId: null,
   measurements: {},
   fotoPath: null,
   fotoPreviewPath: null,

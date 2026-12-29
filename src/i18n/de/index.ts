@@ -2,6 +2,23 @@
 // Kept in plain, non-technical language so the app is usable by laypeople.
 
 export default {
+  folders: {
+    all: 'Alle',
+    navigation: 'Ordnernavigation',
+    create: 'Neuer Ordner',
+    actions: 'Aktionen für {name}',
+    rename: 'Umbenennen',
+    delete: 'Ordner löschen',
+    deleteConfirm: '„{name}“ wirklich löschen? Ein Ordner mit Einträgen kann nicht gelöscht werden.',
+    deleteFailed: 'Ordner konnte nicht gelöscht werden. Prüfe, ob er noch Einträge enthält.',
+    name: 'Ordnername',
+    nameRequired: 'Bitte gib einen Ordnernamen ein.',
+    moveEntry: 'In Ordner verschieben',
+    moveEntryNamed: '{name} in Ordner verschieben',
+    noFolder: 'Kein Ordner',
+    onlyUnfiled: 'Nur ohne Ordner',
+    folderPath: 'Ordner',
+  },
   app: {
     name: 'Iron Thread',
     menu: 'Menü',
@@ -37,6 +54,9 @@ export default {
   },
 
   list: {
+    search: 'Suchen',
+    options: 'Listenoptionen',
+    noResults: 'Keine Treffer',
     view: {
       label: 'Ansicht',
       grid: 'Raster',
@@ -80,6 +100,7 @@ export default {
     persons: 'Personen',
     totalCosts: 'Gesamtkosten',
     sizes: 'Größen',
+    categories: 'Unterkategorien',
     notes: 'Notizen',
     patternSize: 'Größe',
   },
@@ -323,6 +344,30 @@ export default {
     oneSize: 'Einheitsgröße',
     more: '+{count}',
   },
+  categories: {
+    axes: {
+      targetGroup: 'Zielgruppe',
+      garment: 'Kleidungsstück',
+      sleeve: 'Ärmel',
+    },
+    values: {
+      children: 'Kinder',
+      adult: 'Erwachsene',
+      top: 'Oberteil',
+      dress: 'Kleid',
+      trousers: 'Hose',
+      skirt: 'Rock',
+      coat: 'Mantel',
+      accessory: 'Zubehör',
+      sleeveless: 'Ärmellos',
+      short: 'Kurzarm',
+      long: 'Langarm',
+    },
+    custom: 'Eigene',
+    customFor: 'Eigener Wert für {axis}',
+    none: 'Keine Unterkategorien',
+    filterAxis: '{axis} filtern',
+  },
 
   notesEditor: {
     heading: 'Überschrift',
@@ -413,6 +458,9 @@ export default {
 
   settings: {
     title: 'Einstellungen',
+    listOptions: 'Listen',
+    foldersEnabled: 'Ordner verwenden',
+    rememberFilters: 'Filter merken',
     appearance: 'Darstellung',
     theme: 'Design',
     themeLight: 'Hell',

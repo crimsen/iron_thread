@@ -4,4 +4,8 @@ export type Person = { id: string, name: string | null,
 /**
  * Measurement values in canonical meters, stored as sorted JSON text.
  */
-measurements: string | null, notes: string | null, };
+measurements: string | null, notes: string | null, 
+/**
+ * Ordner-Zuordnung (#28); `NULL` = ohne Ordner.
+ */
+folderId: string | null, };

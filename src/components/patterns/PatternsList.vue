@@ -16,9 +16,29 @@ Loads patterns from the store and renders them as PatternCard components.
       :absolute="true"
     />
 
-    <div v-if="!patternStore.isLoading || patternStore.patterns.length > 0" class="column">
-      <!-- Listenkopf: Ansicht-Umschalter -->
-      <div class="row items-center justify-end q-px-sm">
+    <div v-if="!patternStore.isLoading || patternStore.patterns.length > 0" class="column folder-list-content" :class="{ 'folders-enabled': settings.foldersEnabled }">
+      <FolderNavigation v-if="settings.foldersEnabled" v-model="currentFolderId" scope="pattern" :enabled="true" />
+      <ListToolbar v-model="search" :filters-enabled="true" :active-filter-count="activeFilterCount">
+        <template #filters>
+          <div class="column q-gutter-sm">
+            <q-checkbox v-if="settings.foldersEnabled" v-model="onlyUnfiled" :disable="!!currentFolderId" :label="t('folders.onlyUnfiled')" />
+            <q-select
+              v-for="axis in categoryAxes"
+              :key="axis.id"
+              v-model="categoryFilters[axis.id]"
+              multiple
+              use-chips
+              clearable
+              dense
+              outlined
+              emit-value
+              map-options
+              :options="categoryOptions(axis.id)"
+              :label="t('categories.filterAxis', { axis: t(`categories.axes.${axis.id}`) })"
+            />
+          </div>
+        </template>
+        <template #view>
         <q-btn-toggle
           v-model="view"
           dense
@@ -28,6 +48,22 @@ Loads patterns from the store and renders them as PatternCard components.
           :options="viewOptions"
           :aria-label="t('list.view.label')"
         />
+        </template>
+      </ListToolbar>
+      <div v-if="activeFilters" class="row q-px-sm q-pb-sm q-gutter-xs">
+        <q-chip v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled" dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">
+          {{ t('folders.onlyUnfiled') }}
+        </q-chip>
+        <q-chip
+          v-for="filter in activeCategoryFilters"
+          :key="`${filter.axis}:${filter.value}`"
+          dense
+          removable
+          class="glass-bg-primary"
+          @remove="removeFilter(filter.axis, filter.value)"
+        >
+          {{ t(`categories.axes.${filter.axis}`) }} · {{ categoryValueLabel(filter.axis, filter.value) }}
+        </q-chip>
       </div>
 
       <!-- Leerzustand -->
@@ -36,12 +72,15 @@ Loads patterns from the store and renders them as PatternCard components.
         <div class="empty-title q-mt-md">{{ t('patterns.empty') }}</div>
         <div class="text-muted q-mt-xs">{{ t('patterns.emptyHint') }}</div>
       </div>
+      <div v-else-if="filteredPatterns.length === 0" class="empty-state text-center q-pa-xl">
+        <div class="text-muted">{{ t('list.noResults') }}</div>
+      </div>
 
       <!-- Pattern-Karten im Raster. Im Split-View (Detailpanel offen) schmaler:
            1 Spalte ab md, 2 ab lg. -->
       <div v-else-if="settings.patternView === 'grid'" class="row q-col-gutter-sm q-pa-sm">
         <div
-          v-for="pattern in patternStore.patterns"
+          v-for="pattern in filteredPatterns"
           :key="pattern.id"
           :class="splitView ? 'col-12 col-lg-6' : 'col-xs-12 col-sm-6 col-md-4 col-lg-3'"
         >
@@ -57,7 +96,7 @@ Loads patterns from the store and renders them as PatternCard components.
       <div v-else class="q-pa-sm">
         <q-list class="glass border-radius-all">
           <q-item
-            v-for="pattern in patternStore.patterns"
+            v-for="pattern in filteredPatterns"
             :key="pattern.id"
             clickable
             v-ripple
@@ -75,6 +114,10 @@ Loads patterns from the store and renders them as PatternCard components.
             <q-item-section>
               <q-item-label>{{ pattern.name || '—' }}</q-item-label>
               <q-item-label caption>{{ pattern.designer }}</q-item-label>
+              <FolderPath scope="pattern" :folder-id="pattern.folderId" :enabled="settings.foldersEnabled" />
+            </q-item-section>
+            <q-item-section side>
+              <FolderMoveAction scope="pattern" :id="pattern.id" :name="pattern.name || '—'" :enabled="settings.foldersEnabled" />
             </q-item-section>
           </q-item>
         </q-list>
@@ -101,11 +144,65 @@ import type { ViewMode } from 'src/stores/settingsStore';
 import { saveSettings } from 'src/utils/settings';
 import { moveCardFocus } from 'src/utils/shortcuts';
 import LoadingOverlay from '../generic/LoadingOverlay.vue';
+import ListToolbar from '../generic/ListToolbar.vue';
 import PatternCard from './PatternCard.vue';
+import { specsToText } from './sizes';
+import FolderNavigation from 'src/components/folders/FolderNavigation.vue';
+import FolderMoveAction from 'src/components/folders/FolderMoveAction.vue';
+import FolderPath from 'src/components/folders/FolderPath.vue';
+import { categoryAxes } from './categories';
+import { useListFilters } from 'src/composables/useListFilters';
 
 const { t } = useI18n();
 const patternStore = usePatternStore();
 const settings = useSettingsStore();
+const { search, onlyUnfiled, categories: categoryFilters } = useListFilters('pattern');
+const currentFolderId = ref<string | null>(null);
+const categoryOptions = (axis: string) => {
+  const presets = categoryAxes.find((item) => item.id === axis)?.values ?? [];
+  const values = [...new Set([
+    ...presets,
+    ...patternStore.patterns.flatMap((pattern) =>
+      pattern.categories.filter((tag) => tag.axis === axis).map((tag) => tag.value),
+    ),
+  ])];
+  return values.map((value) => ({ label: categoryValueLabel(axis, value), value }));
+};
+const categoryValueLabel = (axis: string, value: string) =>
+  categoryAxes.find((item) => item.id === axis)?.values.includes(value as never)
+    ? t(`categories.values.${value}`)
+    : value;
+const activeCategoryFilters = computed(() =>
+  Object.entries(categoryFilters).flatMap(([axis, values]) =>
+    (values ?? []).map((value) => ({ axis, value })),
+  ),
+);
+const activeFilters = computed(() =>
+  activeCategoryFilters.value.length + Number(settings.foldersEnabled && !currentFolderId.value && onlyUnfiled.value),
+);
+const activeFilterCount = computed(() => activeFilters.value);
+const removeFilter = (axis: string, value: string) => {
+  categoryFilters[axis] = (categoryFilters[axis] ?? []).filter((item) => item !== value);
+};
+const filteredPatterns = computed(() => {
+  const query = search.value.trim().toLocaleLowerCase();
+  return patternStore.patterns.filter((pattern) => {
+    if (settings.foldersEnabled && (pattern.folderId ?? null) !== currentFolderId.value) return false;
+    if (settings.foldersEnabled && !currentFolderId.value && onlyUnfiled.value && (pattern.folderId ?? null) !== null) return false;
+    const matchesCategories = Object.entries(categoryFilters).every(([axis, values]) =>
+      !values?.length || pattern.categories.some((tag) => tag.axis === axis && values.includes(tag.value)),
+    );
+    if (!matchesCategories) return false;
+    const fields: (string | null | undefined)[] = [
+      pattern.name,
+      pattern.designer,
+      pattern.price?.toString(),
+      specsToText(pattern.sizes),
+      pattern.notes,
+    ];
+    return fields.some((value) => value?.toLocaleLowerCase().includes(query));
+  });
+});
 
 defineProps<{ selectedId?: string | null; splitView?: boolean }>();
 const emits = defineEmits<{ activate: [id: string] }>();

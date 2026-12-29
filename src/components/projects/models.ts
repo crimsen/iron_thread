@@ -19,6 +19,7 @@ export const emptyProject: Project = {
   name: '',
   size: null,
   personId: null,
+  folderId: null,
   fabrics: [],
   patterns: [],
   fotoPaths: [],

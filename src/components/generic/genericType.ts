@@ -54,7 +54,7 @@ export type FieldConfigPerson = {
 export type FieldConfigPattern = {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'filePath' | 'ModifyProjects' | 'sizes' | 'notes';
+  type: 'text' | 'number' | 'filePath' | 'ModifyProjects' | 'sizes' | 'categories' | 'notes';
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;

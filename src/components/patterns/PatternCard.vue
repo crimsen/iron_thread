@@ -41,10 +41,16 @@ preview action must not trigger selection.
       <div class="col pattern-card-details">
         <div class="pattern-card-fields">
           <div class="q-px-sm q-py-xs">
+            <FolderPath scope="pattern" :folder-id="pattern.folderId" :enabled="settings.foldersEnabled" />
+            <FolderMoveAction scope="pattern" :id="pattern.id" :name="pattern.name || '—'" :enabled="settings.foldersEnabled" />
             <q-input readonly :modelValue="pattern.name || '—'" :label="t('fields.name')" />
             <div v-if="pattern.sizes && pattern.sizes.length > 0" class="q-mt-xs">
               <div class="text-caption text-muted">{{ t('fields.sizes') }}</div>
               <SizeChipsView :sizes="pattern.sizes" :limit="6" collapsed />
+            </div>
+            <div v-if="pattern.categories?.length" class="q-mt-xs">
+              <div class="text-caption text-muted">{{ t('fields.categories') }}</div>
+              <CategoryChips v-model="pattern.categories" readonly />
             </div>
           </div>
           <div class="q-px-sm q-py-xs">
@@ -107,6 +113,9 @@ import PdfThumbnail from './PdfThumbnail.vue';
 import PdfPreview from './PdfPreview.vue';
 import SizeChipsView from './SizeChipsView.vue';
 import { usePatternStore } from 'src/stores/patternStore';
+import FolderPath from 'src/components/folders/FolderPath.vue';
+import FolderMoveAction from 'src/components/folders/FolderMoveAction.vue';
+import CategoryChips from './CategoryChips.vue';
 
 const { t } = useI18n();
 const settings = useSettingsStore();

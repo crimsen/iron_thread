@@ -69,6 +69,23 @@ async fn migrations_up_down_up_are_valid() {
         "file.display_name missing: {file_cols:?}"
     );
 
+    // #28: Ordner-Tabelle und `folder_id`/`categories`-Spalten.
+    let folder_cols = columns(&db, "folder").await;
+    for column in ["id", "scope", "name", "parent_id"] {
+        assert!(
+            folder_cols.iter().any(|c| c == column),
+            "folder.{column} missing: {folder_cols:?}"
+        );
+    }
+    assert!(
+        cols.iter().any(|c| c == "folder_id"),
+        "pattern.folder_id missing: {cols:?}"
+    );
+    assert!(
+        cols.iter().any(|c| c == "categories"),
+        "pattern.categories missing: {cols:?}"
+    );
+
     // Exercises every `down()` too — the same ALTER restrictions apply there.
     Migrator::down(&db, None)
         .await

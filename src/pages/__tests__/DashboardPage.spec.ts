@@ -275,6 +275,7 @@ describe('DashboardPage.vue', () => {
       dateOfPurchase: null,
       fotoPath: null,
       projects: [],
+      folderId: null,
       newFotoPath: null,
       ...overrides,
     });

@@ -685,7 +685,7 @@ mod tests {
     use std::path::PathBuf;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    async fn setup() -> DatabaseConnection {
+    pub(super) async fn setup() -> DatabaseConnection {
         let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
         opt.max_connections(1);
         let db = Database::connect(opt).await.unwrap();
@@ -694,13 +694,13 @@ mod tests {
         db
     }
 
-    fn temp_dir(tag: &str) -> PathBuf {
+    pub(super) fn temp_dir(tag: &str) -> PathBuf {
         std::env::temp_dir()
             .join(format!("it-http-{tag}-{}", uuid::Uuid::new_v4()))
     }
 
     /// Trägt eine Gegenstelle in die Allowlist ein (wie nach der Kopplung).
-    async fn allow(
+    pub(super) async fn allow(
         db: &DatabaseConnection,
         device_id: &str,
         fingerprint: &str,
@@ -722,7 +722,7 @@ mod tests {
     }
 
     /// Startet den Sync-Server auf einem Socket; liefert Adresse + Identität.
-    async fn start_server(
+    pub(super) async fn start_server(
         db: DatabaseConnection,
         dir: PathBuf,
         token: Option<(String, i64)>,
@@ -1270,5 +1270,353 @@ mod tests {
             .unwrap();
 
         std::fs::remove_dir_all(&base).ok();
+    }
+}
+
+/// Drei-Knoten-Sync über den **echten** Transport (HTTPS/mTLS + Pinning).
+///
+/// Jeder Knoten läuft als eigener `serve_tls`-Server; eine `session` synct
+/// beide Richtungen, genau wie der produktive Autosync. Wiederverwendet das
+/// Zwei-Knoten-Harness aus {@link tests}.
+#[cfg(test)]
+mod three_node {
+    use super::tests::{allow, setup, start_server, temp_dir};
+    use super::*;
+    use crate::dtos::folder::{delete_folder, move_entry, save_folder};
+    use crate::dtos::pattern::{apply_pattern, PatternSave};
+    use crate::entities::prelude::{Folder, Pattern};
+    use crate::sync::session::run_session;
+    use crate::sync::{mark_deleted, vector_of};
+    use sea_orm::{EntityTrait, QueryResult};
+
+    /// Ein eigenständiger Sync-Knoten: DB, Datenverzeichnis, Identität, Server.
+    struct Node {
+        db: DatabaseConnection,
+        dir: PathBuf,
+        id: DeviceIdentity,
+        addr: SocketAddr,
+    }
+
+    /// Frischer Knoten mit eigenem TLS-Server (in-memory DB + Migrationen).
+    async fn node() -> Node {
+        let db = setup().await;
+        let dir = temp_dir("node");
+        let (addr, id) = start_server(db.clone(), dir.clone(), None).await;
+        Node { db, dir, id, addr }
+    }
+
+    /// Trägt A in die Allowlist von B ein (A's lokale Geräte-ID = Label,
+    /// A's TLS-Fingerprint = das eigentliche Credential).
+    async fn link(a: &Node, b: &Node) {
+        let rows =
+            a.db.query_all_raw(Statement::from_string(
+                DbBackend::Sqlite,
+                "SELECT device_id FROM device WHERE is_local = 1 LIMIT 1"
+                    .to_owned(),
+            ))
+            .await
+            .unwrap();
+        let device_id: String = first(&rows);
+        allow(&b.db, &device_id, &a.id.fingerprint, false).await;
+    }
+
+    /// Eine vollständige Sitzung `from` → `to` als Client (beide Richtungen).
+    async fn session(from: &Node, to: &Node) {
+        let peer =
+            HttpPeer::new(&from.id, &to.id.fingerprint, to.addr).unwrap();
+        let report =
+            run_session(&peer, &from.db, &from.dir, &to.id.fingerprint)
+                .await
+                .unwrap();
+        assert!(
+            report.blocked.is_none(),
+            "session blocked: {:?}",
+            report.blocked
+        );
+    }
+
+    /// Erster Wert der ersten Zeile (kleiner Helfer für COUNT/ID-Abfragen).
+    fn first<T: sea_orm::TryGetable>(rows: &[QueryResult]) -> T {
+        rows.first().unwrap().try_get_by_index(0).unwrap()
+    }
+
+    /// Zahl der festgehaltenen Konflikte einer Knoten-DB.
+    async fn conflicts(db: &DatabaseConnection) -> i64 {
+        let rows = db
+            .query_all_raw(Statement::from_string(
+                DbBackend::Sqlite,
+                "SELECT COUNT(*) FROM conflict".to_owned(),
+            ))
+            .await
+            .unwrap();
+        first(&rows)
+    }
+
+    fn pattern_save(id: &str) -> PatternSave {
+        PatternSave {
+            id: id.to_string(),
+            is_new: true,
+            existed: false,
+            name: Some("Muster".to_string()),
+            designer: None,
+            price: None,
+            sizes: vec![],
+            categories: vec![],
+            notes: None,
+            new_files: vec![],
+            keep_paths: vec![],
+            main_path: None,
+            display_names: None,
+            projects: vec![],
+        }
+    }
+
+    /// A → B → C: Muster + Ordner + Zuordnung konvergieren über echten Transport.
+    #[tokio::test]
+    async fn three_nodes_converge_over_https() {
+        let a = node().await;
+        let b = node().await;
+        let c = node().await;
+        link(&a, &b).await;
+        link(&b, &c).await;
+
+        let folder =
+            save_folder(&a.db, None, "pattern".into(), "Kinder".into(), None)
+                .await
+                .unwrap();
+        apply_pattern(&a.db, pattern_save("pat1")).await.unwrap();
+        move_entry(
+            &a.db,
+            "pattern".into(),
+            "pat1".into(),
+            Some(folder.id.clone()),
+        )
+        .await
+        .unwrap();
+
+        session(&a, &b).await;
+        session(&b, &c).await;
+
+        let pattern = Pattern::find_by_id("pat1".to_string())
+            .one(&c.db)
+            .await
+            .unwrap()
+            .expect("Muster auf C");
+        assert_eq!(
+            pattern.folder_id.as_deref(),
+            Some(folder.id.as_str()),
+            "Ordnerzuordnung auf C"
+        );
+        assert!(
+            Folder::find_by_id(folder.id.clone())
+                .one(&c.db)
+                .await
+                .unwrap()
+                .is_some(),
+            "Ordner auf C"
+        );
+        assert_eq!(conflicts(&c.db).await, 0);
+    }
+
+    /// A→B→C über echten Transport: Behält B eine Zeile lokal (belegter Ordner),
+    /// darf die **abgelehnte** Grabstein-Version nicht in `row_version` wandern.
+    /// Sonst reicht B das lebende Abbild samt Grabstein-Vektor an C weiter und C
+    /// verwirft A's echten Grabstein als Dublette — der Ordner bliebe stehen.
+    ///
+    /// Abweichung von der Vorgabe: C kann den Grabstein auf P nur anwenden, wenn
+    /// es **kein lebendes Kind** von P hält. Weil B beim Relay alles schickt,
+    /// legt B sein lokales Kind vorher ab (wie im In-Process-Test
+    /// `changes::deferred_tombstone_does_not_poison_the_relay`); B behält P.
+    #[tokio::test]
+    async fn relayed_live_folder_does_not_swallow_a_later_tombstone() {
+        let a = node().await;
+        let b = node().await;
+        let c = node().await;
+        link(&a, &b).await;
+        link(&b, &c).await;
+        link(&a, &c).await;
+
+        // A legt Eltern-Ordner P an; B bekommt ihn (C bleibt bewusst frisch).
+        let p =
+            save_folder(&a.db, None, "pattern".into(), "Eltern".into(), None)
+                .await
+                .unwrap();
+        session(&a, &b).await;
+
+        // B hängt ein lokales Kind X unter P.
+        let x = save_folder(
+            &b.db,
+            None,
+            "pattern".into(),
+            "Kind".into(),
+            Some(p.id.clone()),
+        )
+        .await
+        .unwrap();
+        let b_vector_before = vector_of(&b.db, "folder", &p.id).await.unwrap();
+
+        // A setzt den Grabstein auf den bei A leeren Ordner P.
+        mark_deleted(&a.db, "folder", &p.id).await.unwrap();
+        Folder::delete_by_id(p.id.clone())
+            .exec(&a.db)
+            .await
+            .unwrap();
+
+        // A→B: B verweigert (lokales Kind) → Konflikt, kein Vektor-Merge.
+        session(&a, &b).await;
+        assert!(
+            Folder::find_by_id(p.id.clone())
+                .one(&b.db)
+                .await
+                .unwrap()
+                .is_some(),
+            "B behält P"
+        );
+        assert!(
+            Folder::find_by_id(x.id.clone())
+                .one(&b.db)
+                .await
+                .unwrap()
+                .is_some(),
+            "B behält das lokale Kind X"
+        );
+        assert_eq!(conflicts(&b.db).await, 1, "Konflikt auf B");
+        assert_eq!(
+            vector_of(&b.db, "folder", &p.id).await.unwrap(),
+            b_vector_before,
+            "abgelehnter Grabstein nicht in den Zeilen-Vektor übernommen"
+        );
+
+        // B legt sein lokales Kind ab, damit C den echten Grabstein übernehmen
+        // kann (siehe Doc-Kommentar). Danach trägt B P immer noch lebend.
+        delete_folder(&b.db, x.id.clone()).await.unwrap();
+
+        // B→C: B reicht sein lebendes P weiter (Vektor ohne A's Grabstein).
+        session(&b, &c).await;
+        assert!(
+            Folder::find_by_id(p.id.clone())
+                .one(&c.db)
+                .await
+                .unwrap()
+                .is_some(),
+            "C kennt P lebend (von B)"
+        );
+
+        // A→C: der echte Grabstein muss greifen.
+        session(&a, &c).await;
+        assert!(
+            Folder::find_by_id(p.id.clone())
+                .one(&c.db)
+                .await
+                .unwrap()
+                .is_none(),
+            "C wendet den echten Grabstein an"
+        );
+        assert!(
+            Folder::find_by_id(p.id.clone())
+                .one(&b.db)
+                .await
+                .unwrap()
+                .is_some(),
+            "B behält sein lokales P"
+        );
+    }
+
+    /// Eltern- und Kind-Grabstein konvergieren — einmal im selben Batch und
+    /// einmal in getrennten Sitzungen (Ergebnis jeweils identisch: beide weg).
+    #[tokio::test]
+    async fn parent_and_child_folder_delete_in_one_session_converges() {
+        // Variante 1: beide Grabsteine liegen in **einer** Sitzung.
+        let a = node().await;
+        let b = node().await;
+        link(&a, &b).await;
+
+        let p =
+            save_folder(&a.db, None, "pattern".into(), "Eltern".into(), None)
+                .await
+                .unwrap();
+        let x = save_folder(
+            &a.db,
+            None,
+            "pattern".into(),
+            "Kind".into(),
+            Some(p.id.clone()),
+        )
+        .await
+        .unwrap();
+        session(&a, &b).await;
+
+        delete_folder(&a.db, x.id.clone()).await.unwrap();
+        delete_folder(&a.db, p.id.clone()).await.unwrap();
+        session(&a, &b).await;
+
+        assert!(
+            Folder::find_by_id(p.id.clone())
+                .one(&b.db)
+                .await
+                .unwrap()
+                .is_none(),
+            "P weg (ein Batch)"
+        );
+        assert!(
+            Folder::find_by_id(x.id.clone())
+                .one(&b.db)
+                .await
+                .unwrap()
+                .is_none(),
+            "X weg (ein Batch)"
+        );
+        assert_eq!(conflicts(&b.db).await, 0);
+
+        // Variante 2: dieselben zwei Grabsteine in getrennten Sitzungen.
+        let d = node().await;
+        let e = node().await;
+        link(&d, &e).await;
+
+        let p2 =
+            save_folder(&d.db, None, "pattern".into(), "Eltern".into(), None)
+                .await
+                .unwrap();
+        let x2 = save_folder(
+            &d.db,
+            None,
+            "pattern".into(),
+            "Kind".into(),
+            Some(p2.id.clone()),
+        )
+        .await
+        .unwrap();
+        session(&d, &e).await;
+
+        delete_folder(&d.db, x2.id.clone()).await.unwrap();
+        session(&d, &e).await;
+        assert!(
+            Folder::find_by_id(x2.id.clone())
+                .one(&e.db)
+                .await
+                .unwrap()
+                .is_none(),
+            "X weg (getrennt)"
+        );
+        assert!(
+            Folder::find_by_id(p2.id.clone())
+                .one(&e.db)
+                .await
+                .unwrap()
+                .is_some(),
+            "P lebt noch nach Kind-Grabstein"
+        );
+
+        delete_folder(&d.db, p2.id.clone()).await.unwrap();
+        session(&d, &e).await;
+        assert!(
+            Folder::find_by_id(p2.id.clone())
+                .one(&e.db)
+                .await
+                .unwrap()
+                .is_none(),
+            "P weg (getrennt)"
+        );
+        assert_eq!(conflicts(&e.db).await, 0);
     }
 }

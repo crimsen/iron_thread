@@ -68,6 +68,7 @@ const sampleProjects: Project[] = [
   {
     id: '1',
     personId: null,
+    folderId: null,
     name: 'Projekt A',
     size: 10,
     fabrics: [],
@@ -80,6 +81,7 @@ const sampleProjects: Project[] = [
   {
     id: '2',
     personId: null,
+    folderId: null,
     name: 'Projekt B',
     size: 20,
     fabrics: [],

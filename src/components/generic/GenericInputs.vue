@@ -86,6 +86,10 @@
               @update:invalid="setFieldInvalid"
             />
           </div>
+          <div v-else-if="field.type == 'categories'" class="q-pa-sm">
+            <div class="text-caption text-muted q-mb-xs">{{ t(field.label) }}</div>
+            <CategoryChips v-model="modelCopy[field.key]" :readonly="readonly || field.readonly === true" />
+          </div>
           <!-- Rich-text notes (patterns and projects). -->
           <div v-else-if="field.type == 'notes'" class="q-pa-sm">
             <div class="text-caption text-muted q-mb-xs">{{ t(field.label) }}</div>
@@ -258,6 +262,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import FabricSelect from '../fabrics/FabricSelect.vue';
 import ProjectPatternsField from '../patterns/ProjectPatternsField.vue';
 import SizeInput from '../patterns/SizeInput.vue';
+import CategoryChips from '../patterns/CategoryChips.vue';
 import NotesEditor from './NotesEditor.vue';
 import BodyMeasurements from 'src/components/persons/BodyMeasurements.vue';
 import PersonSelect from 'src/components/persons/PersonSelect.vue';

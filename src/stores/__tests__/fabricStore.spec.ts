@@ -53,6 +53,7 @@ describe('fabricStore', () => {
     dateOfPurchase: null,
     fotoPath: null,
     newFotoPath: null,
+    folderId: null,
     projects: [],
   };
 

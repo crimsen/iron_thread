@@ -40,6 +40,8 @@ pub struct Model {
     pub date_of_purchase: Option<Date>,
     /// Soft-deleted (hidden) because the fabric is still used by a project.
     pub hidden: bool,
+    /// Ordner-Zuordnung (#28); `NULL` = ohne Ordner.
+    pub folder_id: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -54,6 +56,7 @@ pub enum Column {
     KindOfFabricId,
     DateOfPurchase,
     Hidden,
+    FolderId,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -91,6 +94,7 @@ impl ColumnTrait for Column {
             }
             Self::DateOfPurchase => ColumnType::Date.def().null(),
             Self::Hidden => ColumnType::Boolean.def(),
+            Self::FolderId => ColumnType::String(StringLen::None).def().null(),
         }
     }
 }

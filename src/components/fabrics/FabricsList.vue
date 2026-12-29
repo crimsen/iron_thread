@@ -17,9 +17,13 @@
       :absolute="true"
     />
 
-    <div v-if="!fabricStore.isLoading || fabricStore.fabrics.length > 0" class="column">
-      <!-- Listenkopf: Ansicht-Umschalter + Papierkorb-Umschalter -->
-      <div class="row items-center justify-end q-px-sm q-gutter-x-sm">
+    <div v-if="!fabricStore.isLoading || fabricStore.fabrics.length > 0" class="column folder-list-content" :class="{ 'folders-enabled': settings.foldersEnabled }">
+      <FolderNavigation v-if="settings.foldersEnabled" v-model="currentFolderId" scope="fabric" :enabled="true" />
+      <ListToolbar v-model="search" :filters-enabled="settings.foldersEnabled" :active-filter-count="Number(settings.foldersEnabled && !currentFolderId && onlyUnfiled)">
+        <template #filters>
+          <q-checkbox v-if="settings.foldersEnabled" v-model="onlyUnfiled" :disable="!!currentFolderId" :label="t('folders.onlyUnfiled')" />
+        </template>
+        <template #view>
         <q-btn-toggle
           v-model="view"
           dense
@@ -29,6 +33,8 @@
           :options="viewOptions"
           :aria-label="t('list.view.label')"
         />
+        </template>
+        <template #trash>
         <q-btn
           flat
           dense
@@ -37,6 +43,10 @@
           :label="showHidden ? t('fabrics.hideHidden') : t('fabrics.showHidden')"
           @click="toggleHidden"
         />
+        </template>
+      </ListToolbar>
+      <div v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled" class="row q-px-sm q-pb-sm">
+        <q-chip dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">{{ t('folders.onlyUnfiled') }}</q-chip>
       </div>
 
       <!-- Papierkorb: ausgeblendete Stoffe, die noch in Projekten verwendet werden -->
@@ -79,12 +89,15 @@
         <div class="empty-title q-mt-md">{{ t('fabrics.empty') }}</div>
         <div class="text-muted q-mt-xs">{{ t('fabrics.emptyHint') }}</div>
       </div>
+      <div v-else-if="filteredFabrics.length === 0" class="empty-state text-center q-pa-xl">
+        <div class="text-muted">{{ t('list.noResults') }}</div>
+      </div>
 
       <!-- Stoff-Karten im Raster. Im Split-View (Detailpanel offen) schmaler:
            1 Spalte ab md, 2 ab lg. -->
       <div v-else-if="settings.fabricView === 'grid'" class="row q-col-gutter-sm q-pa-sm">
         <div
-          v-for="fabric in fabricStore.fabrics"
+          v-for="fabric in filteredFabrics"
           :key="fabric.id ?? `fabric-${fabric.name}`"
           :class="splitView ? 'col-12 col-lg-6' : 'col-xs-12 col-sm-6 col-md-4 col-lg-3'"
         >
@@ -100,7 +113,7 @@
       <div v-else class="q-pa-sm">
         <q-list class="glass border-radius-all">
           <q-item
-            v-for="fabric in fabricStore.fabrics"
+            v-for="fabric in filteredFabrics"
             :key="fabric.id ?? `fabric-${fabric.name}`"
             clickable
             v-ripple
@@ -119,6 +132,10 @@
             <q-item-section>
               <q-item-label>{{ fabric.name || '—' }}</q-item-label>
               <q-item-label caption>{{ fabricMeta(fabric) }}</q-item-label>
+              <FolderPath scope="fabric" :folder-id="fabric.folderId" :enabled="settings.foldersEnabled" />
+            </q-item-section>
+            <q-item-section side>
+              <FolderMoveAction scope="fabric" :id="fabric.id" :name="fabric.name || '—'" :enabled="settings.foldersEnabled" />
             </q-item-section>
           </q-item>
         </q-list>
@@ -142,6 +159,7 @@ import type { ViewMode } from 'src/stores/settingsStore';
 import { saveSettings } from 'src/utils/settings';
 import FabricCard from './FabricCard.vue';
 import LoadingOverlay from 'src/components/generic/LoadingOverlay.vue';
+import ListToolbar from 'src/components/generic/ListToolbar.vue';
 import { computed, onBeforeMount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
@@ -149,12 +167,35 @@ import { formatLength } from 'src/utils';
 import { kindOfFabricName } from '../kindOfFabric/models';
 import type { Fabric } from 'src/types/extendedFabric';
 import { moveCardFocus } from 'src/utils/shortcuts';
+import FolderNavigation from 'src/components/folders/FolderNavigation.vue';
+import FolderMoveAction from 'src/components/folders/FolderMoveAction.vue';
+import FolderPath from 'src/components/folders/FolderPath.vue';
+import { useListFilters } from 'src/composables/useListFilters';
 
 const { t } = useI18n();
 const fabricStore = useFabricStore();
 const kindOfFabricStore = useKindOfFabricStore();
 const fabricXProjectStore = useFabricXProject();
 const settings = useSettingsStore();
+const { search, onlyUnfiled } = useListFilters('fabric');
+const currentFolderId = ref<string | null>(null);
+const filteredFabrics = computed(() => {
+  const query = search.value.trim().toLocaleLowerCase();
+  return fabricStore.fabrics.filter((fabric) =>
+    (!settings.foldersEnabled || (fabric.folderId ?? null) === currentFolderId.value) &&
+    (!settings.foldersEnabled || !!currentFolderId.value || !onlyUnfiled.value || (fabric.folderId ?? null) === null) &&
+    [
+      fabric.name,
+      fabric.producer,
+      fabric.length?.toString(),
+      fabric.width?.toString(),
+      fabric.costs?.toString(),
+      fabric.totalCosts?.toString(),
+      fabric.dateOfPurchase,
+    ]
+      .some((value) => value?.toLocaleLowerCase().includes(query)),
+  );
+});
 
 defineProps<{ selectedId?: string | null; splitView?: boolean }>();
 const emits = defineEmits<{ activate: [id: string] }>();

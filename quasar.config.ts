@@ -129,7 +129,7 @@ export default defineConfig((ctx) => {
       // Quasar plugins
       //   components: [
       // ],
-      plugins: ['Notify'],
+      plugins: ['Notify', 'Dialog'],
     },
 
     // animations: 'all', // --- includes all animations

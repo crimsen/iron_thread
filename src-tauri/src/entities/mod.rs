@@ -11,6 +11,7 @@ pub mod device_seen;
 pub mod fabric;
 pub mod fabric_x_project;
 pub mod file;
+pub mod folder;
 pub mod kind_of_fabric;
 pub mod pattern;
 pub mod pattern_x_project;

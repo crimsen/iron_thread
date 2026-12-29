@@ -8,4 +8,8 @@ totalCosts: number | null, producer: string | null, kindOfFabricId: string | nul
 /**
  * Soft-deleted (hidden) because the fabric is still used by a project.
  */
-hidden: boolean, };
+hidden: boolean, 
+/**
+ * Ordner-Zuordnung (#28); `NULL` = ohne Ordner.
+ */
+folderId: string | null, };

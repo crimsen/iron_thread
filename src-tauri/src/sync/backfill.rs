@@ -15,13 +15,14 @@ use crate::sync::{changes::build_fields, content_hash, record_change};
 
 /// Tabelle, Entity-Name und `row_uid`-Ausdruck. Die `row_uid`-Form muss exakt
 /// der Aufzeichnung in `dtos/`/`commands/` entsprechen (`id` bzw. `a|b`).
-const ENTITIES: [(&str, &str, &str); 8] = [
+const ENTITIES: [(&str, &str, &str); 9] = [
     ("fabric", "fabric", "fabric.id"),
     ("project", "project", "project.id"),
     ("pattern", "pattern", "pattern.id"),
     ("file", "file", "file.id"),
     ("kind_of_fabric", "kind_of_fabric", "kind_of_fabric.id"),
     ("person", "person", "person.id"),
+    ("folder", "folder", "folder.id"),
     (
         "fabric_x_project",
         "fabric_x_project",
@@ -119,6 +120,7 @@ mod tests {
                 Date::from_ymd_opt(2026, 1, 2).unwrap(),
             )),
             hidden: sea_orm::Set(false),
+            folder_id: sea_orm::Set(None),
         }
         .insert(db)
         .await
@@ -129,6 +131,7 @@ mod tests {
             size: sea_orm::Set(Some(38)),
             notes: sea_orm::Set(None),
             person_id: sea_orm::Set(None),
+            folder_id: sea_orm::Set(None),
         }
         .insert(db)
         .await
@@ -138,6 +141,7 @@ mod tests {
             name: sea_orm::Set(Some("Anna".into())),
             measurements: sea_orm::Set(Some("{\"height\":1.75}".into())),
             notes: sea_orm::Set(None),
+            folder_id: sea_orm::Set(None),
         }
         .insert(db)
         .await
@@ -149,6 +153,8 @@ mod tests {
             price: sea_orm::Set(Some(9.5)),
             sizes: sea_orm::Set(Some("[\"S\"]".into())),
             notes: sea_orm::Set(None),
+            categories: sea_orm::Set(None),
+            folder_id: sea_orm::Set(None),
         }
         .insert(db)
         .await

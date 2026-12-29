@@ -77,6 +77,57 @@ fn parse_sizes(raw: Option<&str>) -> Vec<SizeSpec> {
     specs
 }
 
+/// A pattern category tag (#28): an axis (stable preset id like `targetgroup`
+/// or `custom`) and its value. Stored as JSON in `pattern.categories`, like
+/// `sizes`.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryTag {
+    pub axis: String,
+    pub value: String,
+}
+
+/// A tag is kept only when both axis and value carry non-whitespace text.
+fn is_valid_tag(tag: &CategoryTag) -> bool {
+    !tag.axis.trim().is_empty() && !tag.value.trim().is_empty()
+}
+
+/// Parse the stored `pattern.categories` JSON into tags. Invalid JSON → empty;
+/// empty axes/values are dropped (`NULL`/leer = „keine Unterkategorien").
+fn parse_categories(raw: Option<&str>) -> Vec<CategoryTag> {
+    let Some(raw) = raw else { return vec![] };
+    let Ok(tags) = serde_json::from_str::<Vec<CategoryTag>>(raw) else {
+        return vec![];
+    };
+    tags.into_iter().filter(is_valid_tag).collect()
+}
+
+/// Serialize tags to the stored column: empty tags are dropped and no tag means
+/// `None` (NULL), mirroring `sizes`.
+fn categories_to_db(tags: &[CategoryTag]) -> Option<String> {
+    let clean: Vec<&CategoryTag> =
+        tags.iter().filter(|t| is_valid_tag(t)).collect();
+    (!clean.is_empty())
+        .then(|| serde_json::to_string(&clean).unwrap_or_default())
+}
+
+/// Kanonisiert eingehende `categories`-JSON (Sync-Pfad): leere Achsen/Werte
+/// werden entfernt, `NULL`/leer/leere Liste bedeutet „keine Tags".
+///
+/// `Ok(None)` = keine Tags, `Ok(Some(json))` = normalisierte Tags,
+/// `Err(())` = **strukturell ungültiges** JSON (kein `[{axis, value}]`) —
+/// Aufrufer muss das als Konflikt behandeln, statt vorhandene Tags still zu
+/// `NULL` zu machen.
+pub(crate) fn canonicalize_categories_checked(
+    raw: Option<&str>,
+) -> Result<Option<String>, ()> {
+    let Some(raw) = raw.filter(|s| !s.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let tags: Vec<CategoryTag> = serde_json::from_str(raw).map_err(|_| ())?;
+    Ok(categories_to_db(&tags))
+}
+
 /// Collect the stored display names of `files` into a map keyed by the stored
 /// (relative) path. Returns `None` when no file has a name (keeps payloads clean).
 fn collect_display_names(
@@ -167,9 +218,15 @@ pub struct PatternDTO {
     #[serde(default)]
     pub sizes: Vec<SizeSpec>,
     #[sea_orm(skip)]
+    #[serde(default)]
+    pub categories: Vec<CategoryTag>,
+    #[sea_orm(skip)]
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     pub notes: Option<String>,
+    /// Folder assignment (set/cleared via the move path, not the form save).
+    #[serde(default)]
+    pub folder_id: Option<String>,
 }
 
 impl From<PatternDTO> for ActiveModel {
@@ -189,6 +246,8 @@ impl From<PatternDTO> for ActiveModel {
                 Some(serde_json::to_string(&value.sizes).unwrap_or_default())
             }),
             notes: Set(value.notes.filter(|s| !s.trim().is_empty())),
+            categories: Set(categories_to_db(&value.categories)),
+            folder_id: NotSet,
         }
     }
 }
@@ -201,7 +260,9 @@ impl From<Model> for PatternDTO {
             designer: value.designer,
             price: value.price,
             sizes: parse_sizes(value.sizes.as_deref()),
+            categories: parse_categories(value.categories.as_deref()),
             notes: value.notes,
+            folder_id: value.folder_id,
             ..Default::default()
         }
     }
@@ -359,6 +420,7 @@ impl PatternDTO {
             designer: self.designer.clone(),
             price: self.price,
             sizes: self.sizes.clone(),
+            categories: self.categories.clone(),
             notes: self.notes.clone(),
             new_files,
             keep_paths,
@@ -465,6 +527,7 @@ pub(crate) struct PatternSave {
     pub designer: Option<String>,
     pub price: Option<f32>,
     pub sizes: Vec<SizeSpec>,
+    pub categories: Vec<CategoryTag>,
     pub notes: Option<String>,
     /// Neue Dateien: relativer Pfad plus optionaler relativer Thumbnail-Pfad.
     pub new_files: Vec<(String, Option<String>)>,
@@ -477,14 +540,25 @@ pub(crate) struct PatternSave {
 }
 
 /// Kanonischer Hash der semantischen Felder eines Musters (ohne Version/Zeit).
-fn pattern_content_hash(model: &pattern::Model) -> String {
-    crate::sync::content_hash(&serde_json::json!({
+///
+/// `folderId`/`categories` kommen nur dazu, wenn gesetzt — so bleiben die Hashes
+/// unsortierter/untagged Zeilen unverändert (kein Scheinkonflikt beim ersten Sync).
+pub(crate) fn pattern_content_hash(model: &pattern::Model) -> String {
+    let mut value = serde_json::json!({
         "name": model.name,
         "designer": model.designer,
         "price": model.price,
         "sizes": model.sizes,
         "notes": model.notes,
-    }))
+    });
+    crate::sync::insert_optional_fields(
+        &mut value,
+        [
+            ("categories", model.categories.as_deref()),
+            ("folderId", model.folder_id.as_deref()),
+        ],
+    );
+    crate::sync::content_hash(&value)
 }
 
 /// DB-Teil des Muster-Speicherns, AppHandle-frei (in-memory testbar).
@@ -506,6 +580,8 @@ pub(crate) async fn apply_pattern<C: ConnectionTrait>(
             Some(serde_json::to_string(&input.sizes).unwrap_or_default())
         }),
         notes: Set(input.notes.filter(|s| !s.trim().is_empty())),
+        categories: Set(categories_to_db(&input.categories)),
+        folder_id: NotSet,
     };
     let saved = if input.is_new {
         active.insert(db).await?
@@ -694,7 +770,9 @@ mod tests {
             main_file_path: None,
             display_names: None,
             sizes: vec![],
+            categories: vec![],
             notes: None,
+            folder_id: None,
         };
 
         // Serialize to JSON
@@ -728,7 +806,9 @@ mod tests {
             main_file_path: None,
             display_names: None,
             sizes: vec![],
+            categories: vec![],
             notes: None,
+            folder_id: None,
         };
 
         let json = serde_json::to_string(&dto).expect("serialize");
@@ -868,6 +948,8 @@ mod tests {
             price: None,
             sizes: Some("not json".to_string()),
             notes: None,
+            categories: None,
+            folder_id: None,
         };
         assert!(PatternDTO::from(model).sizes.is_empty());
     }
@@ -885,6 +967,8 @@ mod tests {
                     .to_string(),
             ),
             notes: None,
+            categories: None,
+            folder_id: None,
         };
         let dto = PatternDTO::from(model);
         assert_eq!(
@@ -902,6 +986,124 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn test_pattern_categories_normalize_and_roundtrip() {
+        // Empty axes/values are dropped; the rest survives a JSON roundtrip.
+        let dto = PatternDTO {
+            id: String::new(),
+            categories: vec![
+                CategoryTag {
+                    axis: "targetgroup".into(),
+                    value: "kids".into(),
+                },
+                CategoryTag {
+                    axis: "  ".into(),
+                    value: "ignored".into(),
+                },
+                CategoryTag {
+                    axis: "sleeve".into(),
+                    value: "".into(),
+                },
+                CategoryTag {
+                    axis: "custom".into(),
+                    value: "Kapuze".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        let active: ActiveModel = dto.into();
+        let Set(stored) = active.categories else {
+            panic!("categories not set")
+        };
+        let stored = stored.expect("non-empty tags are stored");
+        assert!(stored.contains("targetgroup"));
+        assert!(!stored.contains("ignored"));
+
+        let model = Model {
+            id: "7".to_string(),
+            name: None,
+            designer: None,
+            price: None,
+            sizes: None,
+            notes: None,
+            categories: Some(stored),
+            folder_id: None,
+        };
+        assert_eq!(
+            PatternDTO::from(model).categories,
+            vec![
+                CategoryTag {
+                    axis: "targetgroup".into(),
+                    value: "kids".into()
+                },
+                CategoryTag {
+                    axis: "custom".into(),
+                    value: "Kapuze".into()
+                },
+            ]
+        );
+
+        // Only empty tags → NULL column.
+        let empty: ActiveModel = PatternDTO {
+            id: "x".to_string(),
+            categories: vec![CategoryTag {
+                axis: "".into(),
+                value: "x".into(),
+            }],
+            ..Default::default()
+        }
+        .into();
+        assert_eq!(empty.categories, Set(None));
+    }
+
+    #[test]
+    fn test_pattern_categories_hash_compat_and_inclusion() {
+        let base = Model {
+            id: "p".to_string(),
+            name: Some("M".into()),
+            designer: None,
+            price: None,
+            sizes: None,
+            notes: None,
+            categories: None,
+            folder_id: None,
+        };
+        // Without tags/folder the hash equals the pre-#28 projection (new keys
+        // are omitted), so existing rows keep their content hashes.
+        assert_eq!(
+            pattern_content_hash(&base),
+            crate::sync::content_hash(&serde_json::json!({
+                "name": base.name,
+                "designer": base.designer,
+                "price": base.price,
+                "sizes": base.sizes,
+                "notes": base.notes,
+            }))
+        );
+        let mut tagged = base.clone();
+        tagged.categories =
+            Some(r#"[{"axis":"custom","value":"Kapuze"}]"#.into());
+        assert_ne!(pattern_content_hash(&base), pattern_content_hash(&tagged));
+        let mut filed = base.clone();
+        filed.folder_id = Some("f1".into());
+        assert_ne!(pattern_content_hash(&base), pattern_content_hash(&filed));
+    }
+
+    #[test]
+    fn test_pattern_invalid_categories_json_is_empty() {
+        let model = Model {
+            id: "8".to_string(),
+            name: None,
+            designer: None,
+            price: None,
+            sizes: None,
+            notes: None,
+            categories: Some("not json".to_string()),
+            folder_id: None,
+        };
+        assert!(PatternDTO::from(model).categories.is_empty());
     }
 
     #[test]
@@ -934,6 +1136,8 @@ mod tests {
             price: None,
             sizes: stored,
             notes: None,
+            categories: None,
+            folder_id: None,
         };
         assert_eq!(PatternDTO::from(model).sizes, dto.sizes);
     }
@@ -1101,6 +1305,7 @@ mod sync_tests {
             designer: None,
             price: None,
             sizes: vec![],
+            categories: vec![],
             notes: None,
             new_files: vec![],
             keep_paths: vec![],
@@ -1176,5 +1381,34 @@ mod sync_tests {
             .unwrap();
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].path, "pattern/a.pdf");
+    }
+
+    /// Kategorien werden als JSON gespeichert, beim Lesen zurückgegeben und in
+    /// den Hash aufgenommen.
+    #[tokio::test]
+    async fn pattern_categories_are_stored_and_hashed() {
+        let db = setup().await;
+        let mut input = base("pat1", true, false);
+        input.categories = vec![
+            CategoryTag {
+                axis: "targetgroup".into(),
+                value: "kids".into(),
+            },
+            CategoryTag {
+                axis: "custom".into(),
+                value: "Kapuze".into(),
+            },
+        ];
+        let (model, _) = apply_pattern(&db, input).await.unwrap();
+        let stored = model.categories.clone().expect("categories stored");
+        assert!(stored.contains("Kapuze"));
+
+        let reread =
+            PatternDTO::find_by_id(&db, model.id.clone()).await.unwrap();
+        assert_eq!(reread.categories.len(), 2);
+        assert!(!crate::sync::vector_of(&db, "pattern", "pat1")
+            .await
+            .unwrap()
+            .is_empty());
     }
 }

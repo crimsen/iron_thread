@@ -168,6 +168,10 @@ pub fn run() {
             commands::person_commands::get_persons,
             commands::person_commands::save_person,
             commands::person_commands::delete_person,
+            commands::folder_commands::get_folders,
+            commands::folder_commands::save_folder,
+            commands::folder_commands::delete_folder,
+            commands::folder_commands::move_entry,
             commands::opened_file_commands::take_opened_files,
             commands::opened_file_commands::stage_pattern_pdf,
             commands::sync_commands::take_pending_pairing,
@@ -267,6 +271,7 @@ mod tests {
         let _ = pattern_x_project::Model::export_all(&config);
         let _ = kind_of_fabric::Model::export_all(&config);
         let _ = person::Model::export_all(&config);
+        let _ = folder::Model::export_all(&config);
         let _ = file::Model::export_all(&config);
     }
 }

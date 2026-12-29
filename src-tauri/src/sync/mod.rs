@@ -77,6 +77,24 @@ fn canonical_json(value: &Json) -> String {
     }
 }
 
+/// Fügt optionale String-Felder **nur wenn gesetzt** in ein JSON-Objekt ein.
+///
+/// So bleiben Content-Hashes und Sendefelder bestehender Zeilen ohne Ordner/Tags
+/// unverändert (kein Scheinkonflikt beim ersten Sync mit `folderId`/`categories`).
+pub fn insert_optional_fields<'a>(
+    value: &mut Json,
+    fields: impl IntoIterator<Item = (&'static str, Option<&'a str>)>,
+) {
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
+    for (key, val) in fields {
+        if let Some(v) = val {
+            obj.insert(key.to_string(), Json::String(v.to_string()));
+        }
+    }
+}
+
 /// Aktuelle Zeit in Millisekunden seit der Unix-Epoche (für Anzeige/Grabsteine).
 pub fn now_ms() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};

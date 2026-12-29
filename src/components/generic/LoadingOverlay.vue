@@ -123,7 +123,7 @@ const showProgress = computed((): boolean => props.progress >= 0);
   border: 1px solid rgba(255, 255, 255, 0.6);
   border-right-color: rgba(255, 255, 255, 0.2);
   border-bottom-color: rgba(255, 255, 255, 0.15);
-  border-radius: 1.25rem;
+  border-radius: var(--it-radius);
   box-shadow:
     0 12px 48px rgba(31, 38, 135, 0.18),
     inset 0 1px 0 rgba(255, 255, 255, 0.6);

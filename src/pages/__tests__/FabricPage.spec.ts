@@ -71,6 +71,7 @@ describe('FabricPage.vue', () => {
     dateOfPurchase: null,
     fotoPath: null,
     newFotoPath: null,
+    folderId: null,
     projects: [],
   };
 

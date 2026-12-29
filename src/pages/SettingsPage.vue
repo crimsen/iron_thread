@@ -1,5 +1,5 @@
 <template>
-  <q-page class="settings-page q-pa-md">
+  <q-page class="settings-page page-content">
     <h1 class="page-title q-my-none">{{ t('settings.title') }}</h1>
 
     <!-- Darstellung -->
@@ -89,6 +89,25 @@
           @update:model-value="persist"
         />
         <div class="field-caption">{{ t('settings.photoQualityHint') }}</div>
+      </q-card-section>
+    </q-card>
+
+    <!-- Stoffe -->
+    <q-card class="glass border-radius-all q-mt-md" flat>
+      <q-card-section class="text-subtitle1 text-weight-bold">
+        {{ t('settings.listOptions') }}
+      </q-card-section>
+      <q-card-section class="q-pt-none column q-gutter-sm">
+        <q-toggle
+          v-model="settings.foldersEnabled"
+          :label="t('settings.foldersEnabled')"
+          @update:model-value="persist"
+        />
+        <q-toggle
+          v-model="settings.rememberFilters"
+          :label="t('settings.rememberFilters')"
+          @update:model-value="persist"
+        />
       </q-card-section>
     </q-card>
 
@@ -592,15 +611,6 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss" scoped>
-.settings-page {
-  max-width: 720px;
-  margin: 0 auto;
-}
-@media (min-width: $breakpoint-md-min) {
-  .settings-page {
-    max-width: 1400px;
-  }
-}
 .page-title {
   font-size: 1.6rem;
   font-weight: 700;

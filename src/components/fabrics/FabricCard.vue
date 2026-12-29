@@ -105,6 +105,8 @@
 
           <!-- Chips -->
           <div class="row q-px-sm q-py-xs q-gutter-xs">
+            <FolderPath scope="fabric" :folder-id="fabric.folderId" :enabled="settings.foldersEnabled" />
+            <FolderMoveAction scope="fabric" :id="fabric.id" :name="fabric.name || '—'" :enabled="settings.foldersEnabled" />
             <q-chip
               v-if="fabric.costs != null"
               size="sm"
@@ -182,6 +184,8 @@ import { kindOfFabricName } from '../kindOfFabric/models';
 import { useSettingsStore } from 'src/stores/settingsStore';
 import { formatCurrency, formatLength, formatUnitValue, priceFromMeters } from 'src/utils';
 import { isFabricLowStock } from 'src/utils/fabricStock';
+import FolderPath from 'src/components/folders/FolderPath.vue';
+import FolderMoveAction from 'src/components/folders/FolderMoveAction.vue';
 
 const { t } = useI18n();
 const settings = useSettingsStore();

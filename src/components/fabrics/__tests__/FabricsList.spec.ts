@@ -123,6 +123,7 @@ describe('FabricsList.vue', () => {
     dateOfPurchase: null,
     fotoPath: null,
     newFotoPath: null,
+    folderId: null,
     projects: [],
   };
 
@@ -233,7 +234,7 @@ describe('FabricsList.vue', () => {
     const wrapper = mount(FabricsList, { global: globalStubs });
     await flushPromises();
 
-    await wrapper.find('div[class*="glass"]').trigger('click');
+    await wrapper.find('.fabric-card').trigger('click');
 
     expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
   });

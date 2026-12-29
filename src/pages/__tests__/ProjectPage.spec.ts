@@ -78,6 +78,7 @@ describe('ProjectPage.vue', () => {
   const sampleProject: Project = {
     id: '1',
     personId: null,
+    folderId: null,
     name: 'Test Projekt',
     size: 15,
     fabrics: [],

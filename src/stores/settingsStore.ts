@@ -15,6 +15,12 @@ export type PhotoQuality = 'original' | 'high' | 'medium' | 'low';
 export type Orientation = 'auto' | 'portrait' | 'landscape';
 /** List display mode: card grid or compact list. */
 export type ViewMode = 'grid' | 'list';
+export type ListFilterKey = 'fabric' | 'pattern' | 'project' | 'person';
+export type RememberedListFilters = {
+  search: string;
+  onlyUnfiled: boolean;
+  categories?: Record<string, string[]>;
+};
 
 /** Downscale presets for {@link PhotoQuality} (max edge length in px, JPEG quality). */
 export const PHOTO_QUALITY_PRESETS: Record<
@@ -44,6 +50,9 @@ export interface AppSettings {
   patternView: ViewMode;
   /** Display mode of the project list. */
   projectView: ViewMode;
+  foldersEnabled: boolean;
+  rememberFilters: boolean;
+  listFilters: Partial<Record<ListFilterKey, RememberedListFilters>>;
 }
 
 /** Defaults used when no settings were saved yet. */
@@ -59,6 +68,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fabricView: 'grid',
   patternView: 'grid',
   projectView: 'grid',
+  foldersEnabled: false,
+  rememberFilters: false,
+  listFilters: {},
 };
 
 /**

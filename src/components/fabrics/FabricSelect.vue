@@ -171,7 +171,7 @@ const fabricStore = useFabricStore();
   gap: 3px;
   height: 28px;
   padding: 0 8px;
-  border-radius: 10px; // wie .q-field__control
+  border-radius: var(--it-radius);
   background: var(--it-surface-soft);
   border: 1px solid var(--it-border-soft);
 }

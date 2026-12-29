@@ -82,6 +82,9 @@ pub struct FabricDTO {
     /// Soft-deleted (hidden) because the fabric is still used by a project.
     #[serde(default)]
     pub hidden: bool,
+    /// Folder assignment (set/cleared via the move path, not the form save).
+    #[serde(default)]
+    pub folder_id: Option<String>,
     #[sea_orm(skip)]
     #[serde_as(as = "DefaultOnError")]
     #[serde(default)]
@@ -117,6 +120,7 @@ impl From<FabricDTO> for ActiveModel {
                 .filter(|s| !s.is_empty())),
             date_of_purchase: Set(value.date_of_purchase),
             hidden: Set(value.hidden),
+            folder_id: NotSet,
         }
     }
 }
@@ -134,6 +138,7 @@ impl From<Model> for FabricDTO {
             kind_of_fabric_id: value.kind_of_fabric_id,
             date_of_purchase: value.date_of_purchase,
             hidden: value.hidden,
+            folder_id: value.folder_id,
             ..Default::default()
         }
     }
@@ -326,8 +331,11 @@ pub(crate) struct FabricSave {
 }
 
 /// Kanonischer Hash der semantischen Felder eines Stoffes (ohne Version/Zeit).
+///
+/// `folderId` kommt nur dazu, wenn gesetzt — so bleiben Hashes unbenannter
+/// Zeilen unverändert.
 pub(crate) fn fabric_content_hash(model: &fabric::Model) -> String {
-    crate::sync::content_hash(&serde_json::json!({
+    let mut value = serde_json::json!({
         "name": model.name,
         "length": model.length,
         "width": model.width,
@@ -337,7 +345,12 @@ pub(crate) fn fabric_content_hash(model: &fabric::Model) -> String {
         "kindOfFabricId": model.kind_of_fabric_id,
         "dateOfPurchase": model.date_of_purchase,
         "hidden": model.hidden,
-    }))
+    });
+    crate::sync::insert_optional_fields(
+        &mut value,
+        [("folderId", model.folder_id.as_deref())],
+    );
+    crate::sync::content_hash(&value)
 }
 
 /// Der DB-Teil des Stoff-Speicherns, AppHandle-frei (in-memory testbar).
@@ -362,6 +375,7 @@ pub(crate) async fn apply_fabric<C: ConnectionTrait>(
             .filter(|s| !s.is_empty())),
         date_of_purchase: Set(input.date_of_purchase),
         hidden: Set(input.hidden),
+        folder_id: NotSet,
     };
     let saved = if input.is_new {
         active.insert(db).await?
@@ -500,6 +514,7 @@ mod tests {
             kind_of_fabric_id: Some("1".to_string()),
             date_of_purchase: None,
             hidden: false,
+            folder_id: None,
             projects: vec![ProjectArrayWithLength {
                 project_id: "10".to_string(),
                 length: Some(2.5),
@@ -548,6 +563,7 @@ mod tests {
             kind_of_fabric_id: None,
             date_of_purchase: None,
             hidden: false,
+            folder_id: None,
             projects: vec![],
             new_foto_path: None,
             foto_preview_path: None,
@@ -581,6 +597,7 @@ mod tests {
             kind_of_fabric_id: Some("2".to_string()),
             date_of_purchase: None,
             hidden: false,
+            folder_id: None,
         };
 
         let dto = FabricDTO::from(model);
@@ -595,6 +612,30 @@ mod tests {
         assert_eq!(dto.kind_of_fabric_id, Some("2".to_string()));
         assert!(dto.foto_path.is_none());
         assert!(dto.projects.is_empty());
+    }
+
+    /// `folder_id` is carried from the model into the DTO (so the frontend can
+    /// filter by folder) and stays `None` when unassigned.
+    #[test]
+    fn test_from_model_carries_folder_id() {
+        let base = Model {
+            id: "42".to_string(),
+            name: None,
+            length: None,
+            width: None,
+            costs: None,
+            total_costs: None,
+            producer: None,
+            kind_of_fabric_id: None,
+            date_of_purchase: None,
+            hidden: false,
+            folder_id: None,
+        };
+        assert_eq!(FabricDTO::from(base.clone()).folder_id, None);
+
+        let mut filed = base;
+        filed.folder_id = Some("f1".to_string());
+        assert_eq!(FabricDTO::from(filed).folder_id.as_deref(), Some("f1"));
     }
 
     /// Testet die Konvertierung von FabricDTO zu ActiveModel.
@@ -813,5 +854,29 @@ mod sync_tests {
         input.kind_of_fabric_id = Some(String::new());
         let (model, _) = apply_fabric(&db, input).await.unwrap();
         assert!(model.kind_of_fabric_id.is_none());
+    }
+
+    /// Ein Formular-Save leert die Ordner-Zuordnung nicht — sie wird nur über
+    /// den eigenen Verschiebe-Pfad (`move_entry`) gesetzt/geändert.
+    #[tokio::test]
+    async fn form_save_keeps_the_folder_assignment() {
+        let db = setup().await;
+        apply_fabric(&db, new_fabric("f1", None, None))
+            .await
+            .unwrap();
+        let row = Fabric::find_by_id("f1".to_string())
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut active: fabric::ActiveModel = row.into();
+        active.folder_id = Set(Some("fold".to_string()));
+        active.update(&db).await.unwrap();
+
+        let mut save = new_fabric("f1", None, None);
+        save.is_new = false;
+        save.name = Some("Blau2".to_string());
+        let (model, _) = apply_fabric(&db, save).await.unwrap();
+        assert_eq!(model.folder_id.as_deref(), Some("fold"));
     }
 }

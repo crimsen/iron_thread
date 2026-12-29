@@ -29,6 +29,7 @@ export const emptyFabric: Fabric = {
   kindOfFabricId: null,
   dateOfPurchase: null,
   hidden: false,
+  folderId: null,
   projects: [],
 };
 

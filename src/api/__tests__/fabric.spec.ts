@@ -31,6 +31,7 @@ const sampleFabric: Fabric = {
   dateOfPurchase: '2024-01-01',
   fotoPath: null,
   newFotoPath: null,
+  folderId: null,
   projects: [],
 };
 

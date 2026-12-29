@@ -130,6 +130,9 @@ pub struct PersonDTO {
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     pub new_foto_path: Option<String>,
+    /// Folder assignment (set/cleared via the move path, not the form save).
+    #[serde(default)]
+    pub folder_id: Option<String>,
 }
 
 impl From<person::Model> for PersonDTO {
@@ -139,6 +142,7 @@ impl From<person::Model> for PersonDTO {
             name: value.name,
             measurements: measurements_from_db(value.measurements.as_deref()),
             notes: value.notes,
+            folder_id: value.folder_id,
             ..Default::default()
         }
     }
@@ -155,6 +159,7 @@ impl From<PersonDTO> for person::ActiveModel {
             name: Set(value.name),
             measurements: Set(measurements_to_db(&value.measurements)),
             notes: Set(value.notes.filter(|s| !s.trim().is_empty())),
+            folder_id: NotSet,
         }
     }
 }
@@ -292,11 +297,16 @@ pub(crate) fn person_content_hash(model: &person::Model) -> String {
     let measurements = measurements_to_db(&measurements_from_db(
         model.measurements.as_deref(),
     ));
-    crate::sync::content_hash(&serde_json::json!({
+    let mut value = serde_json::json!({
         "name": model.name,
         "measurements": measurements,
         "notes": model.notes,
-    }))
+    });
+    crate::sync::insert_optional_fields(
+        &mut value,
+        [("folderId", model.folder_id.as_deref())],
+    );
+    crate::sync::content_hash(&value)
 }
 
 async fn delete_photos_for_person<C: ConnectionTrait>(
@@ -335,6 +345,7 @@ pub(crate) async fn apply_person<C: ConnectionTrait>(
         name: Set(input.name),
         measurements: Set(measurements_to_db(&input.measurements)),
         notes: Set(input.notes.filter(|s| !s.trim().is_empty())),
+        folder_id: NotSet,
     };
     let saved = if input.is_new {
         active.insert(db).await?
@@ -507,6 +518,7 @@ mod tests {
             name: Some("Anna".to_string()),
             measurements: None,
             notes: None,
+            folder_id: None,
         };
         let mut empty_json = base.clone();
         empty_json.measurements = Some("{}".to_string());

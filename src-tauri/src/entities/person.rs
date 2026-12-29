@@ -32,6 +32,8 @@ pub struct Model {
     /// Measurement values in canonical meters, stored as sorted JSON text.
     pub measurements: Option<String>,
     pub notes: Option<String>,
+    /// Ordner-Zuordnung (#28); `NULL` = ohne Ordner.
+    pub folder_id: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -40,6 +42,7 @@ pub enum Column {
     Name,
     Measurements,
     Notes,
+    FolderId,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -68,6 +71,7 @@ impl ColumnTrait for Column {
             Self::Name => ColumnType::String(StringLen::None).def().null(),
             Self::Measurements => ColumnType::Text.def().null(),
             Self::Notes => ColumnType::Text.def().null(),
+            Self::FolderId => ColumnType::String(StringLen::None).def().null(),
         }
     }
 }

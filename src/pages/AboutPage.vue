@@ -3,7 +3,7 @@ AboutPage.vue - "Über Iron Thread": Name, Version, Autor, Lizenz (MIT).
 Bietet einen Link zur Lizenzen-/Dependencies-Seite.
 -->
 <template>
-  <q-page class="column items-center q-pa-md">
+  <q-page class="column items-center page-content">
     <q-card class="glass border-radius-all about-card q-pa-lg">
       <div class="about-overview">
         <div class="about-details">

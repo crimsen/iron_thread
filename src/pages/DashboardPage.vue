@@ -9,7 +9,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
 - Schnellzugriff-Buttons (FABs) zum Anlegen neuer Einträge
 -->
 <template>
-  <q-page class="q-pa-md page-content">
+  <q-page class="page-content">
     <!-- Willkommen -->
     <div class="q-mb-md">
       <h1 class="welcome-title q-my-none">{{ t('dashboard.welcome') }}</h1>
@@ -20,7 +20,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
     <div class="row q-col-gutter-md q-mb-lg">
       <div class="col-xs-12 col-sm-4">
         <q-card
-          class="glass glass-strong stat-card clickable"
+          class="glass glass-strong border-radius-all stat-card clickable"
           flat
           v-ripple
           role="button"
@@ -39,7 +39,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
       </div>
       <div class="col-xs-12 col-sm-4">
         <q-card
-          class="glass glass-strong stat-card clickable"
+          class="glass glass-strong border-radius-all stat-card clickable"
           flat
           v-ripple
           role="button"
@@ -58,7 +58,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
       </div>
       <div class="col-xs-12 col-sm-4">
         <q-card
-          class="glass glass-strong stat-card clickable"
+          class="glass glass-strong border-radius-all stat-card clickable"
           flat
           v-ripple
           role="button"

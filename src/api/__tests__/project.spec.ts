@@ -19,6 +19,7 @@ const sample: Project = {
   personId: null,
   name: 'Test Project',
   size: 2,
+  folderId: null,
   fabrics: [],
   patterns: [],
   fotoPaths: [],

@@ -123,6 +123,9 @@ pub struct ProjectDTO {
     #[sea_orm(skip)]
     #[serde(default)]
     pub fabric_costs: Vec<FabricCostDTO>,
+    /// Folder assignment (set/cleared via the move path, not the form save).
+    #[serde(default)]
+    pub folder_id: Option<String>,
 }
 
 impl From<ProjectDTO> for ActiveModel {
@@ -137,6 +140,7 @@ impl From<ProjectDTO> for ActiveModel {
             size: Set(value.size),
             notes: Set(value.notes.filter(|s| !s.trim().is_empty())),
             person_id: Set(value.person_id.filter(|s| !s.trim().is_empty())),
+            folder_id: NotSet,
         }
     }
 }
@@ -149,6 +153,7 @@ impl From<Model> for ProjectDTO {
             size: value.size,
             notes: value.notes,
             person_id: value.person_id,
+            folder_id: value.folder_id,
             ..Default::default()
         }
     }
@@ -375,12 +380,17 @@ pub(crate) struct ProjectSave {
 
 /// Kanonischer Hash der semantischen Felder eines Projekts.
 pub(crate) fn project_content_hash(model: &project::Model) -> String {
-    crate::sync::content_hash(&serde_json::json!({
+    let mut value = serde_json::json!({
         "name": model.name,
         "size": model.size,
         "notes": model.notes,
         "personId": model.person_id,
-    }))
+    });
+    crate::sync::insert_optional_fields(
+        &mut value,
+        [("folderId", model.folder_id.as_deref())],
+    );
+    crate::sync::content_hash(&value)
 }
 
 /// DB-Teil des Projekt-Speicherns, AppHandle-frei (in-memory testbar).
@@ -397,6 +407,7 @@ pub(crate) async fn apply_project<C: ConnectionTrait>(
         size: Set(input.size),
         notes: Set(input.notes.filter(|s| !s.trim().is_empty())),
         person_id: Set(input.person_id.filter(|s| !s.trim().is_empty())),
+        folder_id: NotSet,
     };
     let saved = if input.is_new {
         active.insert(db).await?
@@ -758,6 +769,7 @@ mod tests {
             new_foto_paths: vec!["/new.jpg".to_string()],
             total_costs: None,
             fabric_costs: vec![],
+            folder_id: None,
         };
 
         let json = serde_json::to_string(&project)
@@ -819,6 +831,7 @@ mod tests {
             size: None,
             notes: None,
             person_id: None,
+            folder_id: None,
         };
         let without = project_content_hash(&model);
         model.person_id = Some("pe1".to_string());

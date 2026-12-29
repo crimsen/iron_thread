@@ -1,6 +1,23 @@
 // English UI strings.
 
 export default {
+  folders: {
+    all: 'All',
+    navigation: 'Folder navigation',
+    create: 'New folder',
+    actions: 'Actions for {name}',
+    rename: 'Rename',
+    delete: 'Delete folder',
+    deleteConfirm: 'Delete “{name}”? A folder containing entries cannot be deleted.',
+    deleteFailed: 'Could not delete the folder. Check whether it still contains entries.',
+    name: 'Folder name',
+    nameRequired: 'Enter a folder name.',
+    moveEntry: 'Move to folder',
+    moveEntryNamed: 'Move {name} to folder',
+    noFolder: 'No folder',
+    onlyUnfiled: 'Without a folder',
+    folderPath: 'Folder',
+  },
   app: {
     name: 'Iron Thread',
     menu: 'Menu',
@@ -36,6 +53,9 @@ export default {
   },
 
   list: {
+    search: 'Search',
+    options: 'List options',
+    noResults: 'No results',
     view: {
       label: 'View',
       grid: 'Grid',
@@ -79,6 +99,7 @@ export default {
     persons: 'People',
     totalCosts: 'Total costs',
     sizes: 'Sizes',
+    categories: 'Categories',
     notes: 'Notes',
     patternSize: 'Size',
   },
@@ -321,6 +342,30 @@ export default {
     oneSize: 'One size',
     more: '+{count}',
   },
+  categories: {
+    axes: {
+      targetGroup: 'Target group',
+      garment: 'Garment',
+      sleeve: 'Sleeve',
+    },
+    values: {
+      children: 'Children',
+      adult: 'Adults',
+      top: 'Top',
+      dress: 'Dress',
+      trousers: 'Trousers',
+      skirt: 'Skirt',
+      coat: 'Coat',
+      accessory: 'Accessory',
+      sleeveless: 'Sleeveless',
+      short: 'Short sleeve',
+      long: 'Long sleeve',
+    },
+    custom: 'Custom',
+    customFor: 'Custom value for {axis}',
+    none: 'No categories',
+    filterAxis: 'Filter by {axis}',
+  },
 
   notesEditor: {
     heading: 'Heading',
@@ -411,6 +456,9 @@ export default {
 
   settings: {
     title: 'Settings',
+    listOptions: 'Lists',
+    foldersEnabled: 'Use folders',
+    rememberFilters: 'Remember filters',
     appearance: 'Appearance',
     theme: 'Theme',
     themeLight: 'Light',

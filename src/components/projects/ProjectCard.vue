@@ -34,6 +34,10 @@ Shows project details. A click (or Enter/Space) reports the project via
 
       <div class="col">
         <div class="row full-width justify-center">
+          <div class="col-12 q-px-sm q-py-xs row items-center">
+            <FolderPath scope="project" :folder-id="project.folderId" :enabled="settings.foldersEnabled" />
+            <FolderMoveAction scope="project" :id="project.id" :name="project.name" :enabled="settings.foldersEnabled" />
+          </div>
           <div class="col-6 q-px-sm q-py-xs">
             <q-input readonly :modelValue="project.name" :label="t('fields.name')" />
           </div>
@@ -77,6 +81,8 @@ import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { useSettingsStore } from 'src/stores/settingsStore';
 import { formatCurrency } from 'src/utils';
+import FolderPath from 'src/components/folders/FolderPath.vue';
+import FolderMoveAction from 'src/components/folders/FolderMoveAction.vue';
 
 const { t } = useI18n();
 const settings = useSettingsStore();

@@ -22,6 +22,8 @@ const sample: Pattern = {
   price: 12.5,
   projects: [],
   sizes: [],
+  categories: [],
+  folderId: null,
   filePaths: [],
   newFilePaths: [],
   mainFilePath: null,

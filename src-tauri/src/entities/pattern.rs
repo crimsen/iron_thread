@@ -41,6 +41,10 @@ pub struct Model {
     pub price: Option<f32>,
     pub sizes: Option<String>,
     pub notes: Option<String>,
+    /// JSON array of category tags (`[{ "axis", "value" }]`), like `sizes`.
+    pub categories: Option<String>,
+    /// Ordner-Zuordnung (#28); `NULL` = ohne Ordner.
+    pub folder_id: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -51,6 +55,8 @@ pub enum Column {
     Price,
     Sizes,
     Notes,
+    Categories,
+    FolderId,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -81,6 +87,8 @@ impl ColumnTrait for Column {
             Self::Price => ColumnType::Float.def().null(),
             Self::Sizes => ColumnType::Text.def().null(),
             Self::Notes => ColumnType::Text.def().null(),
+            Self::Categories => ColumnType::Text.def().null(),
+            Self::FolderId => ColumnType::String(StringLen::None).def().null(),
         }
     }
 }

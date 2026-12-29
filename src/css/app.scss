@@ -9,6 +9,7 @@
 // Design tokens (light)
 // ------------------------------------------------------------
 :root {
+  --it-folder-tree-width: 15rem;
   --it-bg-base: #f1eefb;
   --it-bg-grad-1: rgba(109, 77, 242, 0.14);
   --it-bg-grad-2: rgba(180, 85, 214, 0.1);
@@ -49,6 +50,34 @@
   --it-nav-active-text: #2f2170;
 
   --it-content-max: 1400px;
+}
+
+@media (min-width: 1440px) {
+  :root { --it-folder-tree-width: 17rem; }
+}
+
+@media (min-width: 1024px) {
+  .folder-list-content.folders-enabled {
+    display: grid;
+    grid-template-columns: var(--it-folder-tree-width) minmax(0, 1fr);
+    align-content: start;
+  }
+  .folder-list-content.folders-enabled > .folder-navigation {
+    display: contents;
+  }
+  .folder-list-content.folders-enabled > .folder-navigation > .folder-breadcrumb {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .folder-list-content.folders-enabled > .folder-navigation > .folder-tree {
+    grid-column: 1;
+    grid-row: 2 / span 20;
+    align-self: start;
+  }
+  .folder-list-content.folders-enabled > :not(.folder-navigation) {
+    grid-column: 2;
+    min-width: 0;
+  }
 }
 
 // ------------------------------------------------------------
@@ -386,6 +415,7 @@ $colors: (
 .q-card.glass {
   position: relative;
   overflow: hidden;
+  border-radius: var(--it-radius);
 
   .q-field--readonly {
     .q-field__control {
@@ -439,7 +469,7 @@ $colors: (
     overflow: hidden;
 
     box-shadow: var(--it-shadow-lg);
-    border-radius: var(--it-radius-lg);
+    border-radius: var(--it-radius);
     min-width: min(340px, calc(100vw - 48px));
     max-width: 95vw;
 
@@ -447,7 +477,7 @@ $colors: (
       flex: 0 0 auto;
       background: var(--it-surface-soft);
       border-bottom: 1px solid var(--it-border-soft);
-      border-radius: var(--it-radius-lg) var(--it-radius-lg) 0 0;
+      border-radius: var(--it-radius) var(--it-radius) 0 0;
       font-weight: 600;
       font-size: 1.1rem;
       color: var(--it-text);
@@ -692,10 +722,10 @@ body.q-safe-area-padding .q-layout--standard .q-drawer--top-padding .q-drawer__c
   width: 100%;
   max-width: var(--it-content-max);
   margin: 0 auto;
+  padding: 16px;
 }
 
-// Settings page: one column on phones, two balanced columns on desktop. The
-// page's own max-width lives in SettingsPage.vue.
+// Settings keeps its one-column phone layout and balanced desktop columns.
 @media (min-width: $breakpoint-md-min) {
   .settings-page {
     display: grid;

@@ -9,6 +9,7 @@ import { useKindOfFabricStore } from 'src/stores/kindOfFabricStore';
 import { usePatternStore } from 'src/stores/patternStore';
 import { useProjectStore } from 'src/stores/projectStore';
 import { usePersonStore } from 'src/stores/personStore';
+import { useFolderStore } from 'src/stores/folderStore';
 
 let unlisten: (() => void) | undefined;
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -50,6 +51,9 @@ async function refreshStores() {
       useProjectStore().loadProjects(true),
       usePersonStore().loadPersons(true),
       useKindOfFabricStore().loadKindOfFabrics(true),
+      ...(['fabric', 'pattern', 'project', 'person'] as const).map((scope) =>
+        useFolderStore().loadFolders(scope, true),
+      ),
     ]);
   } catch {
     // Sync refresh is best effort; store actions handle their own errors.

@@ -1,6 +1,6 @@
 <template>
   <q-card
-    class="glass person-card"
+    class="glass border-radius-all person-card"
     :class="{ 'selected-card': selected }"
     tabindex="0"
     role="button"
@@ -15,6 +15,10 @@
       <div class="col">
         <div class="text-subtitle1">{{ person.name || t('persons.unnamed') }}</div>
         <div class="text-caption text-muted">{{ summary }}</div>
+        <div class="row items-center">
+          <FolderPath scope="person" :folder-id="person.folderId" :enabled="settings.foldersEnabled" />
+          <FolderMoveAction scope="person" :id="person.id" :name="person.name || '—'" :enabled="settings.foldersEnabled" />
+        </div>
       </div></q-card-section
     ></q-card
   >
@@ -25,9 +29,13 @@ import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import type { Person } from 'src/types/extendedPerson';
 import { formatCentimeters } from './measurements';
+import { useSettingsStore } from 'src/stores/settingsStore';
+import FolderPath from 'src/components/folders/FolderPath.vue';
+import FolderMoveAction from 'src/components/folders/FolderMoveAction.vue';
 const props = defineProps<{ person: Person; selected?: boolean }>();
 defineEmits<{ activate: [id: string] }>();
 const { t, locale } = useI18n();
+const settings = useSettingsStore();
 const photo = computed(() =>
   props.person.fotoPreviewPath || props.person.fotoPath
     ? convertFileSrc(props.person.fotoPreviewPath || props.person.fotoPath!)

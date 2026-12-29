@@ -19,6 +19,7 @@ const sample: Person = {
   id: 'pe1',
   name: 'Anna',
   notes: null,
+  folderId: null,
   measurements: { height: 1.7 },
   fotoPath: null,
   fotoPreviewPath: null,

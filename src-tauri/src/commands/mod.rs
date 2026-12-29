@@ -3,6 +3,7 @@ pub mod debug_commands;
 pub mod fabric_commands;
 pub mod fabric_x_project_commands;
 pub mod file_commands;
+pub mod folder_commands;
 pub mod kind_of_fabric_commands;
 // Desktop "Save a copy" command; registered in `invoke_handler` in a follow-up
 // commit, so the (currently unreferenced) command is allowed to be dead code here.

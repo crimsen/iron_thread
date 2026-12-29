@@ -26,6 +26,7 @@ vi.mock('src/api/fabric', () => ({
         dateOfPurchase: null,
         fotoPath: null,
         newFotoPath: null,
+        folderId: null,
         projects: [],
       },
       {
@@ -41,6 +42,7 @@ vi.mock('src/api/fabric', () => ({
         dateOfPurchase: null,
         fotoPath: null,
         newFotoPath: null,
+        folderId: null,
         projects: [],
       },
     ] as Fabric[]),

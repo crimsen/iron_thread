@@ -29,10 +29,11 @@ describe('Pattern Models', () => {
   });
 
   it('schema enthält die Pattern-Formularfelder', () => {
-    expect(schema).toHaveLength(7);
+    expect(schema).toHaveLength(8);
     const keys = schema.map((f) => f.key);
     expect(keys).toContain('filePaths');
     expect(keys).toContain('sizes');
+    expect(keys).toContain('categories');
     expect(keys).toContain('notes');
     expect(keys).toContain('projects');
   });
