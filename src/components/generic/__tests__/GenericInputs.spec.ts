@@ -619,6 +619,30 @@ describe('GenericInputs.vue', () => {
   });
 
   // ═════════════════════════════════════════════════════════
+  // Geldfelder ohne Meterbezug – geweitete f32-Altwerte runden
+  // ═════════════════════════════════════════════════════════
+  describe('Gerundete Geldfelder', () => {
+    const moneySchema: FieldConfigProject[] = [
+      { key: 'totalCosts', label: 'fields.totalCosts', type: 'number' },
+      { key: 'price', label: 'fields.price', type: 'number' },
+    ];
+
+    it('zeigt geweitete Altwerte gerundet statt als 12.989999771118164', () => {
+      const wrapper = mount(GenericInputs, {
+        props: {
+          modelValue: { totalCosts: 12.989999771118164, price: 9.5 },
+          schema: moneySchema,
+        },
+        global: globalStubs,
+      });
+      const values = wrapper.findAll('.stub-model').map((e) => e.text());
+      expect(values).toContain('12.99');
+      expect(values).toContain('9.5');
+      expect(wrapper.text()).not.toContain('12.989999771118164');
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════
   // Größenfeld (SizeInput) – blockiert Speichern bei ungültiger Eingabe
   // ═════════════════════════════════════════════════════════
 

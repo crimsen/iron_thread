@@ -88,7 +88,10 @@
           </div>
           <div v-else-if="field.type == 'categories'" class="q-pa-sm">
             <div class="text-caption text-muted q-mb-xs">{{ t(field.label) }}</div>
-            <CategoryChips v-model="modelCopy[field.key]" :readonly="readonly || field.readonly === true" />
+            <CategoryChips
+              v-model="modelCopy[field.key]"
+              :readonly="readonly || field.readonly === true"
+            />
           </div>
           <!-- Rich-text notes (patterns and projects). -->
           <div v-else-if="field.type == 'notes'" class="q-pa-sm">
@@ -179,7 +182,11 @@
                     @update:model-value="(val) => onDateInput(field, val)"
                   >
                     <div class="row items-center justify-end">
-                      <q-btn v-close-popup class="glass-btn glass-bg-primary glass-text border-radius-all" :label="t('common.confirm')" />
+                      <q-btn
+                        v-close-popup
+                        class="glass-btn glass-bg-primary glass-text border-radius-all"
+                        :label="t('common.confirm')"
+                      />
                     </div>
                   </q-date>
                 </q-popup-proxy>
@@ -325,6 +332,11 @@ const inputValue = (field: { key: string }): string | number => {
     return value == null
       ? ''
       : Number(priceFromMeters(Number(value), settings.lengthUnit).toFixed(2));
+  }
+  // Other money fields must be rounded too: rows written by older builds hold the
+  // widened f32 value (e.g. 12.989999771118164), which would otherwise appear raw.
+  if (field.key === 'totalCosts' || field.key === 'price') {
+    return value == null ? '' : Number(Number(value).toFixed(2));
   }
   return (value ?? '') as string | number;
 };
