@@ -44,9 +44,9 @@
             </div>
           </div>
 
-          <!-- Metadaten -->
-          <div class="row full-width justify-center">
-            <div class="col-6 q-px-sm q-py-xs">
+          <!-- Metadaten: adaptives Gitter (1 Spalte bei schmaler Karte, sonst 2). -->
+          <div class="fabric-card-fields">
+            <div class="q-px-sm q-py-xs">
               <q-input
                 readonly
                 :modelValue="formatUnitValue(fabric.length, settings.lengthUnit)"
@@ -54,7 +54,7 @@
                 dense
               />
             </div>
-            <div class="col-6 q-px-sm q-py-xs">
+            <div class="q-px-sm q-py-xs">
               <q-input
                 readonly
                 :modelValue="formatUnitValue(fabric.width, settings.widthUnit)"
@@ -62,10 +62,10 @@
                 dense
               />
             </div>
-            <div class="col-6 q-px-sm q-py-xs">
+            <div class="q-px-sm q-py-xs">
               <q-input readonly :modelValue="fabric.producer" :label="t('fields.producer')" dense />
             </div>
-            <div class="col-6 q-px-sm q-py-xs">
+            <div class="q-px-sm q-py-xs">
               <q-input
                 readonly
                 :modelValue="kindOfFabric ? kindOfFabricName(kindOfFabric, t) : ''"
@@ -75,7 +75,7 @@
             </div>
 
             <!-- Verbrauch / Restbestand -->
-            <div class="col-6 q-px-sm q-py-xs">
+            <div class="q-px-sm q-py-xs">
               <q-input
                 readonly
                 :modelValue="formatUnitValue(usedLength, settings.lengthUnit)"
@@ -83,7 +83,7 @@
                 dense
               />
             </div>
-            <div class="col-6 q-px-sm q-py-xs">
+            <div class="q-px-sm q-py-xs">
               <q-input
                 readonly
                 :modelValue="formatUnitValue(remainingLength, settings.lengthUnit)"
@@ -106,7 +106,6 @@
           <!-- Chips -->
           <div class="row q-px-sm q-py-xs q-gutter-xs">
             <FolderPath scope="fabric" :folder-id="fabric.folderId" :enabled="settings.foldersEnabled" />
-            <FolderMoveAction scope="fabric" :id="fabric.id" :name="fabric.name || '—'" :enabled="settings.foldersEnabled" />
             <q-chip
               v-if="fabric.costs != null"
               size="sm"
@@ -149,9 +148,13 @@
         </div>
       </q-card-section>
 
-      <!-- Quick-Action: Foto anzeigen -->
-      <div v-if="fabric.fotoPath" class="row justify-end q-pa-xs q-gutter-xs">
+      <!-- Fußzeile: Aktionen rechts unten, Verschieben-Button in der Ecke. -->
+      <div
+        v-if="settings.foldersEnabled || fabric.fotoPath"
+        class="row items-center justify-end q-pa-xs q-gutter-xs"
+      >
         <q-btn
+          v-if="fabric.fotoPath"
           flat
           dense
           size="sm"
@@ -159,6 +162,12 @@
           color="primary"
           :label="t('fields.fotoPath')"
           @click.stop="activate"
+        />
+        <FolderMoveAction
+          scope="fabric"
+          :id="fabric.id"
+          :name="fabric.name || '—'"
+          :enabled="settings.foldersEnabled"
         />
       </div>
     </q-card>
@@ -234,10 +243,26 @@ const isLowStock = computed(() => {
 <style lang="scss" scoped>
 .fabric-card {
   height: 100%;
+  // Flex-Spalte: die Fußzeile bleibt am unteren Kartenrand, auch wenn die Karte
+  // (im Raster) höher gestreckt wird.
+  display: flex;
+  flex-direction: column;
+}
+.fabric-card > .q-card__section {
+  flex: 1 1 auto;
+}
+// Adaptives Feld-Gitter: eine Spalte, wenn die Karte schmal ist (dann volle
+// Breite, damit Labels/Werte nicht abgeschnitten werden), sonst zwei.
+.fabric-card-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+.fabric-card-fields > * {
+  min-width: 0;
 }
 .stock-low-card {
-  border: 2px solid orange !important;
-  box-shadow: 0 0 8px rgba(255, 165, 0, 0.5);
+  border: 2px solid var(--q-warning) !important;
+  box-shadow: 0 0 8px var(--q-warning);
 }
 // Ausgewählte Karte: Haarlinie + Fokusring (nicht nur Farbe).
 .selected-card {

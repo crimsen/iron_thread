@@ -3,7 +3,7 @@
     <div class="row no-wrap q-col-gutter-md">
       <!-- Liste: ohne Auswahl volle Breite, ab md mit Auswahl schmaler -->
       <div class="col">
-        <FabricsList :selected-id="selectedId" :split-view="splitView" @activate="onActivate" />
+        <FabricsList :selected-id="selectedId" @activate="onActivate" />
       </div>
 
       <!-- Detailpanel (nur ab md und nur bei Auswahl) -->

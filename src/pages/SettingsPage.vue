@@ -12,9 +12,10 @@
           <div class="field-caption q-mb-xs">{{ t('settings.theme') }}</div>
           <q-btn-toggle
             v-model="settings.theme"
+            dense
+            flat
             spread
             no-caps
-            unelevated
             toggle-color="primary"
             :options="themeOptions"
             @update:model-value="onThemeChange"
@@ -153,7 +154,6 @@
             :indeterminate="backupTotalBytes === 0"
             :value="backupTotalBytes === 0 ? undefined : backupCurrentBytes / backupTotalBytes"
             color="primary"
-            track-color="rgba(125,125,125,0.2)"
             rounded
           />
         </div>
@@ -180,7 +180,6 @@
             :indeterminate="restoreTotalBytes === 0"
             :value="restoreTotalBytes === 0 ? undefined : restoreCurrentBytes / restoreTotalBytes"
             color="primary"
-            track-color="rgba(125,125,125,0.2)"
             rounded
           />
         </div>
@@ -618,11 +617,6 @@ onUnmounted(() => {
   font-size: 1.6rem;
   font-weight: 700;
   color: var(--it-text);
-}
-.field-caption {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--it-text-muted);
 }
 .hidden-file-input {
   display: none;

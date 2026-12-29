@@ -1,15 +1,12 @@
 <template>
-  <div class="fullscreen bg-blue text-white text-center q-pa-md flex flex-center">
+  <div class="fullscreen text-center q-pa-md flex flex-center">
     <div>
       <div style="font-size: 30vh">404</div>
 
       <div class="text-h2" style="opacity: 0.4">{{ t('errors.notFoundText') }}</div>
 
       <q-btn
-        class="q-mt-xl"
-        color="white"
-        text-color="blue"
-        unelevated
+        class="glass-btn glass-bg-primary glass-text border-radius-all q-mt-xl"
         to="/"
         :label="t('errors.goHome')"
         no-caps

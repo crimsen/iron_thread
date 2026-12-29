@@ -2,7 +2,7 @@
   <q-page class="column page-content"
     ><div class="row no-wrap q-col-gutter-md">
       <div class="col">
-        <PersonsList :selected-id="selectedId" :split-view="splitView" @activate="activate" />
+        <PersonsList :selected-id="selectedId" @activate="activate" />
       </div>
       <div v-if="splitView" class="col-auto">
         <div class="detail-panel">

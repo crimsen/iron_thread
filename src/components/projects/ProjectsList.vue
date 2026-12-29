@@ -48,13 +48,11 @@
         <div class="text-muted">{{ t('list.noResults') }}</div>
       </div>
 
-      <!-- Projekt-Karten im Raster. Im Split-View (Detailpanel offen) schmaler:
-           1 Spalte ab md, 2 ab lg. -->
-      <div v-else-if="settings.projectView === 'grid'" class="row q-col-gutter-sm q-pa-sm">
+      <!-- Projekt-Karten im Raster (`card-grid`, auto-fill). -->
+      <div v-else-if="settings.projectView === 'grid'" class="card-grid q-pa-sm">
         <div
           v-for="project in filteredProjects"
           :key="project.id"
-          :class="splitView ? 'col-12 col-lg-6' : 'col-xs-12 col-sm-6 col-md-4 col-lg-3'"
         >
           <ProjectCard
             :project="project"
@@ -138,7 +136,7 @@ const filteredProjects = computed(() => {
   );
 });
 
-defineProps<{ selectedId?: string | null; splitView?: boolean }>();
+defineProps<{ selectedId?: string | null }>();
 const emits = defineEmits<{ activate: [id: string] }>();
 
 /** Fokus-Navigation zwischen den Karten mit ↑/↓ (DOM-Reihenfolge). */
@@ -175,9 +173,6 @@ onBeforeMount(async () => {
   font-size: 1.05rem;
   font-weight: 600;
   color: var(--it-text);
-}
-.text-muted {
-  color: var(--it-text-muted);
 }
 /* Ausgewählte Listenzeile: gleiche Markierung wie die Karte, zeilentauglich. */
 .selected-card {

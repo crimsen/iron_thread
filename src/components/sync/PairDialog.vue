@@ -6,8 +6,8 @@
         <q-btn flat round icon="close" :aria-label="t('common.close')" @click="open = false" />
       </q-card-section>
       <q-card-section v-if="step === 'choose'" class="column q-gutter-sm q-pt-none">
-        <q-btn outline no-caps icon="qr_code_2" :label="t('settings.pairing.showQr')" @click="showQr" />
-        <q-btn outline no-caps icon="photo_camera" :label="t('settings.pairing.scanQr')" @click="scanQr" />
+        <q-btn class="glass-btn glass-text border-radius-all" no-caps icon="qr_code_2" :label="t('settings.pairing.showQr')" @click="showQr" />
+        <q-btn class="glass-btn glass-text border-radius-all" no-caps icon="photo_camera" :label="t('settings.pairing.scanQr')" @click="scanQr" />
       </q-card-section>
       <q-card-section v-else class="column items-center q-gutter-md q-pt-none">
         <div v-if="busy" role="status" class="row items-center q-gutter-sm">
@@ -18,7 +18,7 @@
           <div class="text-subtitle1 text-weight-medium">{{ t('settings.pairing.pairedTitle', { name: pairingName }) }}</div>
           <div class="pair-sas" :aria-label="t('settings.pairing.sasLabel', { sas: pairingCompleted.sas.replace(/\D/g, '').split('').join(' ') })">{{ pairingCompleted.sas.replace(/\D/g, '') }}</div>
           <div class="field-caption">{{ t('settings.pairing.pairedSasHint') }}</div>
-          <q-btn color="primary" no-caps :label="t('settings.pairing.confirmCode')" @click="confirmPairing" />
+          <q-btn class="glass-btn glass-bg-primary glass-text border-radius-all" no-caps :label="t('settings.pairing.confirmCode')" @click="confirmPairing" />
         </template>
         <template v-else-if="qrImage">
           <div class="pair-qr-frame">
@@ -28,10 +28,10 @@
             <img class="pair-qr" :src="qrImage" :alt="t('settings.pairing.qrAlt')" />
           </div>
           <div class="field-caption">{{ t('settings.pairing.scanHint') }}</div>
-          <q-btn flat no-caps :label="t('settings.pairing.done')" @click="finish" />
+          <q-btn class="glass-btn glass-text border-radius-all" no-caps :label="t('settings.pairing.done')" @click="finish" />
         </template>
         <div v-if="message" role="status" class="field-caption">{{ message }}</div>
-        <q-btn v-if="step === 'scan' && !busy" flat no-caps :label="t('common.cancel')" @click="step = 'choose'" />
+        <q-btn v-if="step === 'scan' && !busy" class="glass-btn glass-text border-radius-all" no-caps :label="t('common.cancel')" @click="step = 'choose'" />
       </q-card-section>
     </q-card>
   </q-dialog>

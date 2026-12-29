@@ -76,13 +76,11 @@ Loads patterns from the store and renders them as PatternCard components.
         <div class="text-muted">{{ t('list.noResults') }}</div>
       </div>
 
-      <!-- Pattern-Karten im Raster. Im Split-View (Detailpanel offen) schmaler:
-           1 Spalte ab md, 2 ab lg. -->
-      <div v-else-if="settings.patternView === 'grid'" class="row q-col-gutter-sm q-pa-sm">
+      <!-- Pattern-Karten im Raster (`card-grid`, auto-fill). -->
+      <div v-else-if="settings.patternView === 'grid'" class="card-grid q-pa-sm">
         <div
           v-for="pattern in filteredPatterns"
           :key="pattern.id"
-          :class="splitView ? 'col-12 col-lg-6' : 'col-xs-12 col-sm-6 col-md-4 col-lg-3'"
         >
           <PatternCard
             :pattern="pattern"
@@ -204,7 +202,7 @@ const filteredPatterns = computed(() => {
   });
 });
 
-defineProps<{ selectedId?: string | null; splitView?: boolean }>();
+defineProps<{ selectedId?: string | null }>();
 const emits = defineEmits<{ activate: [id: string] }>();
 
 /** Fokus-Navigation zwischen den Karten mit ↑/↓ (DOM-Reihenfolge). */
@@ -235,9 +233,6 @@ onBeforeMount(async () => {
   font-size: 1.05rem;
   font-weight: 600;
   color: var(--it-text);
-}
-.text-muted {
-  color: var(--it-text-muted);
 }
 /* Ausgewählte Listenzeile: gleiche Markierung wie die Karte, zeilentauglich. */
 .selected-card {

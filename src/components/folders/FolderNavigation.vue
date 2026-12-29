@@ -33,6 +33,15 @@
     <div v-if="$q.screen.gt.sm" class="folder-tree glass border-radius-all q-pa-sm">
       <q-list dense>
         <q-item
+          clickable
+          :active="currentFolderId === null"
+          active-class="folder-active"
+          @click="currentFolderId = null"
+        >
+          <q-item-section avatar><q-icon name="folder_open" size="18px" /></q-item-section>
+          <q-item-section>{{ t('folders.all') }}</q-item-section>
+        </q-item>
+        <q-item
           v-for="folder in treeFolders"
           :key="folder.id"
           clickable
@@ -220,7 +229,6 @@ onBeforeMount(() => {
 <style scoped>
 .folder-active { color: var(--it-nav-active-text); background: var(--it-surface-strong); }
 .folder-crumbs { min-width: 0; overflow-x: auto; }
-.text-muted { color: var(--it-text-muted); }
 .folder-navigation { min-width: 0; }
 .folder-breadcrumb { min-width: 0; }
 </style>

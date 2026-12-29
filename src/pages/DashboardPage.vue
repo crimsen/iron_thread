@@ -585,7 +585,7 @@ const cancelAddProject = () => projectCancel(undefined, showAddProjectDialog);
   }
 }
 .stat-icon {
-  filter: drop-shadow(0 2px 6px rgba(109, 77, 242, 0.25));
+  filter: drop-shadow(0 2px 6px var(--it-nav-active-bg));
 }
 .stat-number {
   font-size: 2rem;
@@ -614,10 +614,6 @@ const cancelAddProject = () => projectCancel(undefined, showAddProjectDialog);
   padding-bottom: 6px;
 }
 
-.text-muted {
-  color: var(--it-text-muted);
-}
-
 .recent-list .recent-item,
 .low-stock-item {
   border-radius: var(--it-radius-sm);
@@ -629,7 +625,7 @@ const cancelAddProject = () => projectCancel(undefined, showAddProjectDialog);
 }
 .thumbnail-avatar {
   overflow: hidden;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--it-shadow-sm);
 }
 .thumbnail-img {
   width: 100%;

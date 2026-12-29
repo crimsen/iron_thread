@@ -9,9 +9,9 @@
     - Opening the PDF in the system's default application
   -->
   <q-dialog v-model="internalVisible" maximized persistent>
-    <q-card class="bg-grey-9 column">
+    <q-card class="glass column">
       <!-- Toolbar -->
-      <q-toolbar class="bg-primary text-white q-px-md">
+      <q-toolbar class="glass-bg-primary glass-text q-px-md">
         <q-btn flat dense icon="close" @click="close" />
         <q-toolbar-title class="text-body2 text-center ellipsis">
           {{ fileName }}
@@ -34,7 +34,7 @@
         <div v-else-if="error" class="column items-center text-negative">
           <q-icon name="warning" size="48px" />
           <div class="q-mt-sm text-caption">{{ t('patterns.failedPdf') }}</div>
-          <q-btn flat dense :label="t('common.retry')" @click="reload" class="q-mt-sm" />
+          <q-btn class="glass-btn glass-text border-radius-all q-mt-sm" :label="t('common.retry')" @click="reload" />
         </div>
 
         <!-- PDF embed viewer -->

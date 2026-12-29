@@ -5,8 +5,10 @@
       <q-btn-toggle
         v-model="side"
         class="view-toggle"
+        dense
+        flat
         no-caps
-        rounded
+        toggle-color="primary"
         :options="[
           { value: 'front', label: t('persons.front') },
           { value: 'back', label: t('persons.back') },

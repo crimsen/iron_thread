@@ -179,7 +179,7 @@
                     @update:model-value="(val) => onDateInput(field, val)"
                   >
                     <div class="row items-center justify-end">
-                      <q-btn v-close-popup flat color="primary" :label="t('common.confirm')" />
+                      <q-btn v-close-popup class="glass-btn glass-bg-primary glass-text border-radius-all" :label="t('common.confirm')" />
                     </div>
                   </q-date>
                 </q-popup-proxy>

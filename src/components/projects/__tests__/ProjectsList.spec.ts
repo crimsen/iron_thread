@@ -208,21 +208,11 @@ describe('ProjectsList.vue', () => {
     expect(selected[0]!.text()).toContain('Projekt B');
   });
 
-  it('nutzt ohne Split-View das urspruengliche Raster', async () => {
+  it('rendert die Karten in einem Raster mit lesbarer Mindestbreite', async () => {
     mockGetAll.mockResolvedValue(sampleProjects);
     const wrapper = await mountAndWait();
 
-    expect(wrapper.find('.col-md-4').exists()).toBe(true);
-  });
-
-  it('schaltet im Split-View auf col-12 col-lg-6', async () => {
-    mockGetAll.mockResolvedValue(sampleProjects);
-    const wrapper = await mountAndWait();
-
-    await wrapper.setProps({ splitView: true });
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.find('.col-12.col-lg-6').exists()).toBe(true);
+    expect(wrapper.find('.card-grid').exists()).toBe(true);
   });
 
   // ─── Ansicht-Umschalter: Raster ↔ Liste ─────────────────────
@@ -231,7 +221,7 @@ describe('ProjectsList.vue', () => {
     mockGetAll.mockResolvedValue(sampleProjects);
     const wrapper = await mountAndWait();
 
-    expect(wrapper.find('.col-md-4').exists()).toBe(true);
+    expect(wrapper.find('.card-grid').exists()).toBe(true);
     expect(wrapper.find('.stub-list').exists()).toBe(false);
   });
 
@@ -243,7 +233,7 @@ describe('ProjectsList.vue', () => {
     await wrapper.vm.$nextTick();
 
     expect(wrapper.find('.stub-list').exists()).toBe(true);
-    expect(wrapper.find('.col-md-4').exists()).toBe(false);
+    expect(wrapper.find('.card-grid').exists()).toBe(false);
     expect(useSettingsStore().projectView).toBe('list');
   });
 

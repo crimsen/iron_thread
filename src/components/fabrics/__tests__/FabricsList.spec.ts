@@ -248,22 +248,13 @@ describe('FabricsList.vue', () => {
     expect(wrapper.find('.selected-card').exists()).toBe(true);
   });
 
-  it('nutzt ohne Split-View das urspruengliche Raster', async () => {
+  it('rendert die Karten in einem Raster mit lesbarer Mindestbreite', async () => {
     vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
 
     const wrapper = mount(FabricsList, { global: globalStubs });
     await flushPromises();
 
-    expect(wrapper.find('.col-md-4').exists()).toBe(true);
-  });
-
-  it('schaltet im Split-View auf col-12 col-lg-6', async () => {
-    vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
-
-    const wrapper = mount(FabricsList, { props: { splitView: true }, global: globalStubs });
-    await flushPromises();
-
-    expect(wrapper.find('.col-12.col-lg-6').exists()).toBe(true);
+    expect(wrapper.find('.card-grid').exists()).toBe(true);
   });
 
   // ─── Ansicht-Umschalter: Raster ↔ Liste ─────────────────────
@@ -274,7 +265,7 @@ describe('FabricsList.vue', () => {
     const wrapper = mount(FabricsList, { global: globalStubs });
     await flushPromises();
 
-    expect(wrapper.find('.col-md-4').exists()).toBe(true);
+    expect(wrapper.find('.card-grid').exists()).toBe(true);
     expect(wrapper.find('.stub-list').exists()).toBe(false);
   });
 
@@ -288,7 +279,7 @@ describe('FabricsList.vue', () => {
     await wrapper.vm.$nextTick();
 
     expect(wrapper.find('.stub-list').exists()).toBe(true);
-    expect(wrapper.find('.col-md-4').exists()).toBe(false);
+    expect(wrapper.find('.card-grid').exists()).toBe(false);
     expect(useSettingsStore().fabricView).toBe('list');
   });
 

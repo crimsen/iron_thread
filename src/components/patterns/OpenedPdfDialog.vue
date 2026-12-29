@@ -275,9 +275,3 @@ const onDialogUpdate = (value: boolean) => {
   if (!value && !attaching.value && visible.value) cancel();
 };
 </script>
-
-<style scoped>
-.text-muted {
-  color: var(--it-text-muted);
-}
-</style>

@@ -42,7 +42,6 @@ preview action must not trigger selection.
         <div class="pattern-card-fields">
           <div class="q-px-sm q-py-xs">
             <FolderPath scope="pattern" :folder-id="pattern.folderId" :enabled="settings.foldersEnabled" />
-            <FolderMoveAction scope="pattern" :id="pattern.id" :name="pattern.name || '—'" :enabled="settings.foldersEnabled" />
             <q-input readonly :modelValue="pattern.name || '—'" :label="t('fields.name')" />
             <div v-if="pattern.sizes && pattern.sizes.length > 0" class="q-mt-xs">
               <div class="text-caption text-muted">{{ t('fields.sizes') }}</div>
@@ -75,12 +74,13 @@ preview action must not trigger selection.
       </div>
     </q-card-section>
 
-    <!-- Quick action: preview PDF (must not select the card) -->
+    <!-- Fußzeile: Aktionen rechts unten, Verschieben-Button in der Ecke. -->
     <div
-      v-if="pattern.filePaths && pattern.filePaths.length > 0"
-      class="row justify-end q-pa-xs q-gutter-xs"
+      v-if="settings.foldersEnabled || (pattern.filePaths && pattern.filePaths.length > 0)"
+      class="row items-center justify-end q-pa-xs q-gutter-xs"
     >
       <q-btn
+        v-if="pattern.filePaths && pattern.filePaths.length > 0"
         flat
         dense
         size="sm"
@@ -88,6 +88,12 @@ preview action must not trigger selection.
         color="primary"
         :label="t('fabrics.preview')"
         @click.stop="openPdfPreview(pattern.filePaths[0] as string)"
+      />
+      <FolderMoveAction
+        scope="pattern"
+        :id="pattern.id"
+        :name="pattern.name || '—'"
+        :enabled="settings.foldersEnabled"
       />
     </div>
   </q-card>
@@ -152,6 +158,12 @@ onMounted(async () => {
 <style lang="scss" scoped>
 .card-fill {
   height: 100%;
+  // Flex-Spalte: die Fußzeile bleibt unten, auch wenn die Karte gestreckt wird.
+  display: flex;
+  flex-direction: column;
+}
+.card-fill > .q-card__section {
+  flex: 1 1 auto;
 }
 // Ausgewählte Karte: Haarlinie + Fokusring (nicht nur Farbe).
 .selected-card {

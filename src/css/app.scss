@@ -50,6 +50,9 @@
   --it-nav-active-text: #2f2170;
 
   --it-content-max: 1400px;
+
+  --it-shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.08);
+  --it-scrim: rgba(226, 232, 240, 0.55);
 }
 
 @media (min-width: 1440px) {
@@ -109,6 +112,9 @@ body.body--dark {
 
   --it-nav-active-bg: rgba(150, 120, 255, 0.26);
   --it-nav-active-text: #e6ddff;
+
+  --it-shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.4);
+  --it-scrim: rgba(8, 7, 26, 0.6);
 }
 
 // ------------------------------------------------------------
@@ -723,6 +729,31 @@ body.q-safe-area-padding .q-layout--standard .q-drawer--top-padding .q-drawer__c
   max-width: var(--it-content-max);
   margin: 0 auto;
   padding: 16px;
+}
+
+// Card grids (fabrics/patterns/projects/persons): auto-fill columns with a
+// readable minimum width, so cards never get too narrow once the drawer and the
+// folder-tree column take their space. Replaces the fixed `col-*` counts.
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
+}
+
+// Die Karte (mit `height: 100%`) füllt so die gestreckte Grid-Zeile, damit alle
+// Karten einer Zeile gleich hoch sind.
+.card-grid > * {
+  display: flex;
+}
+
+.text-muted {
+  color: var(--it-text-muted);
+}
+
+.field-caption {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--it-text-muted);
 }
 
 // Settings keeps its one-column phone layout and balanced desktop columns.

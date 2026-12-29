@@ -3,11 +3,10 @@
     <q-card-section class="row items-center justify-between q-gutter-sm">
       <div class="text-subtitle1 text-weight-bold">{{ t('settings.pairedDevices.title') }}</div>
       <q-btn
+        class="glass-btn glass-bg-primary glass-text border-radius-all"
         :label="t('common.add')"
         icon="add"
         no-caps
-        unelevated
-        color="primary"
         :disable="loading"
         @click="dialogOpen = true"
       />
@@ -42,7 +41,7 @@
             </div>
             <div class="device-actions row items-center q-gutter-xs">
               <q-btn
-                flat
+                class="glass-btn glass-text border-radius-all"
                 no-caps
                 icon="sync"
                  :label="syncActionLabel(device.deviceId)"
@@ -91,11 +90,10 @@
         </q-card-section>
         <q-card-section>{{ t('settings.pairedDevices.removePrompt', { name: removeTarget ? deviceTitle(removeTarget) : '' }) }}</q-card-section>
         <q-card-actions align="right">
-          <q-btn flat no-caps :label="t('common.cancel')" @click="confirmOpen = false" />
+          <q-btn class="glass-btn glass-text border-radius-all" no-caps :label="t('common.cancel')" @click="confirmOpen = false" />
           <q-btn
+            class="glass-btn glass-bg-negative glass-text border-radius-all"
             no-caps
-            unelevated
-            color="negative"
             :label="t('settings.pairedDevices.remove')"
             :loading="removing"
             @click="removeDevice"
@@ -111,8 +109,8 @@
           <q-input v-model="renameValue" outlined dense autofocus :aria-label="t('settings.pairedDevices.renameTitle')" />
         </q-card-section>
         <q-card-actions align="right">
-          <q-btn flat no-caps :label="t('common.cancel')" @click="renameOpen = false" />
-          <q-btn no-caps unelevated color="primary" :label="t('common.save')" :loading="renaming" @click="saveDeviceName" />
+          <q-btn class="glass-btn glass-text border-radius-all" no-caps :label="t('common.cancel')" @click="renameOpen = false" />
+          <q-btn class="glass-btn glass-bg-primary glass-text border-radius-all" no-caps :label="t('common.save')" :loading="renaming" @click="saveDeviceName" />
         </q-card-actions>
       </q-card>
     </q-dialog>

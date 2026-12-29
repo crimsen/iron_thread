@@ -26,11 +26,10 @@
       <div v-else-if="filteredPersons.length === 0" class="empty-state text-center q-pa-xl">
         <div class="text-muted">{{ t('list.noResults') }}</div>
       </div>
-      <div v-else class="row q-col-gutter-sm q-pa-sm">
+      <div v-else class="card-grid q-pa-sm">
         <div
           v-for="person in filteredPersons"
           :key="person.id"
-          :class="splitView ? 'col-12 col-lg-6' : 'col-12 col-sm-6 col-md-4 col-lg-3'"
         >
           <PersonCard
             :person="person"
@@ -53,7 +52,7 @@ import FolderNavigation from 'src/components/folders/FolderNavigation.vue';
 import { useSettingsStore } from 'src/stores/settingsStore';
 import { moveCardFocus } from 'src/utils/shortcuts';
 import { useListFilters } from 'src/composables/useListFilters';
-const props = defineProps<{ selectedId?: string | null; splitView?: boolean }>();
+const props = defineProps<{ selectedId?: string | null }>();
 defineEmits<{ activate: [id: string] }>();
 const { t } = useI18n();
 const store = usePersonStore();

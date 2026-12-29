@@ -36,12 +36,13 @@ Shows project details. A click (or Enter/Space) reports the project via
         <div class="row full-width justify-center">
           <div class="col-12 q-px-sm q-py-xs row items-center">
             <FolderPath scope="project" :folder-id="project.folderId" :enabled="settings.foldersEnabled" />
-            <FolderMoveAction scope="project" :id="project.id" :name="project.name" :enabled="settings.foldersEnabled" />
           </div>
-          <div class="col-6 q-px-sm q-py-xs">
+        </div>
+        <div class="project-card-fields">
+          <div class="q-px-sm q-py-xs">
             <q-input readonly :modelValue="project.name" :label="t('fields.name')" />
           </div>
-          <div class="col-6 q-px-sm q-py-xs">
+          <div class="q-px-sm q-py-xs">
             <q-input readonly :modelValue="project.size" :label="t('fields.size')" />
           </div>
         </div>
@@ -64,6 +65,10 @@ Shows project details. A click (or Enter/Space) reports the project via
         </div>
       </div>
     </q-card-section>
+    <!-- Fußzeile: Verschieben-Button rechts unten. -->
+    <div v-if="settings.foldersEnabled" class="row items-center justify-end q-pa-xs">
+      <FolderMoveAction scope="project" :id="project.id" :name="project.name" :enabled="settings.foldersEnabled" />
+    </div>
   </q-card>
 </template>
 
@@ -106,6 +111,20 @@ const allPhotos = computed(() => {
 <style lang="scss" scoped>
 .card-fill {
   height: 100%;
+  // Flex-Spalte: die Fußzeile bleibt unten, auch wenn die Karte gestreckt wird.
+  display: flex;
+  flex-direction: column;
+}
+.card-fill > .q-card__section {
+  flex: 1 1 auto;
+}
+// Adaptives Feld-Gitter: eine Spalte bei schmaler Karte, sonst zwei.
+.project-card-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+.project-card-fields > * {
+  min-width: 0;
 }
 // Ausgewählte Karte: Haarlinie + Fokusring (nicht nur Farbe).
 .selected-card {

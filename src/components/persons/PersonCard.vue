@@ -17,10 +17,14 @@
         <div class="text-caption text-muted">{{ summary }}</div>
         <div class="row items-center">
           <FolderPath scope="person" :folder-id="person.folderId" :enabled="settings.foldersEnabled" />
-          <FolderMoveAction scope="person" :id="person.id" :name="person.name || '—'" :enabled="settings.foldersEnabled" />
         </div>
       </div></q-card-section
-    ></q-card
+    >
+    <!-- Fußzeile: Verschieben-Button rechts unten. -->
+    <div v-if="settings.foldersEnabled" class="row items-center justify-end q-pa-xs">
+      <FolderMoveAction scope="person" :id="person.id" :name="person.name || '—'" :enabled="settings.foldersEnabled" />
+    </div>
+  </q-card
   >
 </template>
 <script setup lang="ts">
@@ -56,9 +60,15 @@ const summary = computed(
 .person-card {
   height: 100%;
   cursor: pointer;
+  /* Flex-Spalte: die Fußzeile bleibt unten, auch wenn die Karte gestreckt wird. */
+  display: flex;
+  flex-direction: column;
   transition:
     background-color 0.15s,
     border-color 0.15s;
+}
+.person-card > .q-card__section {
+  flex: 1 1 auto;
 }
 .person-card:focus-visible {
   outline: 2px solid var(--q-primary);

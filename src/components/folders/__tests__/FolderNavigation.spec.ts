@@ -83,4 +83,23 @@ describe('FolderNavigation selection after reload', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([[root.id]]);
     wrapper.unmount();
   });
+
+  it('offers a root entry in the tree that returns to the top level', async () => {
+    const store = useFolderStore();
+    await store.loadFolders('knowledge', true);
+    const wrapper = mount(FolderNavigation, {
+      props: { scope: 'knowledge', enabled: true, modelValue: leaf.id },
+      global: {
+        mocks: { $q: { screen: { gt: { sm: true }, lt: { md: false } } } },
+        stubs: { ...stubs, 'q-item': { template: '<div class="stub-item"><slot /></div>' } },
+        directives: { ClosePopup: {} },
+      },
+    });
+    await flushPromises();
+    const rootItem = wrapper.find('.folder-tree .stub-item');
+    expect(rootItem.text()).toContain('Alle');
+    await rootItem.trigger('click');
+    expect(wrapper.emitted('update:modelValue')).toContainEqual([null]);
+    wrapper.unmount();
+  });
 });

@@ -14,11 +14,11 @@
         </template>
       </q-card-section>
       <q-card-actions align="right">
-        <q-btn v-if="pairedDevice" flat no-caps :label="t('settings.pairing.confirmCode')" @click="confirmCode" />
+        <q-btn v-if="pairedDevice" class="glass-btn glass-bg-primary glass-text border-radius-all" no-caps :label="t('settings.pairing.confirmCode')" @click="confirmCode" />
         <template v-else>
-          <q-btn flat :label="t('common.cancel')" :disable="busy" @click="discard" />
+          <q-btn class="glass-btn glass-text border-radius-all" :label="t('common.cancel')" :disable="busy" @click="discard" />
           <q-btn
-            class="glass-btn glass-bg-primary glass-text"
+            class="glass-btn glass-bg-primary glass-text border-radius-all"
             :label="t('settings.pairing.confirm')"
             no-caps
             :loading="busy"

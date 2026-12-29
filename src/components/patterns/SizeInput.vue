@@ -23,6 +23,7 @@ Read-only mode shows all sizes as chips (labels + range-expanded), no controls.
         v-model="mode"
         dense
         flat
+        no-caps
         toggle-color="primary"
         :options="[
           { value: 'chips', label: t('sizes.mode.chips') },
