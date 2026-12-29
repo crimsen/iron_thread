@@ -42,7 +42,7 @@ pub struct ProjectArrayWithLength {
     pub project_id: String,
     #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
     #[serde(default)]
-    pub length: Option<f32>,
+    pub length: Option<f64>,
 }
 
 #[serde_as]
@@ -55,17 +55,17 @@ pub struct FabricDTO {
     pub name: Option<String>,
     #[serde_as(as = "PickFirst<(_,NoneAsEmptyString)>")]
     #[serde(default)]
-    pub length: Option<f32>,
+    pub length: Option<f64>,
     #[serde_as(as = "PickFirst<(_,NoneAsEmptyString)>")]
     #[serde(default)]
-    pub width: Option<f32>,
+    pub width: Option<f64>,
     #[serde_as(as = "PickFirst<(_,NoneAsEmptyString)>")]
     #[serde(default)]
-    pub costs: Option<f32>,
+    pub costs: Option<f64>,
     /// Total amount paid for the fabric (currency).
     #[serde_as(as = "PickFirst<(_,NoneAsEmptyString)>")]
     #[serde(default)]
-    pub total_costs: Option<f32>,
+    pub total_costs: Option<f64>,
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     #[sea_orm(skip)]
@@ -317,17 +317,17 @@ pub(crate) struct FabricSave {
     pub id: String,
     pub is_new: bool,
     pub name: Option<String>,
-    pub length: Option<f32>,
-    pub width: Option<f32>,
-    pub costs: Option<f32>,
-    pub total_costs: Option<f32>,
+    pub length: Option<f64>,
+    pub width: Option<f64>,
+    pub costs: Option<f64>,
+    pub total_costs: Option<f64>,
     pub producer: Option<String>,
     pub kind_of_fabric_id: Option<String>,
     pub date_of_purchase: Option<Date>,
     pub hidden: bool,
     pub new_photo: Option<String>,
     pub preview: Option<String>,
-    pub projects: Vec<(String, Option<f32>)>,
+    pub projects: Vec<(String, Option<f64>)>,
 }
 
 /// Kanonischer Hash der semantischen Felder eines Stoffes (ohne Version/Zeit).

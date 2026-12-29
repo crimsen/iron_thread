@@ -38,7 +38,7 @@ pub struct Model {
     pub id: String,
     pub name: Option<String>,
     pub designer: Option<String>,
-    pub price: Option<f32>,
+    pub price: Option<f64>,
     pub sizes: Option<String>,
     pub notes: Option<String>,
     /// JSON array of category tags (`[{ "axis", "value" }]`), like `sizes`.
@@ -84,7 +84,7 @@ impl ColumnTrait for Column {
             Self::Id => ColumnType::String(StringLen::None).def(),
             Self::Name => ColumnType::String(StringLen::None).def().null(),
             Self::Designer => ColumnType::String(StringLen::None).def().null(),
-            Self::Price => ColumnType::Float.def().null(),
+            Self::Price => ColumnType::Double.def().null(),
             Self::Sizes => ColumnType::Text.def().null(),
             Self::Notes => ColumnType::Text.def().null(),
             Self::Categories => ColumnType::Text.def().null(),

@@ -192,7 +192,7 @@ pub struct PatternDTO {
     pub designer: Option<String>,
     #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
     #[serde(default)]
-    pub price: Option<f32>,
+    pub price: Option<f64>,
     #[sea_orm(skip)]
     #[serde_as(as = "DefaultOnError")]
     #[serde(default)]
@@ -525,7 +525,7 @@ pub(crate) struct PatternSave {
     pub existed: bool,
     pub name: Option<String>,
     pub designer: Option<String>,
-    pub price: Option<f32>,
+    pub price: Option<f64>,
     pub sizes: Vec<SizeSpec>,
     pub categories: Vec<CategoryTag>,
     pub notes: Option<String>,

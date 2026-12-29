@@ -43,7 +43,7 @@ pub struct FabricsArrayWithLength {
     pub fabric_id: String,
     #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
     #[serde(default)]
-    pub length: Option<f32>,
+    pub length: Option<f64>,
 }
 
 /// Cost breakdown for a single fabric in a project.
@@ -56,11 +56,11 @@ pub struct FabricCostDTO {
     /// Downscaled preview path of the fabric photo (for thumbnails).
     pub foto_preview_path: Option<String>,
     /// Price per unit (e.g., per meter)
-    pub price_per_unit: Option<f32>,
+    pub price_per_unit: Option<f64>,
     /// How much was used (from fabric_x_project)
-    pub length_used: Option<f32>,
+    pub length_used: Option<f64>,
     /// Calculated: price_per_unit * length_used
-    pub cost: Option<f32>,
+    pub cost: Option<f64>,
 }
 
 /// A pattern linked to a project, with the size chosen for that pattern.
@@ -119,7 +119,7 @@ pub struct ProjectDTO {
     pub new_foto_paths: Vec<String>,
     #[sea_orm(skip)]
     #[serde(default)]
-    pub total_costs: Option<f32>,
+    pub total_costs: Option<f64>,
     #[sea_orm(skip)]
     #[serde(default)]
     pub fabric_costs: Vec<FabricCostDTO>,
@@ -163,7 +163,7 @@ impl ProjectDTO {
     /// Calculate cost for a single fabric based on price and used length.
     fn calculate_fabric_cost(
         fabric_model: &fabric::Model,
-        used_length: Option<f32>,
+        used_length: Option<f64>,
     ) -> FabricCostDTO {
         let cost = match (fabric_model.costs, used_length) {
             (Some(price), Some(len)) => Some(price * len),
@@ -208,7 +208,7 @@ impl ProjectDTO {
                 )
                 .all(db)
                 .await?;
-        let mut total: f32 = 0.0;
+        let mut total: f64 = 0.0;
         for rel in &fxp_relations {
             let fab_opt = crate::entities::prelude::Fabric::find_by_id(
                 rel.fabric_id.clone(),
@@ -373,7 +373,7 @@ pub(crate) struct ProjectSave {
     pub new_photos: Vec<(String, Option<String>)>,
     pub keep_photos: Vec<String>,
     /// (fabric_id, Länge)
-    pub fabrics: Vec<(String, Option<f32>)>,
+    pub fabrics: Vec<(String, Option<f64>)>,
     /// (pattern_id, Größe)
     pub patterns: Vec<(String, Option<String>)>,
 }

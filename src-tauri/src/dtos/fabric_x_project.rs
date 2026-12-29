@@ -12,7 +12,7 @@ pub struct FabricXProjectDTO {
     pub project_id: String,
     #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
     #[serde(default)]
-    pub fabric_length: Option<f32>,
+    pub fabric_length: Option<f64>,
 }
 
 impl From<FabricXProjectDTO> for ActiveModel {

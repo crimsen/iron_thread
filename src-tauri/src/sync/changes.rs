@@ -2327,10 +2327,10 @@ async fn advance_seen<C: ConnectionTrait>(
 #[serde(rename_all = "camelCase")]
 struct FabricFields {
     name: Option<String>,
-    length: Option<f32>,
-    width: Option<f32>,
-    costs: Option<f32>,
-    total_costs: Option<f32>,
+    length: Option<f64>,
+    width: Option<f64>,
+    costs: Option<f64>,
+    total_costs: Option<f64>,
     producer: Option<String>,
     kind_of_fabric_id: Option<String>,
     date_of_purchase: Option<sea_orm::prelude::Date>,
@@ -2377,7 +2377,7 @@ struct ProjectFields {
 struct PatternFields {
     name: Option<String>,
     designer: Option<String>,
-    price: Option<f32>,
+    price: Option<f64>,
     sizes: Option<String>,
     notes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2422,7 +2422,7 @@ struct FileFields {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FabricXProjectFields {
-    fabric_length: Option<f32>,
+    fabric_length: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize)]

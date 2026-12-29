@@ -28,7 +28,7 @@ impl EntityName for Entity {
 pub struct Model {
     pub fabric_id: String,
     pub project_id: String,
-    pub fabric_length: Option<f32>,
+    pub fabric_length: Option<f64>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -63,7 +63,7 @@ impl ColumnTrait for Column {
         match self {
             Self::FabricId => ColumnType::String(StringLen::None).def(),
             Self::ProjectId => ColumnType::String(StringLen::None).def(),
-            Self::FabricLength => ColumnType::Float.def().null(),
+            Self::FabricLength => ColumnType::Double.def().null(),
         }
     }
 }
