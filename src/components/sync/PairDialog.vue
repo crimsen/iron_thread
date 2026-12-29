@@ -110,7 +110,7 @@
           class="glass-btn glass-text border-radius-all"
           no-caps
           :label="t('common.cancel')"
-          @click="step = 'choose'"
+          @click="abortStep"
         />
       </q-card-section>
     </q-card>
@@ -180,8 +180,25 @@ const reset = () => {
 };
 /** Verwirft eine noch offene, unbestätigte Kopplung (Server löscht nur offene). */
 const cancelPending = () => {
-  const deviceId = pairingCompleted.value?.deviceId;
-  if (deviceId) void cancelPairing(deviceId).catch(() => {});
+  const target = pairingCompleted.value;
+  if (target) void cancelPairing(target.deviceId, target.fingerprint).catch(() => {});
+};
+
+/**
+ * Verlässt den SAS-Schritt ohne Bestätigung: die offene Kopplung wird verworfen,
+ * sonst überlebt die unbestätigte Zeile bis zum nächsten App-Start. Nach einem
+ * erfolgreichen Bestätigen ist `pairingCompleted` bereits geleert — dann gibt es
+ * nichts abzubrechen.
+ */
+const abortStep = () => {
+  if (!pairingCompleted.value) {
+    step.value = 'choose';
+    return;
+  }
+  cancelPending();
+  // Schon abgebrochen: der Schließen-Watcher darf nicht erneut abbrechen.
+  pairingCompleted.value = null;
+  open.value = false;
 };
 watch(open, (value) => {
   if (value) reset();

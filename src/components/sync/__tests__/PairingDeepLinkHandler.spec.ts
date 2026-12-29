@@ -123,6 +123,7 @@ describe('PairingDeepLinkHandler', () => {
       .find((button) => button.text() === 'Abbrechen')!
       .trigger('click');
     expect(acceptPairing).not.toHaveBeenCalled();
+    expect(cancelPairing).not.toHaveBeenCalled();
   });
 
   it('opens for a deep-link event and unsubscribes on unmount', async () => {
@@ -156,6 +157,7 @@ describe('PairingDeepLinkHandler', () => {
       .trigger('click');
     await flushPromises();
     expect(confirmPairing).toHaveBeenCalledWith('d2', 'fp-announcer');
+    expect(cancelPairing).not.toHaveBeenCalled();
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
   });
 
@@ -174,7 +176,7 @@ describe('PairingDeepLinkHandler', () => {
     await wrapper.get('[data-close]').trigger('click');
     await flushPromises();
 
-    expect(cancelPairing).toHaveBeenCalledWith('d2');
+    expect(cancelPairing).toHaveBeenCalledWith('d2', 'fp-announcer');
     expect(confirmPairing).not.toHaveBeenCalled();
   });
 

@@ -353,13 +353,16 @@ pub async fn confirm_pairing(
     Ok(())
 }
 
-/// Verwirft eine noch offene Kopplung (nur unbestätigte Zeilen).
+/// Verwirft eine noch offene Kopplung (nur unbestätigte Zeilen). Bindet den
+/// Abbruch an das im SAS verglichene Zertifikat, damit ein Rennen nicht die
+/// Zeile einer anderen Gegenstelle trifft.
 #[tauri::command]
 pub async fn cancel_pairing(
     db_state: State<'_, DbState>,
     device_id: String,
+    fingerprint: String,
 ) -> Result<(), MyError> {
-    cancel_pending_device(&db_state.db, &device_id).await
+    cancel_pending_device(&db_state.db, &device_id, &fingerprint).await
 }
 
 /// Setzt die SAS-Freigabe (nie für die eigene Zeile). Muss genau eine Zeile
@@ -390,12 +393,13 @@ async fn confirm_device(
 async fn cancel_pending_device(
     db: &DatabaseConnection,
     device_id: &str,
+    fingerprint: &str,
 ) -> Result<(), MyError> {
     db.execute_raw(Statement::from_sql_and_values(
         DbBackend::Sqlite,
         "DELETE FROM device \
-         WHERE device_id = ? AND is_local = 0 AND confirmed = 0",
-        [Value::from(device_id)],
+         WHERE device_id = ? AND public_key = ? AND is_local = 0 AND confirmed = 0",
+        [Value::from(device_id), Value::from(fingerprint)],
     ))
     .await?;
     Ok(())
@@ -917,8 +921,23 @@ mod tests {
             .unwrap();
         confirm_device(&db, "confirmed", "fp-2").await.unwrap();
 
-        cancel_pending_device(&db, "pending").await.unwrap();
-        cancel_pending_device(&db, "confirmed").await.unwrap();
+        // Ein fremdes Zertifikat trifft die offene Zeile nicht.
+        cancel_pending_device(&db, "pending", "fremd-fp")
+            .await
+            .unwrap();
+        assert!(
+            Device::find_by_id("pending")
+                .one(&db)
+                .await
+                .unwrap()
+                .is_some(),
+            "Abbruch mit fremdem Zertifikat lässt die Zeile stehen"
+        );
+
+        cancel_pending_device(&db, "pending", "fp-1").await.unwrap();
+        cancel_pending_device(&db, "confirmed", "fp-2")
+            .await
+            .unwrap();
 
         assert!(Device::find_by_id("pending")
             .one(&db)
@@ -1013,7 +1032,7 @@ mod tests {
         remember_paired_device(&db, "did-1", "fp-1", "a", None, None)
             .await
             .unwrap();
-        cancel_pending_device(&db, "did-1").await.unwrap();
+        cancel_pending_device(&db, "did-1", "fp-1").await.unwrap();
 
         let error = confirm_device(&db, "did-1", "fp-1").await.unwrap_err();
         assert!(error.to_string().contains("nicht mehr offen"), "{error}");

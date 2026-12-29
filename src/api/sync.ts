@@ -76,8 +76,8 @@ export const acceptPairing = (code: string): Promise<PairedDevice> =>
   invoke<PairedDevice>('pair_accept', { code });
 export const confirmPairing = (deviceId: string, fingerprint: string): Promise<void> =>
   invoke('confirm_pairing', { deviceId, fingerprint });
-export const cancelPairing = (deviceId: string): Promise<void> =>
-  invoke('cancel_pairing', { deviceId });
+export const cancelPairing = (deviceId: string, fingerprint: string): Promise<void> =>
+  invoke('cancel_pairing', { deviceId, fingerprint });
 export const takePendingPairing = (): Promise<string | null> =>
   invoke<string | null>('take_pending_pairing');
 export const onPairingDeeplink = (callback: (code: string) => void) =>

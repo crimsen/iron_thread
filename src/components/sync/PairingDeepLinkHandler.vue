@@ -126,8 +126,8 @@ onUnmounted(() => {
 
 function discard() {
   if (!busy.value) {
-    const deviceId = pairedDevice.value?.deviceId;
-    if (deviceId) void cancelPairing(deviceId).catch(() => {});
+    const target = pairedDevice.value;
+    if (target) void cancelPairing(target.deviceId, target.fingerprint ?? '').catch(() => {});
     code.value = null;
     pairedDevice.value = null;
   }
