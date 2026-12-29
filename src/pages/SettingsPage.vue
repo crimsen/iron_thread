@@ -127,6 +127,75 @@
       </q-card-section>
     </q-card>
 
+    <!-- Updates (Windows desktop only) -->
+    <template v-if="updaterSupported">
+      <q-card class="glass border-radius-all q-mt-md" flat>
+        <q-card-section class="text-subtitle1 text-weight-bold">
+          {{ t('settings.updates.title') }}
+        </q-card-section>
+        <q-card-section class="q-pt-none column q-gutter-sm">
+          <div class="field-caption">{{ t('settings.updates.version') }}: {{ appVersion }}</div>
+          <div v-if="updateStatus" class="field-caption">{{ updateStatus }}</div>
+          <q-btn
+            :label="t('settings.updates.check')"
+            icon="refresh"
+            no-caps
+            unelevated
+            color="primary"
+            data-update-action="check"
+            :loading="updating"
+            :disable="updating || installRunning"
+            @click="checkForUpdates"
+          />
+          <div v-if="installRunning" class="column q-gutter-xs">
+            <q-linear-progress
+              :indeterminate="updateTotalBytes === 0"
+              :value="updateTotalBytes === 0 ? undefined : updateDownloadedBytes / updateTotalBytes"
+              color="primary"
+              rounded
+            />
+          </div>
+        </q-card-section>
+      </q-card>
+
+      <!-- Bestätigung vor der Installation -->
+      <q-dialog v-model="updateDialogOpen" persistent>
+        <q-card class="glass border-radius-all">
+          <q-card-section class="text-subtitle1 text-weight-bold">
+            {{ t('settings.updates.availableTitle') }}
+          </q-card-section>
+          <q-card-section class="column q-gutter-xs q-pt-none">
+            <div>{{ t('settings.updates.available', { version: availableUpdate?.version }) }}</div>
+            <template v-if="availableUpdate?.body">
+              <div class="text-weight-bold q-mt-sm">{{ t('settings.updates.notes') }}</div>
+              <div class="update-notes">{{ availableUpdate.body }}</div>
+            </template>
+            <div class="field-caption q-mt-sm">{{ t('settings.updates.restartHint') }}</div>
+          </q-card-section>
+          <q-card-actions align="right">
+            <q-btn
+              flat
+              no-caps
+              :label="t('settings.updates.later')"
+              data-update-action="later"
+              :disable="installRunning"
+              @click="deferUpdate"
+            />
+            <q-btn
+              unelevated
+              no-caps
+              color="primary"
+              :label="t('settings.updates.install')"
+              data-update-action="install"
+              :loading="installRunning"
+              :disable="installRunning"
+              @click="startInstall"
+            />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
+    </template>
+
     <PairedDevicesSection />
 
     <!-- Backup & Wiederherstellung -->
@@ -261,7 +330,7 @@
  * Settings page: theme, language, units (length/width), currency and photo quality.
  * Changes apply immediately and are persisted via `@tauri-apps/plugin-store`.
  */
-import { computed, onUnmounted, ref } from 'vue';
+import { computed, onUnmounted, ref, shallowRef } from 'vue';
 import { Notify, useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { useSettingsStore } from 'src/stores/settingsStore';
@@ -280,6 +349,9 @@ import {
 import type { RestorePreview } from 'src/utils';
 import { isNativeDesktop } from 'src/utils/nativeDesktop';
 import PairedDevicesSection from 'src/components/sync/PairedDevicesSection.vue';
+import { getVersion } from '@tauri-apps/api/app';
+import { checkForUpdate, installUpdate, isUpdaterSupported } from 'src/utils/updater';
+import type { Update } from '@tauri-apps/plugin-updater';
 
 const $q = useQuasar();
 const { t, locale } = useI18n();
@@ -604,6 +676,75 @@ const confirmRestore = async () => {
   }
 };
 
+// ── Updates (Windows desktop only) ───────────────────────────────────────────
+const updaterSupported = isUpdaterSupported();
+const appVersion = ref('');
+const updating = ref(false);
+const installRunning = ref(false);
+const updateDialogOpen = ref(false);
+const availableUpdate = shallowRef<Update | null>(null);
+const updateStatus = ref('');
+const updateDownloadedBytes = ref(0);
+const updateTotalBytes = ref(0);
+
+if (updaterSupported) {
+  void getVersion()
+    .then((v) => (appVersion.value = v))
+    .catch(() => {});
+}
+
+/** Check the manifest and offer a found update; report the outcome in the card. */
+const checkForUpdates = async () => {
+  if (updating.value || installRunning.value) return;
+  updating.value = true;
+  updateStatus.value = t('settings.updates.checking');
+  try {
+    const update = await checkForUpdate();
+    if (!update) {
+      updateStatus.value = t('settings.updates.upToDate');
+      return;
+    }
+    availableUpdate.value = update;
+    updateStatus.value = t('settings.updates.available', { version: update.version });
+    updateDialogOpen.value = true;
+  } catch (e) {
+    console.warn('checkForUpdates failed', e);
+    updateStatus.value = t('settings.updates.checkFailed');
+  } finally {
+    updating.value = false;
+  }
+};
+
+/** Download and install the offered update; on Windows the installer restarts the app. */
+const startInstall = async () => {
+  const update = availableUpdate.value;
+  if (!update || installRunning.value) return;
+  installRunning.value = true;
+  updateDownloadedBytes.value = 0;
+  updateTotalBytes.value = 0;
+  updateStatus.value = t('settings.updates.downloading');
+  try {
+    await installUpdate(update, (progress) => {
+      updateDownloadedBytes.value = progress.downloaded;
+      updateTotalBytes.value = progress.total;
+    });
+    // Windows quits this process while the installer runs and restarts the app
+    // afterwards (`/R`), so nothing after this point executes.
+    updateStatus.value = t('settings.updates.installing');
+  } catch (e) {
+    console.warn('installUpdate failed', e);
+    updateStatus.value = t('settings.updates.installFailed');
+    Notify.create({ type: 'negative', message: t('settings.updates.installFailed') });
+  } finally {
+    installRunning.value = false;
+  }
+};
+
+const deferUpdate = () => {
+  if (installRunning.value) return;
+  updateDialogOpen.value = false;
+};
+
 onUnmounted(() => {
   unmounted = true;
   unlistenRestore?.();
@@ -620,5 +761,11 @@ onUnmounted(() => {
 }
 .hidden-file-input {
   display: none;
+}
+.update-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
 }
 </style>

@@ -211,6 +211,54 @@ Verify its signature, application ID `de.ironthread.app`, effective target SDK,
 version code and merged permissions. Enable Play App Signing and upload the
 signed AAB to the internal test track first.
 
+**Windows desktop updates**
+
+The Windows build ships the Tauri updater. Updates use their own Tauri signing
+key (separate from the Android upload key) and are offered through a static
+manifest served by GitHub Pages — there is no update server and no CI.
+
+Generate the key pair once and keep it backed up outside the checkout:
+
+```bash
+cargo tauri signer generate -w ~/.tauri/iron_thread.key   # prompts for a password
+```
+
+Put the printed public key into `plugins.updater.pubkey` in
+`src-tauri/tauri.windows.conf.json`. Never commit the private key. If it is lost,
+no further updates reach already installed clients.
+
+For each stable Windows release:
+
+```bash
+export TAURI_SIGNING_PRIVATE_KEY=~/.tauri/iron_thread.key
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD='…'          # empty if you set no password
+cargo tauri build --target x86_64-pc-windows-msvc --bundles nsis
+```
+
+This writes the NSIS setup plus its `.sig` to
+`src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. Upload the
+versioned setup to a GitHub release, then write the manifest from its URL and the
+signature:
+
+```bash
+node scripts/generate-updater-manifest.mjs \
+  --version 1.3.0 \
+  --sig  src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/Iron*_x64-setup.exe.sig \
+  --url  https://github.com/crimsen/iron_thread/releases/download/<tag>/<setup.exe> \
+  --notes "…"
+```
+
+Commit and push `docs/updates/windows/latest.json`; Pages then serves it at
+`https://crimsen.github.io/iron_thread/updates/windows/latest.json`. The manifest
+is deliberately a file of its own and not `releases/latest`, so Android-only
+releases never change the stable Windows offering. Publish it only once the
+release artifacts are downloadable.
+
+The first public Windows version must already ship the updater and the public
+key; earlier builds require one manual installation. The update check is a plain
+HTTPS request to that manifest, so desktop privacy wording must not claim that
+the app never contacts the network.
+
 **Release acceptance**
 
 - Verify 16-KB compatibility of every shipped 64-bit native library and APKs

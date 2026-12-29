@@ -72,6 +72,8 @@ url = "2"
 # the existing cache + share-sheet flow and must not pull in rfd/GTK.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-dialog = "2"
+# In-app self-update (#34). Windows-only feature; gated so mobile never links it.
+tauri-plugin-updater = "2"
 
 # `gethostname` for the local device name (all unix, incl. Android/iOS) and O_NONBLOCK
 # for opening the desktop restore source (a FIFO must not block while the restore lock

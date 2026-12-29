@@ -334,7 +334,8 @@ export default {
     searchAll: 'Suche im gesamten Nähwissen',
     loadFailed: 'Das Nähwissen konnte nicht geladen werden.',
     saveFailed: 'Speichern fehlgeschlagen. Deine Änderungen sind noch im Formular.',
-    metadataConflict: 'Der Titel oder die Notiz wurde auch auf einem anderen Gerät geändert. Deine Änderungen bleiben im Formular. Kopiere sie bei Bedarf, bevor du den Eintrag schließt und neu öffnest.',
+    metadataConflict:
+      'Der Titel oder die Notiz wurde auch auf einem anderen Gerät geändert. Deine Änderungen bleiben im Formular. Kopiere sie bei Bedarf, bevor du den Eintrag schließt und neu öffnest.',
     partialSaved:
       'Einige Einträge wurden bereits gespeichert. Du kannst die übrigen erneut speichern.',
     deleteConfirm: '„{name}“ und alle zugehörigen Anhänge löschen?',
@@ -540,6 +541,25 @@ export default {
     autoDeleteUnusedFabrics: 'Nicht mehr verwendete ausgeblendete Stoffe automatisch löschen',
     autoDeleteUnusedFabricsHint:
       'Ausgeblendete Stoffe werden endgültig gelöscht, sobald sie in keinem Projekt mehr verwendet werden.',
+    updates: {
+      title: 'Updates',
+      version: 'Version',
+      check: 'Nach Updates suchen',
+      checking: 'Suche nach Updates …',
+      upToDate: 'Du hast die neueste Version.',
+      available: 'Version {version} ist verfügbar.',
+      availableTitle: 'Update verfügbar',
+      notes: 'Was ist neu',
+      install: 'Installieren',
+      installing: 'Update wird installiert …',
+      downloading: 'Update wird heruntergeladen …',
+      later: 'Später',
+      restartHint:
+        'Die App wird für die Installation kurz geschlossen und startet danach automatisch neu.',
+      checkFailed: 'Nach Updates konnte nicht gesucht werden.',
+      installFailed: 'Das Update konnte nicht installiert werden.',
+      notifyAction: 'Einstellungen',
+    },
     pairedDevices: {
       title: 'Gekoppelte Geräte',
       unknownDevice: 'Gerät',
@@ -588,6 +608,12 @@ export default {
       showQr: 'QR-Code anzeigen',
       scanQr: 'QR-Code scannen',
       scanHint: 'Scanne diesen Code mit Iron Thread auf dem anderen Gerät',
+      enterCode: 'Kopplungscode eingeben',
+      codeLabel: 'Kopplungscode',
+      codeHint: 'Kopiere den Code vom anderen Gerät und füge ihn hier ein.',
+      codeAlternative:
+        'Ohne Kamera: Diesen Code auf dem anderen Gerät unter „Kopplungscode eingeben“ einfügen.',
+      pairNow: 'Koppeln',
       logoAlt: 'Iron Thread',
       pairedTitle: '{name} wurde gekoppelt',
       pairedSasHint: 'Der Sicherheitscode muss auf beiden Geräten gleich sein',

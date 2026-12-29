@@ -59,14 +59,17 @@
  *
  * Alle sichtbaren Texte laufen über vue-i18n (Standard: Deutsch).
  */
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useQuasar } from 'quasar';
+import { Notify, useQuasar } from 'quasar';
+import { useRouter } from 'vue-router';
 import OpenedPdfDialog from 'src/components/patterns/OpenedPdfDialog.vue';
 import PairingDeepLinkHandler from 'src/components/sync/PairingDeepLinkHandler.vue';
 import SyncDataRefresh from 'src/components/sync/SyncDataRefresh.vue';
+import { checkForUpdate, isUpdaterSupported } from 'src/utils/updater';
 
 const $q = useQuasar();
+const router = useRouter();
 
 /** Steuert die Sichtbarkeit der linken Seitenleiste (Drawer). */
 const leftDrawerOpen = ref(false);
@@ -76,6 +79,31 @@ const { t } = useI18n();
 function toggleLeftDrawer() {
   leftDrawerOpen.value = !leftDrawerOpen.value;
 }
+
+/**
+ * Windows-Desktop: nach dem Start einmal still nach einer neuen stabilen Version
+ * suchen. Es wird nur ein Hinweis gezeigt – die Installation erfordert immer eine
+ * ausdrückliche Bestätigung auf der Einstellungsseite.
+ */
+onMounted(() => {
+  if (!isUpdaterSupported()) return;
+  void checkForUpdate()
+    .then((update) => {
+      if (!update) return;
+      Notify.create({
+        type: 'info',
+        message: t('settings.updates.available', { version: update.version }),
+        actions: [
+          {
+            label: t('settings.updates.notifyAction'),
+            color: 'white',
+            handler: () => void router.push({ name: 'settings' }),
+          },
+        ],
+      });
+    })
+    .catch((e) => console.warn('startup update check failed', e));
+});
 
 /** Navigationseinträge (Route-Name + Icon + i18n-Key). */
 const navLinks = [

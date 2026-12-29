@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { mount, flushPromises } from '@vue/test-utils';
 import MainLayout from 'src/layouts/MainLayout.vue';
 
 vi.mock('src/api/sync', () => ({
@@ -19,13 +19,24 @@ vi.mock('src/api/sync', () => ({
   acceptPairing: vi.fn(),
 }));
 
+const { notify, checkForUpdate, isUpdaterSupported } = vi.hoisted(() => ({
+  notify: vi.fn(),
+  checkForUpdate: vi.fn(),
+  // Off by default so the layout tests below stay platform-neutral.
+  isUpdaterSupported: vi.fn(() => false),
+}));
+
 // useQuasar wird nicht über den echten Quasar-Plugin benötigt.
 vi.mock('quasar', () => ({
   useQuasar: () => ({
     dark: { isActive: false, toggle: vi.fn() },
     screen: { lt: { md: true } },
   }),
+  Notify: { create: notify },
 }));
+
+// The startup update check must not touch the real plugin in tests.
+vi.mock('src/utils/updater', () => ({ isUpdaterSupported, checkForUpdate }));
 
 const globalStubs = {
   stubs: {
@@ -93,5 +104,31 @@ describe('MainLayout.vue', () => {
     const iconElements = wrapper.findAll('.stub-q-icon');
     const hasCategoryIcon = iconElements.some((el) => el.text() === 'category');
     expect(hasCategoryIcon).toBe(true);
+  });
+
+  it('hints once about an available Windows update without installing anything', async () => {
+    isUpdaterSupported.mockReturnValue(true);
+    checkForUpdate.mockResolvedValue({ version: '1.3.0' });
+    notify.mockReset();
+
+    const wrapper = mount(MainLayout, { global: globalStubs });
+    await flushPromises();
+
+    expect(checkForUpdate).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('1.3.0') }),
+    );
+    wrapper.unmount();
+  });
+
+  it('does not run the update check on platforms without updater support', async () => {
+    isUpdaterSupported.mockReturnValue(false);
+    checkForUpdate.mockReset();
+
+    const wrapper = mount(MainLayout, { global: globalStubs });
+    await flushPromises();
+
+    expect(checkForUpdate).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 });

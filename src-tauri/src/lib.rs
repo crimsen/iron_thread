@@ -71,7 +71,9 @@ pub fn run() {
         .plugin(tauri_plugin_os::init());
     // Native save dialog for the desktop backup export (desktop-only dependency).
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_dialog::init());
+    let builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
     builder
         .setup(|app| {
             // Recover an interrupted/finished restore BEFORE migrations run: a confirmed
