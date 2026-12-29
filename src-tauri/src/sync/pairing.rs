@@ -123,14 +123,16 @@ pub fn new_token() -> String {
 /// Gültigkeitsfenster eines angezeigten Kopplungs-Tokens.
 pub const TOKEN_TTL_MS: i64 = 5 * 60 * 1000;
 
-/// Kurzer SAS (6 Ziffern) aus beiden Fingerprints — beide Seiten rechnen denselben.
-pub fn sas(fingerprint_a: &str, fingerprint_b: &str) -> String {
+/// Kurzer SAS (6 Ziffern) aus beiden Fingerprints **und** dem Einmal-Token —
+/// beide Seiten rechnen denselben. Das Token bindet den Code an diese eine
+/// Kopplung; ohne es wäre der Code für ein Gerätepaar für immer derselbe.
+pub fn sas(fingerprint_a: &str, fingerprint_b: &str, token: &str) -> String {
     let (a, b) = if fingerprint_a <= fingerprint_b {
         (fingerprint_a, fingerprint_b)
     } else {
         (fingerprint_b, fingerprint_a)
     };
-    let hash = sha256_hex(format!("{a}{b}").as_bytes());
+    let hash = sha256_hex(format!("{a}{b}{token}").as_bytes());
     let value = u32::from_str_radix(&hash[..8], 16).unwrap_or(0) % 1_000_000;
     format!("{value:06}")
 }
@@ -383,10 +385,25 @@ mod tests {
 
     #[test]
     fn sas_is_symmetric_and_numeric() {
-        let a = sas("aaa", "bbb");
-        assert_eq!(a, sas("bbb", "aaa"));
+        let a = sas("aaa", "bbb", "tok-1");
+        assert_eq!(a, sas("bbb", "aaa", "tok-1"));
         assert_eq!(a.len(), 6);
         assert!(a.chars().all(|c| c.is_ascii_digit()));
+    }
+
+    /// Das Einmal-Token bindet den Code an die Kopplung: gleiches Gerätepaar,
+    /// aber neues Token → neuer Code (ohne Token wäre er für immer gleich).
+    #[test]
+    fn sas_is_bound_to_the_pairing_token() {
+        let first = sas("aaa", "bbb", "tok-1");
+        assert_ne!(first, sas("aaa", "bbb", "tok-2"));
+        assert_ne!(first, sas("aaa", "bbb", ""));
+        assert_eq!(
+            first,
+            sas("aaa", "bbb", "tok-1"),
+            "gleiches Token → gleicher Code"
+        );
+        assert_eq!(first, sas("bbb", "aaa", "tok-1"), "Reihenfolge irrelevant");
     }
 
     fn ip(value: &str) -> std::net::IpAddr {

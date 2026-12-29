@@ -451,7 +451,9 @@ async fn pair_handler(
 
     log::info!("pairing accepted: device {}", req.device_id);
     let our_id = local_device_id(&state.db).await.unwrap_or_default();
-    let sas = pairing::sas(&state.fingerprint, &peer);
+    // Das gerade verbrauchte Einmal-Token geht in den SAS ein; der Scanner
+    // bekommt denselben Wert in der Antwort (er rechnet ihn nicht selbst).
+    let sas = pairing::sas(&state.fingerprint, &peer, &req.token);
     // Der Anzeigende erfährt so vom erfolgreichen Scan (ohne Token).
     if let Some(app) = &state.app {
         let _ = app.emit(
@@ -874,6 +876,29 @@ mod tests {
         (addr, id)
     }
 
+    /// Wie `start_server`, aber mit vom Test gehaltenem Token-Slot: derselbe
+    /// Server (dieselbe Identität) kann so zweimal koppeln — einmal je Token.
+    async fn start_server_with_token_slot(
+        db: DatabaseConnection,
+        dir: PathBuf,
+        slot: Arc<Mutex<Option<(String, i64)>>>,
+    ) -> (SocketAddr, DeviceIdentity) {
+        let id = identity::load_or_create(&temp_dir("id")).unwrap();
+        let tls_config = tls::server_config(&id).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let state = Arc::new(ServerState {
+            db,
+            dir,
+            fingerprint: id.fingerprint.clone(),
+            pairing_token: slot,
+            app: None,
+            status: Default::default(),
+        });
+        tokio::spawn(serve_tls(listener, tls_config, state));
+        (addr, id)
+    }
+
     /// Ein noch gültiges Kopplungs-Token.
     fn live(token: &str) -> Option<(String, i64)> {
         Some((token.to_string(), now_ms() + pairing::TOKEN_TTL_MS))
@@ -1162,7 +1187,11 @@ mod tests {
         assert_eq!(response.fingerprint, server_id.fingerprint);
         assert_eq!(
             response.sas,
-            pairing::sas(&server_id.fingerprint, &client_id.fingerprint)
+            pairing::sas(
+                &server_id.fingerprint,
+                &client_id.fingerprint,
+                &token
+            )
         );
 
         // Peer ist mit dem TLS-Fingerprint in der Allowlist des Servers.
@@ -1216,6 +1245,66 @@ mod tests {
             .await
             .unwrap();
         assert!(second.error.is_some(), "Token ist verbraucht");
+    }
+
+    /// Dasselbe Gerätepaar, aber ein neues Token → ein neuer SAS. Ohne die
+    /// Token-Bindung wäre der Code hier für immer derselbe.
+    #[tokio::test]
+    async fn a_new_token_yields_a_new_sas_for_the_same_pair() {
+        let server_db = setup().await;
+        let client_id =
+            identity::load_or_create(&temp_dir("client-id")).unwrap();
+        // Ein Server, ein fester Token-Slot: beide Kopplungen sind dasselbe
+        // Gerätepaar (gleiche Identität auf beiden Seiten).
+        let slot = Arc::new(Mutex::new(None));
+        let (addr, server_id) = start_server_with_token_slot(
+            server_db,
+            temp_dir("server"),
+            slot.clone(),
+        )
+        .await;
+        let peer =
+            HttpPeer::new(&client_id, &server_id.fingerprint, addr).unwrap();
+
+        let first_token = pairing::new_token();
+        *slot.lock().unwrap() = live(&first_token);
+        let first = peer
+            .pair(
+                &first_token,
+                "peer-device",
+                &client_id.fingerprint,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(first.error.is_none(), "{:?}", first.error);
+
+        let second_token = pairing::new_token();
+        assert_ne!(first_token, second_token);
+        *slot.lock().unwrap() = live(&second_token);
+        let second = peer
+            .pair(
+                &second_token,
+                "peer-device",
+                &client_id.fingerprint,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(second.error.is_none(), "{:?}", second.error);
+
+        assert_eq!(
+            first.sas,
+            pairing::sas(
+                &server_id.fingerprint,
+                &client_id.fingerprint,
+                &first_token
+            ),
+            "SAS gehört zum ersten Token"
+        );
+        assert_ne!(first.sas, second.sas, "neues Token → neuer Code");
     }
 
     /// Ein abgelaufenes Kopplungs-Token wird abgelehnt (und verworfen).

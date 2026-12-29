@@ -279,32 +279,24 @@ pub fn sync_status(
     runtime.statuses()
 }
 
-/// Alle gekoppelten Geräte (ohne das eigene), je mit SAS zum Abgleich.
+/// Alle gekoppelten Geräte (ohne das eigene).
 #[tauri::command]
 pub async fn list_paired_devices(
-    app: AppHandle,
     db_state: State<'_, DbState>,
 ) -> Result<Vec<PairedDevice>, MyError> {
-    let our_fingerprint =
-        identity::load_or_create(&data_dir(&app)?)?.fingerprint;
     let rows = Device::find()
         .filter(device::Column::IsLocal.eq(false))
         .filter(device::Column::Revoked.eq(false))
         .all(&db_state.db)
         .await?;
-    Ok(rows
-        .into_iter()
-        .map(|d| paired_device(d, &our_fingerprint))
-        .collect())
+    Ok(rows.into_iter().map(paired_device).collect())
 }
 
-/// Gerätezeile → DTO (SAS aus dem eigenen + dem gepinnten Fingerprint).
-fn paired_device(d: device::Model, our_fingerprint: &str) -> PairedDevice {
+/// Gerätezeile → DTO. Der SAS hängt am Einmal-Token der laufenden Kopplung und
+/// lässt sich für eine bestehende Kopplung daher nicht mehr herleiten.
+fn paired_device(d: device::Model) -> PairedDevice {
     PairedDevice {
-        sas: d
-            .public_key
-            .as_deref()
-            .map(|fp| pairing::sas(our_fingerprint, fp)),
+        sas: None,
         device_id: d.device_id,
         name: d.name,
         platform: d.platform,
@@ -790,10 +782,11 @@ mod tests {
         .unwrap();
         let model =
             Device::find_by_id("did-1").one(&db).await.unwrap().unwrap();
-        let dto = paired_device(model, "eigener-fp");
+        let dto = paired_device(model);
         assert_eq!(dto.name.as_deref(), Some("Handy"));
         assert_eq!(dto.platform.as_deref(), Some("android"));
-        assert!(dto.sas.is_some());
+        // Der SAS gehört zur laufenden Kopplung (Einmal-Token), nicht zur Zeile.
+        assert!(dto.sas.is_none());
     }
 
     /// `unpair` entfernt nur gekoppelte Zeilen, nie das eigene Gerät.
