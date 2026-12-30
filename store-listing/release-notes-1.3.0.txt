@@ -1,0 +1,21 @@
+Versionshinweise 1.3.0 (Play Console, max. 500 Zeichen je Sprache)
+
+=== <de-DE> ===
+Neu:
+• Geräte im WLAN koppeln und ohne Cloud abgleichen (QR-Code + Code-Abgleich).
+• Wissensdatenbank für Notizen und PDF-/Bild-Anhänge.
+• Personen mit Foto, Körpermaßen und Projekt-Verknüpfung.
+• Ordner, Kategorien und Suche in allen Listen.
+• Windows-App mit automatischen Updates.
+Behoben:
+• Foto-Vorschau beim Bearbeiten, Raster-Karten und Sync-Stabilität.
+
+=== <en-US> ===
+New:
+• Pair devices on the same Wi-Fi and sync without a cloud (QR code + code check).
+• Knowledge library for notes and PDF/image attachments.
+• People with photo, body measurements and project link.
+• Folders, categories and search in all lists.
+• Windows app with automatic updates.
+Fixed:
+• Photo preview when editing, grid cards and sync stability.

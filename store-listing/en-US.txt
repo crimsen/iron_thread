@@ -16,6 +16,18 @@ Organise sewing patterns and attach several PDF files, each with its own name. I
 Your sewing projects
 Assign fabrics and patterns to a project and record the fabric length used. See how much fabric remains and the fabric costs for each project. You can also add project photos and multi-line notes.
 
+People and measurements
+Add people with a photo, body measurements and notes, and link them to projects.
+
+Knowledge library
+Collect your own notes and reference entries with PDF and image attachments – sewing tips, measurements or reminders.
+
+Organise and find
+Store entries in folders, assign categories, and find them quickly with search and filters.
+
+Connect devices on your Wi-Fi
+Pair two devices on the same Wi-Fi via QR code and sync them without a cloud. A code check on both devices protects against other devices.
+
 Back up your data
 Create a backup in the settings and restore it later: entries, photos and settings go into one archive that you hand to a place of your choice via the share sheet. When restoring, you replace all local app data after confirming.
 
@@ -23,7 +35,7 @@ Your preferences
 Choose German or English, light or dark appearance, and different length units and currencies. The screen orientation is selectable too. Take or select photos and choose their storage quality.
 
 Local, with no app account
-The core organiser works offline. Iron Thread does not operate its own server for your fabric and project data. When importing a PDF from a link, the app only fetches the address you entered; no other data is sent. You create a manual backup yourself and pass it on via the share sheet. Android may back up app data depending on your system settings. When you share files or open them in other apps, those apps' data practices and settings also apply.
+The core organiser works offline. Iron Thread does not operate its own server for your fabric and project data. When importing a PDF from a link, the app only fetches the address you entered; no other data is sent. Device sync runs directly on your local Wi-Fi. You create a manual backup yourself and pass it on via the share sheet. Android may back up app data depending on your system settings. When you share files or open them in other apps, those apps' data practices and settings also apply.
 
 Fabrics still used by projects can be hidden and restored. Hidden fabrics that are no longer used can optionally be deleted automatically.
 
