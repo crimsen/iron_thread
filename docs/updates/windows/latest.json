@@ -5,7 +5,7 @@
   "platforms": {
     "windows-x86_64": {
       "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRzYvcGNRalNTcWJFdmdKUzI4K1ptYThSQXFZMWEvdHRjNDc3cVQxeWpWN3puQ3hFS3c3NEIzTWlHYzA2RW8rclcwcW5SVURHWTRsZXRSanpVSjhaWit5RUtZZDJZbmdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjI3MzA0CWZpbGU6SXJvbiBUaHJlYWRfMS4zLjBfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMy4wCmwzVndDZit4M1lGYU1JczhPOWxTYmdsSCs4VEh4aWdPTlV0OVdxaGh5K1JYblVEQ1lNUDdlUURMcWk2UmRuSnhvZmtRSS9Eb1AvMzZZV3NKSUxjVURRPT0K",
-      "url": "https://github.com/crimsen/iron_thread/releases/download/1.3.0/Iron%20Thread_1.3.0_x64-setup.exe"
+      "url": "https://github.com/crimsen/iron_thread/releases/download/1.3.0/Iron.Thread_1.3.0_x64-setup.exe"
     }
   }
 }
