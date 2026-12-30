@@ -28,19 +28,7 @@
         scope="fabric"
         :enabled="true"
       />
-      <ListToolbar
-        v-model="search"
-        :filters-enabled="settings.foldersEnabled"
-        :active-filter-count="Number(settings.foldersEnabled && !currentFolderId && onlyUnfiled)"
-      >
-        <template #filters>
-          <q-checkbox
-            v-if="settings.foldersEnabled"
-            v-model="onlyUnfiled"
-            :disable="!!currentFolderId"
-            :label="t('folders.onlyUnfiled')"
-          />
-        </template>
+      <ListToolbar v-model="search" :filters-enabled="settings.foldersEnabled">
         <template #view>
           <q-btn-toggle
             v-model="view"
@@ -63,14 +51,6 @@
           />
         </template>
       </ListToolbar>
-      <div
-        v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled"
-        class="row q-px-sm q-pb-sm"
-      >
-        <q-chip dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">{{
-          t('folders.onlyUnfiled')
-        }}</q-chip>
-      </div>
 
       <!-- Papierkorb: ausgeblendete Stoffe, die noch in Projekten verwendet werden -->
       <div v-if="showHidden" class="q-px-sm q-pb-sm">
@@ -205,17 +185,13 @@ const fabricStore = useFabricStore();
 const kindOfFabricStore = useKindOfFabricStore();
 const fabricXProjectStore = useFabricXProject();
 const settings = useSettingsStore();
-const { search, onlyUnfiled } = useListFilters('fabric');
+const { search } = useListFilters('fabric');
 const currentFolderId = ref<string | null>(null);
 const filteredFabrics = computed(() => {
   const query = search.value.trim().toLocaleLowerCase();
   return fabricStore.fabrics.filter(
     (fabric) =>
       (!settings.foldersEnabled || (fabric.folderId ?? null) === currentFolderId.value) &&
-      (!settings.foldersEnabled ||
-        !!currentFolderId.value ||
-        !onlyUnfiled.value ||
-        (fabric.folderId ?? null) === null) &&
       [
         fabric.name,
         fabric.producer,

@@ -18,7 +18,6 @@ export type ViewMode = 'grid' | 'list';
 export type ListFilterKey = 'fabric' | 'pattern' | 'project' | 'person';
 export type RememberedListFilters = {
   search: string;
-  onlyUnfiled: boolean;
   categories?: Record<string, string[]>;
 };
 

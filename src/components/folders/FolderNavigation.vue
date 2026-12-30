@@ -7,7 +7,7 @@
             flat
             dense
             no-caps
-            :label="folder?.name ?? t('folders.all')"
+            :label="folder?.name ?? t('folders.root')"
             :aria-current="index === path.length - 1 ? 'page' : undefined"
             @click="currentFolderId = folder?.id ?? null"
           />
@@ -52,7 +52,7 @@
           @click="currentFolderId = null"
         >
           <q-item-section avatar><q-icon name="folder_open" size="18px" /></q-item-section>
-          <q-item-section>{{ t('folders.all') }}</q-item-section>
+          <q-item-section>{{ t('folders.root') }}</q-item-section>
         </q-item>
         <q-item
           v-for="folder in treeFolders"

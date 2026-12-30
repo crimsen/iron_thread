@@ -163,7 +163,7 @@ const visibleEntries = computed(() =>
       matchesKnowledge(
         entry,
         search.value,
-        settings.foldersEnabled ? (currentFolder.value ?? undefined) : undefined,
+        settings.foldersEnabled ? currentFolder.value : undefined,
       ),
     )
     .sort((a, b) => a.name.localeCompare(b.name)),

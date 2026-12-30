@@ -22,9 +22,15 @@ const original: Knowledge = {
 };
 
 describe('knowledge drafts', () => {
-  it('searches names, plain notes and visible filenames across folders only when queried', () => {
-    expect(matchesKnowledge(original, '', 'selected')).toBe(false);
+  it('lists only unfiled entries at the root and a folder’s own entries when one is selected', () => {
+    // `undefined` = folders disabled (no filtering); `null` = root, i.e. unfiled only.
     expect(matchesKnowledge(original, '', undefined)).toBe(true);
+    expect(matchesKnowledge(original, '', null)).toBe(false);
+    expect(matchesKnowledge(original, '', 'other')).toBe(true);
+    expect(matchesKnowledge(original, '', 'selected')).toBe(false);
+  });
+
+  it('searches names, plain notes and visible filenames across folders only when queried', () => {
     expect(matchesKnowledge(original, 'SÄUME', 'selected')).toBe(true);
     expect(matchesKnowledge(original, 'Blindstich & Kräuseln', 'selected')).toBe(true);
     expect(matchesKnowledge(original, 'vorlage.pdf', 'selected')).toBe(true);

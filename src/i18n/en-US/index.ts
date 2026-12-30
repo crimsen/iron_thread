@@ -3,7 +3,7 @@
 export default {
   folders: {
     refreshFailed: 'Could not refresh the folders.',
-    all: 'All',
+    root: 'Root folder',
     navigation: 'Folder navigation',
     create: 'New folder',
     actions: 'Actions for {name}',
@@ -16,7 +16,6 @@ export default {
     moveEntry: 'Move to folder',
     moveEntryNamed: 'Move {name} to folder',
     noFolder: 'No folder',
-    onlyUnfiled: 'Without a folder',
     folderPath: 'Folder',
   },
   app: {

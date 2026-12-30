@@ -49,7 +49,8 @@ export function emptyKnowledge(folderId: string | null): Knowledge {
 
 export function matchesKnowledge(entry: Knowledge, search: string, folderId?: string | null) {
   const query = search.trim().toLocaleLowerCase();
-  if (!query) return folderId === undefined || entry.folderId === folderId;
+  // `undefined` = no folder filtering (folders disabled); `null` = root, i.e. unfiled entries only.
+  if (!query) return folderId === undefined || (entry.folderId ?? null) === folderId;
   return [entry.name, knowledgeNotesText(entry.notes), ...entry.files.map(knowledgeFileName)].some(
     (value) => value.toLocaleLowerCase().includes(query),
   );

@@ -97,7 +97,7 @@ describe('FolderNavigation selection after reload', () => {
     });
     await flushPromises();
     const rootItem = wrapper.find('.folder-tree .stub-item');
-    expect(rootItem.text()).toContain('Alle');
+    expect(rootItem.text()).toContain('Hauptverzeichnis');
     await rootItem.trigger('click');
     expect(wrapper.emitted('update:modelValue')).toContainEqual([null]);
     wrapper.unmount();

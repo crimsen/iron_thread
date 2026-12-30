@@ -4,7 +4,7 @@
 export default {
   folders: {
     refreshFailed: 'Ordner konnten nicht neu geladen werden.',
-    all: 'Alle',
+    root: 'Hauptverzeichnis',
     navigation: 'Ordnernavigation',
     create: 'Neuer Ordner',
     actions: 'Aktionen für {name}',
@@ -18,7 +18,6 @@ export default {
     moveEntry: 'In Ordner verschieben',
     moveEntryNamed: '{name} in Ordner verschieben',
     noFolder: 'Kein Ordner',
-    onlyUnfiled: 'Nur ohne Ordner',
     folderPath: 'Ordner',
   },
   app: {

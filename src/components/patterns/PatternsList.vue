@@ -34,12 +34,6 @@ Loads patterns from the store and renders them as PatternCard components.
       >
         <template #filters>
           <div class="column q-gutter-sm">
-            <q-checkbox
-              v-if="settings.foldersEnabled"
-              v-model="onlyUnfiled"
-              :disable="!!currentFolderId"
-              :label="t('folders.onlyUnfiled')"
-            />
             <q-select
               v-for="axis in categoryAxes"
               :key="axis.id"
@@ -69,15 +63,6 @@ Loads patterns from the store and renders them as PatternCard components.
         </template>
       </ListToolbar>
       <div v-if="activeFilters" class="row q-px-sm q-pb-sm q-gutter-xs">
-        <q-chip
-          v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled"
-          dense
-          removable
-          class="glass-bg-primary"
-          @remove="onlyUnfiled = false"
-        >
-          {{ t('folders.onlyUnfiled') }}
-        </q-chip>
         <q-chip
           v-for="filter in activeCategoryFilters"
           :key="`${filter.axis}:${filter.value}`"
@@ -185,7 +170,7 @@ import { useListFilters } from 'src/composables/useListFilters';
 const { t } = useI18n();
 const patternStore = usePatternStore();
 const settings = useSettingsStore();
-const { search, onlyUnfiled, categories: categoryFilters } = useListFilters('pattern');
+const { search, categories: categoryFilters } = useListFilters('pattern');
 const currentFolderId = ref<string | null>(null);
 const categoryOptions = (axis: string) => {
   const presets = categoryAxes.find((item) => item.id === axis)?.values ?? [];
@@ -208,11 +193,7 @@ const activeCategoryFilters = computed(() =>
     (values ?? []).map((value) => ({ axis, value })),
   ),
 );
-const activeFilters = computed(
-  () =>
-    activeCategoryFilters.value.length +
-    Number(settings.foldersEnabled && !currentFolderId.value && onlyUnfiled.value),
-);
+const activeFilters = computed(() => activeCategoryFilters.value.length);
 const activeFilterCount = computed(() => activeFilters.value);
 const removeFilter = (axis: string, value: string) => {
   categoryFilters[axis] = (categoryFilters[axis] ?? []).filter((item) => item !== value);
@@ -221,13 +202,6 @@ const filteredPatterns = computed(() => {
   const query = search.value.trim().toLocaleLowerCase();
   return patternStore.patterns.filter((pattern) => {
     if (settings.foldersEnabled && (pattern.folderId ?? null) !== currentFolderId.value)
-      return false;
-    if (
-      settings.foldersEnabled &&
-      !currentFolderId.value &&
-      onlyUnfiled.value &&
-      (pattern.folderId ?? null) !== null
-    )
       return false;
     const matchesCategories = Object.entries(categoryFilters).every(
       ([axis, values]) =>

@@ -7,6 +7,7 @@ import {
   NavigationFailureType,
 } from 'vue-router';
 import { addOpenedFiles, clearOpenedFiles, openedFilesState } from 'src/stores/openedFilesStore';
+import { applySettings } from 'src/stores/settingsStore';
 import KnowledgePage from '../KnowledgePage.vue';
 
 const mocks = vi.hoisted(() => ({ exists: vi.fn() }));
@@ -38,6 +39,13 @@ vi.mock('src/stores/knowledgeStore', () => ({
             displayName: 'Anleitung.pdf',
           },
         ],
+      },
+      {
+        id: 'k2',
+        name: 'Zwickel',
+        notes: null,
+        folderId: 'f2',
+        files: [],
       },
     ],
   }),
@@ -159,5 +167,44 @@ describe('KnowledgePage overlay and navigation behavior', () => {
     expect(wrapper.find('input[aria-label="Titel"]').exists()).toBe(false);
     expect(openedFilesState.pending).toEqual([pdf]);
     wrapper.unmount();
+  });
+});
+
+describe('KnowledgePage folder filtering', () => {
+  it('shows only unfiled entries at the root and a folder’s entries when selected', async () => {
+    applySettings({ foldersEnabled: true });
+    const folderNav = {
+      name: 'FolderNavigation',
+      props: ['modelValue'],
+      emits: ['update:modelValue'],
+      template: '<div class="folder-nav-stub" />',
+    };
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/knowledge', component: KnowledgePage }],
+    });
+    await router.push('/knowledge');
+    const wrapper = mount(
+      { template: '<router-view />' },
+      {
+        attachTo: document.body,
+        global: {
+          plugins: [router],
+          stubs: { ...stubs, FolderNavigation: folderNav },
+          directives: { ClosePopup: {} },
+        },
+      },
+    );
+    await flushPromises();
+    expect(wrapper.text()).toContain('Säume');
+    expect(wrapper.text()).not.toContain('Zwickel');
+
+    wrapper.findComponent(folderNav).vm.$emit('update:modelValue', 'f2');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Zwickel');
+    expect(wrapper.text()).not.toContain('Säume');
+
+    wrapper.unmount();
+    applySettings({ foldersEnabled: false });
   });
 });

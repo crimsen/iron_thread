@@ -27,19 +27,7 @@
         scope="project"
         :enabled="true"
       />
-      <ListToolbar
-        v-model="search"
-        :filters-enabled="settings.foldersEnabled"
-        :active-filter-count="Number(settings.foldersEnabled && !currentFolderId && onlyUnfiled)"
-      >
-        <template #filters>
-          <q-checkbox
-            v-if="settings.foldersEnabled"
-            v-model="onlyUnfiled"
-            :disable="!!currentFolderId"
-            :label="t('folders.onlyUnfiled')"
-          />
-        </template>
+      <ListToolbar v-model="search" :filters-enabled="settings.foldersEnabled">
         <template #view>
           <q-btn-toggle
             v-model="view"
@@ -52,14 +40,6 @@
           />
         </template>
       </ListToolbar>
-      <div
-        v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled"
-        class="row q-px-sm q-pb-sm"
-      >
-        <q-chip dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">{{
-          t('folders.onlyUnfiled')
-        }}</q-chip>
-      </div>
 
       <!-- Leerzustand -->
       <div v-if="projectStore.projects.length === 0" class="empty-state text-center q-pa-xl">
@@ -153,17 +133,13 @@ import { useListFilters } from 'src/composables/useListFilters';
 const { t } = useI18n();
 const projectStore = useProjectStore();
 const settings = useSettingsStore();
-const { search, onlyUnfiled } = useListFilters('project');
+const { search } = useListFilters('project');
 const currentFolderId = ref<string | null>(null);
 const filteredProjects = computed(() => {
   const query = search.value.trim().toLocaleLowerCase();
   return projectStore.projects.filter(
     (project) =>
       (!settings.foldersEnabled || (project.folderId ?? null) === currentFolderId.value) &&
-      (!settings.foldersEnabled ||
-        !!currentFolderId.value ||
-        !onlyUnfiled.value ||
-        (project.folderId ?? null) === null) &&
       [project.name, project.size?.toString(), project.totalCosts?.toString(), project.notes].some(
         (value) => value?.toLocaleLowerCase().includes(query),
       ),

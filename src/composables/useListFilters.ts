@@ -7,8 +7,7 @@ export function useListFilters(scope: ListFilterKey) {
   const settings = useSettingsStore();
   const remembered = settings.rememberFilters ? settings.listFilters[scope] : undefined;
   const search = ref(remembered?.search ?? '');
-  const onlyUnfiled = ref(remembered?.onlyUnfiled ?? false);
-  // The lists keep this filter root-only; a selected folder takes precedence.
+  // Category filters only narrow the current folder; they are not folder-scoped.
   const categories = reactive<Record<string, string[]>>({ ...remembered?.categories });
 
   const persist = () => {
@@ -18,7 +17,6 @@ export function useListFilters(scope: ListFilterKey) {
         ...settings.listFilters,
         [scope]: {
           search: search.value,
-          onlyUnfiled: onlyUnfiled.value,
           categories: Object.fromEntries(
             Object.entries(categories).filter(([, values]) => values.length > 0),
           ),
@@ -29,11 +27,10 @@ export function useListFilters(scope: ListFilterKey) {
   };
   const reset = () => {
     search.value = '';
-    onlyUnfiled.value = false;
     for (const axis of Object.keys(categories)) delete categories[axis];
   };
 
-  watch([search, onlyUnfiled, categories], persist, { deep: true });
+  watch([search, categories], persist, { deep: true });
   watch(
     () => settings.rememberFilters,
     (enabled) => {
@@ -50,5 +47,5 @@ export function useListFilters(scope: ListFilterKey) {
     if (!settings.rememberFilters) reset();
   });
 
-  return { search, onlyUnfiled, categories };
+  return { search, categories };
 }

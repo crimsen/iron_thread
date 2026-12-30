@@ -12,28 +12,7 @@
         scope="person"
         :enabled="true"
       />
-      <ListToolbar
-        v-model="search"
-        :filters-enabled="settings.foldersEnabled"
-        :active-filter-count="Number(settings.foldersEnabled && !currentFolderId && onlyUnfiled)"
-      >
-        <template #filters>
-          <q-checkbox
-            v-if="settings.foldersEnabled"
-            v-model="onlyUnfiled"
-            :disable="!!currentFolderId"
-            :label="t('folders.onlyUnfiled')"
-          />
-        </template>
-      </ListToolbar>
-      <div
-        v-if="settings.foldersEnabled && !currentFolderId && onlyUnfiled"
-        class="row q-px-sm q-pb-sm"
-      >
-        <q-chip dense removable class="glass-bg-primary" @remove="onlyUnfiled = false">{{
-          t('folders.onlyUnfiled')
-        }}</q-chip>
-      </div>
+      <ListToolbar v-model="search" />
       <div
         v-if="store.persons.length === 0 && !store.isLoading"
         class="empty-state text-center q-pa-xl"
@@ -74,16 +53,12 @@ const { t } = useI18n();
 const store = usePersonStore();
 const settings = useSettingsStore();
 const currentFolderId = ref<string | null>(null);
-const { search, onlyUnfiled } = useListFilters('person');
+const { search } = useListFilters('person');
 const filteredPersons = computed(() => {
   const query = search.value.trim().toLocaleLowerCase();
   return store.persons.filter(
     (person) =>
       (!settings.foldersEnabled || (person.folderId ?? null) === currentFolderId.value) &&
-      (!settings.foldersEnabled ||
-        !!currentFolderId.value ||
-        !onlyUnfiled.value ||
-        (person.folderId ?? null) === null) &&
       [
         person.name,
         person.measurements?.height?.toString(),
