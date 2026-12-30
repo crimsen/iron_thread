@@ -1,21 +1,25 @@
 Versionshinweise 1.3.0 (Play Console, max. 500 Zeichen je Sprache)
 
-=== <de-DE> ===
+=== DE (497 Zeichen) ===
 Neu:
-• Geräte im WLAN koppeln und ohne Cloud abgleichen (QR-Code + Code-Abgleich).
-• Wissensdatenbank für Notizen und PDF-/Bild-Anhänge.
-• Personen mit Foto, Körpermaßen und Projekt-Verknüpfung.
-• Ordner, Kategorien und Suche in allen Listen.
-• Windows-App mit automatischen Updates.
-Behoben:
-• Foto-Vorschau beim Bearbeiten, Raster-Karten und Sync-Stabilität.
+• Synchronisation im lokalen Netzwerk: Geräte per QR-Code koppeln, mit Online-Status, automatischem Abgleich und Benachrichtigungen.
+• Wissensdatenbank: PDFs ohne Schnittmuster, mit Ordnern, Anhängen und Suche.
+• Maßtabellen für mehrere Personen, mit Projekten verknüpfbar.
+• Ordner, Unterkategorien und Filter für Schnittmuster.
 
-=== <en-US> ===
+Behoben:
+• Foto-Vorschau erscheint sofort, auch beim Bearbeiten.
+• Schnittmuster-Raster bricht nicht mehr zusammen.
+• Alte Kostenwerte werden korrekt angezeigt.
+
+=== EN (450 characters) ===
 New:
-• Pair devices on the same Wi-Fi and sync without a cloud (QR code + code check).
-• Knowledge library for notes and PDF/image attachments.
-• People with photo, body measurements and project link.
-• Folders, categories and search in all lists.
-• Windows app with automatic updates.
+• Sync over the local network: pair devices by QR code, with online status, automatic sync and notifications.
+• Knowledge base: PDFs without a pattern, with folders, attachments and search.
+• Measurement tables for several persons, linkable to projects.
+• Folders, subcategories and filter for patterns.
+
 Fixed:
-• Photo preview when editing, grid cards and sync stability.
+• Photo preview appears at once, also while editing.
+• The pattern grid no longer collapses.
+• Legacy cost values display correctly.
