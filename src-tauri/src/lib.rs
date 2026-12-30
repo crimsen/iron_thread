@@ -19,6 +19,23 @@ mod error;
 mod sync;
 mod utils;
 
+// Initializes reqwest's default Android certificate verifier with the app `Context`,
+// so it uses the system trust store instead of panicking on the first HTTPS check.
+// Must not run at the top of `run()`: Tao starts that on its own thread before the
+// Android `Context` exists. MainActivity.kt calls this JNI entry before onCreate.
+#[cfg(target_os = "android")]
+#[jni::jni_mangle("de.ironthread.app.MainActivity")]
+pub fn init_platform_verifier<'local>(
+    mut env: jni::EnvUnowned<'local>,
+    _activity: jni::objects::JObject<'local>,
+    context: jni::objects::JObject<'local>,
+) {
+    env.with_env(|env| {
+        rustls_platform_verifier::android::init_with_env(env, context)
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Install a process-default rustls crypto provider. reqwest (pulled by tauri

@@ -93,6 +93,15 @@ tauri-plugin-updater = "2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# reqwest 0.13 uses `rustls-platform-verifier` as its default verifier on Android
+# (system trust store). Without the JNI init in `lib.rs` it panics on the first HTTPS
+# certificate check ("Expect rustls-platform-verifier to be initialized"). Both crates
+# are already in Cargo.lock via reqwest; `jni` supplies the `#[jni_mangle]` entry point
+# that MainActivity.kt calls at startup.
+[target.'cfg(target_os = "android")'.dependencies]
+rustls-platform-verifier = "0.7.1"
+jni = { version = "0.22.4", default-features = false }
+
 # On-device testing uses `cargo tauri android dev`, which builds the dev profile. Without
 # this, the `image` decode/resize runs at opt-level 0 and photo processing takes ~20x
 # longer than in release. Optimizing dependencies keeps dev builds usable; the app crate
