@@ -6,6 +6,7 @@
         :class="`border-radius-all ${thumbnail ? 'thumpnail' : 'thumpnail-input'}`"
         :src="computedImage"
         @click="triggerCamera"
+        @error="onImageError"
       />
       <!-- Spinner over the photo while it is being stored/downscaled. -->
       <q-inner-loading :showing="processing" class="border-radius-all">
@@ -126,6 +127,11 @@ const modelValue = defineModel<string | null>();
 const props = defineProps<{
   readonly?: boolean;
   thumbnail?: boolean;
+  /**
+   * Downscaled display path for the stored original (`fotoPreviewPath`). Preferred
+   * when set; the original is only a fallback.
+   */
+  previewPath?: string | null;
   /** Subdir under the app data dir where a natively captured photo is stored. */
   subdir?: string;
 }>();
@@ -158,18 +164,31 @@ const localPreviewUrl = ref<string | null>(null);
 
 const placeholderImage = '/upload_fabric.png';
 
+/** Sources that failed to load, so the next candidate is shown instead. */
+const failedImages = ref<string[]>([]);
+
+/**
+ * Display source: local/captured first, then the downscaled preview (as every
+ * list/card in the app does), then the full-resolution original, then placeholder.
+ * A missing/undecodable file therefore never blanks the dialog while the other
+ * path still loads.
+ */
 const computedImage = computed<string>(() => {
-  if (localPreviewUrl.value) {
-    return localPreviewUrl.value;
-  }
-  if (capturedPath.value) {
-    return convertFileSrc(capturedPath.value);
-  }
-  if (modelValue.value) {
-    return convertFileSrc(modelValue.value);
-  }
-  return placeholderImage;
+  const candidates: string[] = [];
+  if (localPreviewUrl.value) candidates.push(localPreviewUrl.value);
+  if (capturedPath.value) candidates.push(convertFileSrc(capturedPath.value));
+  if (props.previewPath) candidates.push(convertFileSrc(props.previewPath));
+  if (modelValue.value) candidates.push(convertFileSrc(modelValue.value));
+  return candidates.find((src) => !failedImages.value.includes(src)) ?? placeholderImage;
 });
+
+/** On a load failure, drop the source so the other path (or the placeholder) is used. */
+const onImageError = () => {
+  const failed = computedImage.value;
+  if (failed !== placeholderImage && !failedImages.value.includes(failed)) {
+    failedImages.value = [...failedImages.value, failed];
+  }
+};
 
 watch(imageFile, (newFile) => {
   if (localPreviewUrl.value) {

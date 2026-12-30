@@ -27,6 +27,7 @@
           <div v-if="field.type == 'fotoPath'" class="column items-center">
             <GenericPhoto
               v-model="modelCopy[field.key]"
+              :preview-path="modelCopy.fotoPreviewPath"
               :subdir="field.subdir || 'fabric'"
               :readonly="readonly"
               @update:file="updateFile"

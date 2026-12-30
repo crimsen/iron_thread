@@ -121,6 +121,43 @@ describe('GenericPhoto.vue', () => {
     expect(html).toContain('converted-/path/to/photo.jpg');
   });
 
+  it('bevorzugt previewPath gegenüber dem Original', () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: '/path/to/original.jpg', previewPath: '/path/to/preview.jpg' },
+    });
+    expect(convertFileSrc).toHaveBeenCalledWith('/path/to/preview.jpg');
+    const html = wrapper.html();
+    expect(html).toContain('converted-/path/to/preview.jpg');
+    expect(html).not.toContain('converted-/path/to/original.jpg');
+  });
+
+  it('fällt bei Ladefehler der Vorschau auf das Original zurück', async () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: '/path/to/original.jpg', previewPath: '/path/to/broken.jpg' },
+    });
+    expect(wrapper.html()).toContain('converted-/path/to/broken.jpg');
+
+    (wrapper.vm as any).onImageError();
+    await wrapper.vm.$nextTick();
+
+    const html = wrapper.html();
+    expect(html).toContain('converted-/path/to/original.jpg');
+    expect(html).not.toContain('converted-/path/to/broken.jpg');
+  });
+
+  it('neue lokale Vorschau hat Vorrang vor previewPath und Original', async () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: '/path/to/original.jpg', previewPath: '/path/to/preview.jpg' },
+    });
+
+    const file = createMockFile();
+    (wrapper.vm as any).imageFile = file;
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.html()).toContain('blob:mocked-preview-url');
+    expect(wrapper.html()).not.toContain('converted-/path/to/preview.jpg');
+  });
+
   it('öffnet und speichert auf Desktop nur das gespeicherte Original', async () => {
     desktop.mockReturnValue(true);
     const wrapper = shallowMount(GenericPhoto, {
