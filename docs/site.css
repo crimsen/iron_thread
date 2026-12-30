@@ -76,6 +76,9 @@ a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-
   border-radius: .75rem;
 }
 
+/* Portrait phone screenshots stay narrow so they do not tower on the page. */
+.shot-phone { max-width: 16rem; }
+
 footer {
   padding: 1.5rem 0 2.5rem;
   border-top: 1px solid var(--line);
