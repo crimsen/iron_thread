@@ -12,8 +12,8 @@ import KindOfFabricSelect from 'src/components/kindOfFabric/KindOfFabricSelect.v
 vi.mock('src/api/kindOfFabric', () => ({
   kindOfFabricApi: {
     getAll: vi.fn().mockResolvedValue([
-      { id: 1, name: 'Baumwolle' },
-      { id: 2, name: 'Leinen' },
+      { id: '1', name: 'Baumwolle' },
+      { id: '2', name: 'Leinen' },
     ]),
     save: vi.fn(),
     deleteKindOfFabric: vi.fn(),

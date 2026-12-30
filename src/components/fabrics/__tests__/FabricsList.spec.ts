@@ -12,6 +12,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { setActivePinia, createPinia } from 'pinia';
 import FabricsList from 'components/fabrics/FabricsList.vue';
 import { useFabricStore } from 'src/stores/fabricStore';
+import { useSettingsStore } from 'src/stores/settingsStore';
 import type { Fabric } from 'src/types/extendedFabric';
 
 // Tauri-APIs mocken, da sie in der Testumgebung nicht verfuegbar sind
@@ -85,6 +86,17 @@ describe('FabricsList.vue', () => {
         props: ['label', 'icon', 'color'],
       },
       'q-linear-progress': { template: '<div class="stub-linear-progress" />' },
+      'q-list': { template: '<div class="stub-list"><slot /></div>' },
+      'q-item': { template: '<div class="stub-item"><slot /></div>' },
+      'q-item-section': { template: '<div class="stub-section"><slot /></div>' },
+      'q-item-label': { template: '<div class="stub-label"><slot /></div>' },
+      'q-avatar': { template: '<div class="stub-avatar"><slot /></div>' },
+      'q-btn-toggle': {
+        name: 'QBtnToggle',
+        props: ['modelValue', 'options'],
+        emits: ['update:modelValue'],
+        template: '<div class="stub-toggle" />',
+      },
       LoadingOverlay: {
         template:
           '<div class="loading-overlay-stub" :data-loading="loading" :data-label="label"><slot /></div>',
@@ -99,7 +111,7 @@ describe('FabricsList.vue', () => {
   };
 
   const sampleFabric: Fabric = {
-    id: 1,
+    id: '1',
     name: 'Test Fabric',
     length: 5.0,
     width: 1.5,
@@ -107,10 +119,11 @@ describe('FabricsList.vue', () => {
     totalCosts: null,
     hidden: false,
     producer: 'TestProducer',
-    kindOfFabricId: 1,
+    kindOfFabricId: '1',
     dateOfPurchase: null,
     fotoPath: null,
     newFotoPath: null,
+    folderId: null,
     projects: [],
   };
 
@@ -119,6 +132,7 @@ describe('FabricsList.vue', () => {
     vi.clearAllMocks();
     // Standard-Mock: getAll gibt leeres Array zurueck
     vi.mocked(fabricApi.getAll).mockResolvedValue([]);
+    useSettingsStore().fabricView = 'grid';
   });
 
   it('zeigt LoadingOverlay waehrend des Ladens', async () => {
@@ -210,5 +224,112 @@ describe('FabricsList.vue', () => {
     // Daten bleiben sichtbar; kein Lade-Overlay (nur beim ersten, leeren Laden)
     expect(wrapper.text()).toContain('Test Fabric');
     expect(wrapper.text()).not.toContain('Stoffe werden geladen …');
+  });
+
+  // ─── Master-Detail: Aktivierung und Auswahl ─────────────────
+
+  it('leitet activate mit der Fabric-ID weiter', async () => {
+    vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
+
+    const wrapper = mount(FabricsList, { global: globalStubs });
+    await flushPromises();
+
+    await wrapper.find('.fabric-card').trigger('click');
+
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
+  });
+
+  it('markiert die ausgewaehlte Karte ueber selectedId', async () => {
+    vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
+
+    const wrapper = mount(FabricsList, { props: { selectedId: '1' }, global: globalStubs });
+    await flushPromises();
+
+    expect(wrapper.find('.selected-card').exists()).toBe(true);
+  });
+
+  it('rendert die Karten in einem Raster mit lesbarer Mindestbreite', async () => {
+    vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
+
+    const wrapper = mount(FabricsList, { global: globalStubs });
+    await flushPromises();
+
+    expect(wrapper.find('.card-grid').exists()).toBe(true);
+  });
+
+  // ─── Ansicht-Umschalter: Raster ↔ Liste ─────────────────────
+
+  it('zeigt standardmaessig das Raster', async () => {
+    vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
+
+    const wrapper = mount(FabricsList, { global: globalStubs });
+    await flushPromises();
+
+    expect(wrapper.find('.card-grid').exists()).toBe(true);
+    expect(wrapper.find('.stub-list').exists()).toBe(false);
+  });
+
+  it('schaltet ueber den Umschalter auf die kompakte Liste um', async () => {
+    vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
+
+    const wrapper = mount(FabricsList, { global: globalStubs });
+    await flushPromises();
+
+    wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('.stub-list').exists()).toBe(true);
+    expect(wrapper.find('.card-grid').exists()).toBe(false);
+    expect(useSettingsStore().fabricView).toBe('list');
+  });
+
+  it('leitet activate aus der Listenzeile weiter', async () => {
+    vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
+
+    const wrapper = mount(FabricsList, { global: globalStubs });
+    await flushPromises();
+
+    wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
+    await wrapper.vm.$nextTick();
+
+    await wrapper.find('.stub-item').trigger('click');
+
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
+  });
+
+  it('markiert die ausgewaehlte Listenzeile ueber selectedId', async () => {
+    vi.mocked(fabricApi.getAll).mockResolvedValue([sampleFabric]);
+
+    const wrapper = mount(FabricsList, { props: { selectedId: '1' }, global: globalStubs });
+    await flushPromises();
+
+    wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('.stub-item.selected-card').exists()).toBe(true);
+  });
+
+  // ─── Fokus-Navigation: ↑/↓ ──────────────────────────────────
+
+  it('verschiebt den Fokus mit Pfeil runter/hoch', async () => {
+    vi.mocked(fabricApi.getAll).mockResolvedValue([
+      sampleFabric,
+      { ...sampleFabric, id: '2', name: 'Second Fabric' },
+    ]);
+
+    const wrapper = mount(FabricsList, { global: globalStubs, attachTo: document.body });
+    await flushPromises();
+
+    const cards = wrapper.findAll('[data-focusable-card]');
+    expect(cards).toHaveLength(2);
+
+    (cards[0]!.element as HTMLElement).focus();
+    await cards[0]!.trigger('keydown', { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(cards[1]!.element);
+
+    await cards[1]!.trigger('keydown', { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(cards[0]!.element);
+
+    wrapper.unmount();
   });
 });

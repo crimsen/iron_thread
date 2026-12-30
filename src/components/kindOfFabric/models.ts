@@ -23,7 +23,7 @@ export const schema: FieldConfigKindOfFabric[] = [
  * The ID is set to -1, signaling to the API that this is a new record.
  */
 export const emptyKindOfFabric: KindOfFabric = {
-  id: -1,
+  id: '',
   name: '',
   presetKey: null,
 };

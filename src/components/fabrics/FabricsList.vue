@@ -5,25 +5,52 @@
     der den „Papierkorb" (ausgeblendete, weil noch verwendete Stoffe) zeigt und
     das Wiederherstellen erlaubt.
   -->
-  <div class="column" style="position: relative; min-height: 200px">
+  <div
+    ref="listRoot"
+    class="column"
+    style="position: relative; min-height: 200px"
+    @keydown="onListKeydown"
+  >
     <LoadingOverlay
       :loading="fabricStore.isLoading && fabricStore.fabrics.length === 0"
       :label="t('fabrics.loading')"
       :absolute="true"
     />
 
-    <div v-if="!fabricStore.isLoading || fabricStore.fabrics.length > 0" class="column">
-      <!-- Papierkorb-Umschalter -->
-      <div class="row justify-end q-px-sm">
-        <q-btn
-          flat
-          dense
-          no-caps
-          :icon="showHidden ? 'visibility_off' : 'delete_sweep'"
-          :label="showHidden ? t('fabrics.hideHidden') : t('fabrics.showHidden')"
-          @click="toggleHidden"
-        />
-      </div>
+    <div
+      v-if="!fabricStore.isLoading || fabricStore.fabrics.length > 0"
+      class="column folder-list-content"
+      :class="{ 'folders-enabled': settings.foldersEnabled }"
+    >
+      <FolderNavigation
+        v-if="settings.foldersEnabled"
+        v-model="currentFolderId"
+        scope="fabric"
+        :enabled="true"
+      />
+      <ListToolbar v-model="search" :filters-enabled="settings.foldersEnabled">
+        <template #view>
+          <q-btn-toggle
+            v-model="view"
+            dense
+            flat
+            no-caps
+            toggle-color="primary"
+            :options="viewOptions"
+            :aria-label="t('list.view.label')"
+          />
+        </template>
+        <template #trash>
+          <q-btn
+            flat
+            dense
+            no-caps
+            :icon="showHidden ? 'visibility_off' : 'delete_sweep'"
+            :label="showHidden ? t('fabrics.hideHidden') : t('fabrics.showHidden')"
+            @click="toggleHidden"
+          />
+        </template>
+      </ListToolbar>
 
       <!-- Papierkorb: ausgeblendete Stoffe, die noch in Projekten verwendet werden -->
       <div v-if="showHidden" class="q-px-sm q-pb-sm">
@@ -65,16 +92,61 @@
         <div class="empty-title q-mt-md">{{ t('fabrics.empty') }}</div>
         <div class="text-muted q-mt-xs">{{ t('fabrics.emptyHint') }}</div>
       </div>
+      <div v-else-if="filteredFabrics.length === 0" class="empty-state text-center q-pa-xl">
+        <div class="text-muted">{{ t('list.noResults') }}</div>
+      </div>
 
-      <!-- Stoff-Karten im Raster -->
-      <div v-else class="row q-col-gutter-sm q-pa-sm">
-        <div
-          v-for="fabric in fabricStore.fabrics"
-          :key="fabric.id ?? `fabric-${fabric.name}`"
-          class="col-xs-12 col-sm-6 col-md-4"
-        >
-          <FabricCard :fabric="fabric" />
+      <!-- Stoff-Karten im Raster. `card-grid` (auto-fill) hält die Karten lesbar,
+           auch wenn Ordner-Baum und Drawer Platz nehmen. -->
+      <div v-else-if="settings.fabricView === 'grid'" class="card-grid q-pa-sm">
+        <div v-for="fabric in filteredFabrics" :key="fabric.id ?? `fabric-${fabric.name}`">
+          <FabricCard
+            :fabric="fabric"
+            :selected="fabric.id === selectedId"
+            @activate="emits('activate', $event)"
+          />
         </div>
+      </div>
+
+      <!-- Kompakte Liste (Ansicht „Liste"): gleiche Aktivierung/Auswahl wie die Karte. -->
+      <div v-else class="q-pa-sm">
+        <q-list class="glass border-radius-all">
+          <q-item
+            v-for="fabric in filteredFabrics"
+            :key="fabric.id ?? `fabric-${fabric.name}`"
+            clickable
+            v-ripple
+            tabindex="0"
+            role="button"
+            data-focusable-card
+            :class="{ 'selected-card': fabric.id === selectedId }"
+            @click="emits('activate', fabric.id)"
+          >
+            <q-item-section avatar>
+              <q-avatar rounded size="40px">
+                <q-img v-if="thumb(fabric)" :src="thumb(fabric)" fit="cover" />
+                <q-icon v-else name="inventory_2" size="20px" />
+              </q-avatar>
+            </q-item-section>
+            <q-item-section>
+              <q-item-label>{{ fabric.name || '—' }}</q-item-label>
+              <q-item-label caption>{{ fabricMeta(fabric) }}</q-item-label>
+              <FolderPath
+                scope="fabric"
+                :folder-id="fabric.folderId"
+                :enabled="settings.foldersEnabled"
+              />
+            </q-item-section>
+            <q-item-section side>
+              <FolderMoveAction
+                scope="fabric"
+                :id="fabric.id"
+                :name="fabric.name || '—'"
+                :enabled="settings.foldersEnabled"
+              />
+            </q-item-section>
+          </q-item>
+        </q-list>
       </div>
     </div>
   </div>
@@ -90,20 +162,78 @@
 import { useFabricStore } from 'src/stores/fabricStore';
 import { useKindOfFabricStore } from 'src/stores/kindOfFabricStore';
 import { useFabricXProject } from 'src/stores/fabricXProject';
-import { useSettingsStore } from 'src/stores/settingsStore';
+import { applySettings, settingsState, useSettingsStore } from 'src/stores/settingsStore';
+import type { ViewMode } from 'src/stores/settingsStore';
+import { saveSettings } from 'src/utils/settings';
 import FabricCard from './FabricCard.vue';
 import LoadingOverlay from 'src/components/generic/LoadingOverlay.vue';
-import { onBeforeMount, ref } from 'vue';
+import ListToolbar from 'src/components/generic/ListToolbar.vue';
+import { computed, onBeforeMount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { formatLength } from 'src/utils';
+import { kindOfFabricName } from '../kindOfFabric/models';
 import type { Fabric } from 'src/types/extendedFabric';
+import { moveCardFocus } from 'src/utils/shortcuts';
+import FolderNavigation from 'src/components/folders/FolderNavigation.vue';
+import FolderMoveAction from 'src/components/folders/FolderMoveAction.vue';
+import FolderPath from 'src/components/folders/FolderPath.vue';
+import { useListFilters } from 'src/composables/useListFilters';
 
 const { t } = useI18n();
 const fabricStore = useFabricStore();
 const kindOfFabricStore = useKindOfFabricStore();
 const fabricXProjectStore = useFabricXProject();
 const settings = useSettingsStore();
+const { search } = useListFilters('fabric');
+const currentFolderId = ref<string | null>(null);
+const filteredFabrics = computed(() => {
+  const query = search.value.trim().toLocaleLowerCase();
+  return fabricStore.fabrics.filter(
+    (fabric) =>
+      (!settings.foldersEnabled || (fabric.folderId ?? null) === currentFolderId.value) &&
+      [
+        fabric.name,
+        fabric.producer,
+        fabric.length?.toString(),
+        fabric.width?.toString(),
+        fabric.costs?.toString(),
+        fabric.totalCosts?.toString(),
+        fabric.dateOfPurchase,
+      ].some((value) => value?.toLocaleLowerCase().includes(query)),
+  );
+});
+
+defineProps<{ selectedId?: string | null }>();
+const emits = defineEmits<{ activate: [id: string] }>();
+
+/** Fokus-Navigation zwischen den Karten mit ↑/↓ (DOM-Reihenfolge). */
+const listRoot = ref<HTMLElement | null>(null);
+const onListKeydown = (event: KeyboardEvent) => moveCardFocus(event, listRoot.value);
+
+/** Ansicht-Umschalter: liest/schreibt die gemerkte Einstellung und persistiert sie. */
+const view = computed<ViewMode>({
+  get: () => settings.fabricView,
+  set: (mode) => {
+    applySettings({ fabricView: mode });
+    void saveSettings({ ...settingsState });
+  },
+});
+
+const viewOptions = computed(() => [
+  { value: 'grid', icon: 'grid_view', label: t('list.view.grid') },
+  { value: 'list', icon: 'view_list', label: t('list.view.list') },
+]);
+
+/** Metazeile der Listenzeile: Stoffart · Länge. */
+const fabricMeta = (fabric: Fabric): string => {
+  const kind = kindOfFabricStore.getKindOfFabricById(fabric.kindOfFabricId || '');
+  const parts = [
+    kind ? kindOfFabricName(kind, t) : '',
+    formatLength(fabric.length, settings.lengthUnit),
+  ];
+  return parts.filter(Boolean).join(' · ');
+};
 
 /** Whether the "trash" (hidden fabrics) is shown. */
 const showHidden = ref(false);
@@ -140,7 +270,9 @@ onBeforeMount(async () => {
   font-weight: 600;
   color: var(--it-text);
 }
-.text-muted {
-  color: var(--it-text-muted);
+/* Ausgewählte Listenzeile: gleiche Markierung wie die Karte, zeilentauglich. */
+.selected-card {
+  border-left: 3px solid var(--it-nav-active-text);
+  box-shadow: var(--it-focus-ring);
 }
 </style>

@@ -33,10 +33,10 @@ use crate::{
 };
 
 /// A reference to a project assigned to a pattern.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Copy)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectForPattern {
-    pub project_id: i32,
+    pub project_id: String,
 }
 
 /// A size specification for a pattern: either a numeric range or a named label.
@@ -77,6 +77,57 @@ fn parse_sizes(raw: Option<&str>) -> Vec<SizeSpec> {
     specs
 }
 
+/// A pattern category tag (#28): an axis (stable preset id like `targetgroup`
+/// or `custom`) and its value. Stored as JSON in `pattern.categories`, like
+/// `sizes`.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryTag {
+    pub axis: String,
+    pub value: String,
+}
+
+/// A tag is kept only when both axis and value carry non-whitespace text.
+fn is_valid_tag(tag: &CategoryTag) -> bool {
+    !tag.axis.trim().is_empty() && !tag.value.trim().is_empty()
+}
+
+/// Parse the stored `pattern.categories` JSON into tags. Invalid JSON → empty;
+/// empty axes/values are dropped (`NULL`/leer = „keine Unterkategorien").
+fn parse_categories(raw: Option<&str>) -> Vec<CategoryTag> {
+    let Some(raw) = raw else { return vec![] };
+    let Ok(tags) = serde_json::from_str::<Vec<CategoryTag>>(raw) else {
+        return vec![];
+    };
+    tags.into_iter().filter(is_valid_tag).collect()
+}
+
+/// Serialize tags to the stored column: empty tags are dropped and no tag means
+/// `None` (NULL), mirroring `sizes`.
+fn categories_to_db(tags: &[CategoryTag]) -> Option<String> {
+    let clean: Vec<&CategoryTag> =
+        tags.iter().filter(|t| is_valid_tag(t)).collect();
+    (!clean.is_empty())
+        .then(|| serde_json::to_string(&clean).unwrap_or_default())
+}
+
+/// Kanonisiert eingehende `categories`-JSON (Sync-Pfad): leere Achsen/Werte
+/// werden entfernt, `NULL`/leer/leere Liste bedeutet „keine Tags".
+///
+/// `Ok(None)` = keine Tags, `Ok(Some(json))` = normalisierte Tags,
+/// `Err(())` = **strukturell ungültiges** JSON (kein `[{axis, value}]`) —
+/// Aufrufer muss das als Konflikt behandeln, statt vorhandene Tags still zu
+/// `NULL` zu machen.
+pub(crate) fn canonicalize_categories_checked(
+    raw: Option<&str>,
+) -> Result<Option<String>, ()> {
+    let Some(raw) = raw.filter(|s| !s.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let tags: Vec<CategoryTag> = serde_json::from_str(raw).map_err(|_| ())?;
+    Ok(categories_to_db(&tags))
+}
+
 /// Collect the stored display names of `files` into a map keyed by the stored
 /// (relative) path. Returns `None` when no file has a name (keeps payloads clean).
 fn collect_display_names(
@@ -95,14 +146,14 @@ fn collect_display_names(
 /// request clears the column (`None`). Only listed paths are touched.
 async fn apply_display_names<C>(
     names: &HashMap<String, String>,
-    pattern_id: i32,
+    pattern_id: String,
     db: &C,
 ) -> Result<(), MyError>
 where
     C: ConnectionTrait,
 {
     let rows: Vec<file::Model> = File::find()
-        .filter(file::Column::PatternId.eq(pattern_id))
+        .filter(file::Column::PatternId.eq(pattern_id.clone()))
         .all(db)
         .await?;
     for f in &rows {
@@ -110,10 +161,20 @@ where
             continue;
         };
         let trimmed = name.trim();
+        let new_display = (!trimmed.is_empty()).then(|| trimmed.to_string());
+        if new_display == f.display_name {
+            continue;
+        }
         let mut active: file::ActiveModel = f.clone().into();
-        active.display_name =
-            Set((!trimmed.is_empty()).then(|| trimmed.to_string()));
-        active.update(db).await?;
+        active.display_name = Set(new_display);
+        let updated = active.update(db).await?;
+        crate::sync::record_change(
+            db,
+            "file",
+            &updated.id,
+            &crate::sync::file_content_hash(&updated),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -122,7 +183,7 @@ where
 #[derive(Debug, Deserialize, Serialize, Clone, Default, FromQueryResult)]
 #[serde(rename_all = "camelCase")]
 pub struct PatternDTO {
-    pub id: i32,
+    pub id: String,
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     pub name: Option<String>,
@@ -131,7 +192,7 @@ pub struct PatternDTO {
     pub designer: Option<String>,
     #[serde_as(as = "PickFirst<(_, NoneAsEmptyString)>")]
     #[serde(default)]
-    pub price: Option<f32>,
+    pub price: Option<f64>,
     #[sea_orm(skip)]
     #[serde_as(as = "DefaultOnError")]
     #[serde(default)]
@@ -157,15 +218,25 @@ pub struct PatternDTO {
     #[serde(default)]
     pub sizes: Vec<SizeSpec>,
     #[sea_orm(skip)]
+    #[serde(default)]
+    pub categories: Vec<CategoryTag>,
+    #[sea_orm(skip)]
     #[serde_as(as = "NoneAsEmptyString")]
     #[serde(default)]
     pub notes: Option<String>,
+    /// Folder assignment (set/cleared via the move path, not the form save).
+    #[serde(default)]
+    pub folder_id: Option<String>,
 }
 
 impl From<PatternDTO> for ActiveModel {
     fn from(value: PatternDTO) -> Self {
         Self {
-            id: if value.id < 0 { NotSet } else { Set(value.id) },
+            id: if value.id.is_empty() {
+                NotSet
+            } else {
+                Set(value.id)
+            },
             name: Set(value.name),
             designer: Set(value.designer),
             price: Set(value.price),
@@ -175,6 +246,8 @@ impl From<PatternDTO> for ActiveModel {
                 Some(serde_json::to_string(&value.sizes).unwrap_or_default())
             }),
             notes: Set(value.notes.filter(|s| !s.trim().is_empty())),
+            categories: Set(categories_to_db(&value.categories)),
+            folder_id: NotSet,
         }
     }
 }
@@ -187,7 +260,9 @@ impl From<Model> for PatternDTO {
             designer: value.designer,
             price: value.price,
             sizes: parse_sizes(value.sizes.as_deref()),
+            categories: parse_categories(value.categories.as_deref()),
             notes: value.notes,
+            folder_id: value.folder_id,
             ..Default::default()
         }
     }
@@ -195,9 +270,9 @@ impl From<Model> for PatternDTO {
 
 impl PatternDTO {
     /// Find a pattern by ID, including its file paths and project assignments.
-    pub async fn find_by_id(db: &DbConn, id: i32) -> Result<Self, MyError> {
+    pub async fn find_by_id(db: &DbConn, id: String) -> Result<Self, MyError> {
         log::debug!("PatternDTO::find_by_id: looking up pattern {}", id);
-        let model = Pattern::find_by_id(id)
+        let model = Pattern::find_by_id(id.clone())
             .one(db)
             .await?
             .ok_or_else(|| MyError::Validation("pattern not found".into()))?;
@@ -205,7 +280,7 @@ impl PatternDTO {
 
         // Load associated PDF files, main PDF first
         let files: Vec<file::Model> = File::find()
-            .filter(file::Column::PatternId.eq(pattern_base.id))
+            .filter(file::Column::PatternId.eq(pattern_base.id.clone()))
             .order_by_desc(file::Column::IsMain)
             .all(db)
             .await?;
@@ -220,13 +295,16 @@ impl PatternDTO {
 
         // Load associated projects
         let relations: Vec<pattern_x_project::Model> = PatternXProject::find()
-            .filter(pattern_x_project::Column::PatternId.eq(pattern_base.id))
+            .filter(
+                pattern_x_project::Column::PatternId
+                    .eq(pattern_base.id.clone()),
+            )
             .all(db)
             .await?;
         pattern_base.projects = relations
             .into_iter()
             .map(|rel| ProjectForPattern {
-                project_id: rel.project_id,
+                project_id: rel.project_id.clone(),
             })
             .collect();
         Ok(pattern_base)
@@ -274,7 +352,7 @@ impl PatternDTO {
             dto.projects = projects
                 .iter()
                 .map(|rel| ProjectForPattern {
-                    project_id: rel.project_id,
+                    project_id: rel.project_id.clone(),
                 })
                 .collect();
             result.push(dto);
@@ -284,9 +362,9 @@ impl PatternDTO {
 
     /// Save a pattern, handling PDF file linking and project assignments.
     ///
-    /// The `app` parameter is retained for Tauri command compatibility but is no
-    /// longer used for file I/O — files are pre-written by the frontend via
-    /// `@tauri-apps/plugin-fs` to avoid OOM on large PDFs.
+    /// Läuft in einer Transaktion (Datenänderung + Sync-Aufzeichnung atomar). Der
+    /// Dateisystem-/Pfadteil bleibt hier; der DB-Kern {@link apply_pattern} ist
+    /// AppHandle-frei und in-memory testbar.
     pub async fn save(
         self,
         db: &DbConn,
@@ -298,187 +376,71 @@ impl PatternDTO {
             self.new_file_paths.len()
         );
 
-        let active_model: pattern::ActiveModel = self.clone().into();
-
-        // 1. Insert or update the pattern itself
-        let saved_model = if active_model.id == NotSet {
-            log::debug!("PatternDTO::save: inserting new pattern");
-            active_model.insert(db).await?
+        let is_new = self.id.is_empty();
+        let final_id = if is_new {
+            crate::utils::new_uuid()
         } else {
-            log::debug!(
-                "PatternDTO::save: updating pattern id={:?}",
-                active_model.id
-            );
-            active_model.update(db).await?
+            self.id.clone()
         };
-        let final_id = saved_model.id;
-        log::debug!("PatternDTO::save: pattern saved with id={}", final_id);
 
-        // 2. Handle PDF files – link already-saved files to this pattern.
-        //    The files were written directly by the frontend (via
-        //    @tauri-apps/plugin-fs) to avoid OOM crashes on large PDFs. We only
-        //    create the DB records here.
-        let mut new_paths: Vec<String> = vec![];
-        for path in self.new_file_paths.clone() {
-            log::debug!(
-                "PatternDTO::save: creating file record for path={}",
-                path
-            );
-            // Track the generated PDF thumbnail (if present) as `preview_path`, so
-            // the startup cleanup keeps it (it is not a separate `file` row).
-            let thumb = path
-                .strip_suffix(".pdf")
-                .map(|stem| format!("{stem}.thumb.png"))
-                .filter(|p| std::path::Path::new(p).exists());
-            let file_model =
-                create_file_record(&path, thumb.as_deref(), db, app).await?;
-            log::debug!(
-                "PatternDTO::save: file created with id={}, path={:?}",
-                file_model.id,
-                file_model.path
-            );
+        // Thumbnails prüfen und alle Pfade relativieren (unveränderte Funktionen).
+        let new_files: Vec<(String, Option<String>)> = self
+            .new_file_paths
+            .iter()
+            .map(|p| {
+                let thumb = p
+                    .strip_suffix(".pdf")
+                    .map(|stem| format!("{stem}.thumb.png"))
+                    .filter(|t| std::path::Path::new(t).exists())
+                    .map(|t| relativize_path(app, &t));
+                (relativize_path(app, p), thumb)
+            })
+            .collect();
+        let keep_paths: Vec<String> = self
+            .file_paths
+            .iter()
+            .map(|p| relativize_path(app, p))
+            .collect();
+        let main_path = self
+            .main_file_path
+            .as_ref()
+            .map(|p| relativize_path(app, p));
+        let display_names: Option<HashMap<String, String>> =
+            self.display_names.as_ref().map(|m| {
+                m.iter()
+                    .map(|(k, v)| (relativize_path(app, k), v.clone()))
+                    .collect()
+            });
 
-            // Link the file to the pattern via pattern_id
-            let mut file_active = file_model.into_active_model();
-            file_active.pattern_id = Set(Some(final_id));
-            let saved_file = file_active.update(db).await?;
-            new_paths.push(saved_file.path);
-        }
-
-        // 2b. Delete-diff: remove DB files not in the keep-set (existing paths ∪
-        //     newly added paths). Runs for existing patterns even when all files
-        //     were removed, and for brand-new patterns that brought files.
-        if self.id >= 0 || !new_paths.is_empty() {
-            let db_files: Vec<file::Model> = File::find()
-                .filter(file::Column::PatternId.eq(final_id))
-                .all(db)
-                .await?;
-            let mut keep_paths: Vec<String> = self
-                .file_paths
+        let input = PatternSave {
+            id: final_id.clone(),
+            is_new,
+            existed: !is_new,
+            name: self.name.clone(),
+            designer: self.designer.clone(),
+            price: self.price,
+            sizes: self.sizes.clone(),
+            categories: self.categories.clone(),
+            notes: self.notes.clone(),
+            new_files,
+            keep_paths,
+            main_path,
+            display_names,
+            projects: self
+                .projects
                 .iter()
-                .map(|p| relativize_path(app, p))
-                .collect();
-            keep_paths.extend(new_paths.iter().cloned());
+                .map(|p| p.project_id.clone())
+                .collect(),
+        };
 
-            for db_file in &db_files {
-                if !keep_paths.contains(&db_file.path) {
-                    remove_file_from_disk(&resolve_path(app, &db_file.path));
-                    if let Some(preview) = &db_file.preview_path {
-                        remove_file_from_disk(&resolve_path(app, preview));
-                    }
-                    let file_active: file::ActiveModel = db_file.clone().into();
-                    file::Entity::delete(file_active).exec(db).await?;
-                    log::debug!(
-                        "PatternDTO::save: deleted orphaned file {}",
-                        db_file.path
-                    );
-                }
-            }
+        let txn = db.begin().await?;
+        let (_saved, to_remove) = apply_pattern(&txn, input).await?;
+        txn.commit().await?;
+
+        for relative in to_remove {
+            remove_file_from_disk(&resolve_path(app, &relative));
         }
 
-        // 2c. Main flag: main = explicit main_file_path, else the first kept file
-        //     by id. Set is_main on the match, false on the rest.
-        let pattern_files: Vec<file::Model> = File::find()
-            .filter(file::Column::PatternId.eq(final_id))
-            .order_by_asc(file::Column::Id)
-            .all(db)
-            .await?;
-        if !pattern_files.is_empty() {
-            let main_rel = self
-                .main_file_path
-                .as_ref()
-                .map(|p| relativize_path(app, p));
-            let main_id = main_rel
-                .as_ref()
-                .and_then(|mp| pattern_files.iter().find(|f| &f.path == mp))
-                .map(|f| f.id)
-                .unwrap_or(pattern_files[0].id);
-
-            for f in &pattern_files {
-                let mut active: file::ActiveModel = f.clone().into();
-                active.is_main = Set(f.id == main_id);
-                active.update(db).await?;
-            }
-            log::debug!(
-                "PatternDTO::save: main file set to id={} for pattern {}",
-                main_id,
-                final_id
-            );
-        }
-
-        // 2d. Display names: the client sends absolute paths (like `file_paths`), so
-        //     relativize the keys before matching the stored rows.
-        if let Some(names) = &self.display_names {
-            let names: HashMap<String, String> = names
-                .iter()
-                .map(|(p, n)| (relativize_path(app, p), n.clone()))
-                .collect();
-            apply_display_names(&names, final_id, db).await?;
-        }
-
-        // 3. Sync project assignments if updating existing pattern
-        if self.id >= 0 {
-            let current_relations = PatternXProject::find()
-                .filter(pattern_x_project::Column::PatternId.eq(self.id))
-                .all(db)
-                .await?;
-            let to_delete_relations: Vec<i32> = current_relations
-                .iter()
-                .filter_map(|p| {
-                    if !self
-                        .clone()
-                        .projects
-                        .iter()
-                        .any(|proj| proj.project_id == p.project_id)
-                    {
-                        Some(p.project_id)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            if !to_delete_relations.is_empty() {
-                log::debug!(
-                    "PatternDTO::save: removing {} stale project assignments",
-                    to_delete_relations.len()
-                );
-                PatternXProject::delete_many()
-                    .filter(pattern_x_project::Column::PatternId.eq(self.id))
-                    .filter(
-                        pattern_x_project::Column::ProjectId
-                            .is_in(to_delete_relations),
-                    )
-                    .exec(db)
-                    .await?;
-            }
-        }
-
-        // 4. Insert/update project assignments
-        for p in &self.projects {
-            log::debug!(
-                "PatternDTO::save: assigning pattern {} to project {}",
-                final_id,
-                p.project_id
-            );
-            let model = pattern_x_project::ActiveModel {
-                pattern_id: Set(final_id),
-                project_id: Set(p.project_id),
-                size: NotSet,
-            };
-            PatternXProject::insert(model)
-                .on_conflict(
-                    OnConflict::columns([
-                        pattern_x_project::Column::PatternId,
-                        pattern_x_project::Column::ProjectId,
-                    ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(db)
-                .await?;
-        }
-
-        log::debug!("PatternDTO::save: reloading saved pattern {}", final_id);
         PatternDTO::find_by_id(db, final_id).await
     }
 
@@ -489,7 +451,7 @@ impl PatternDTO {
     /// reuse {@link PatternDTO::save}: its delete-diff would drop files the caller did
     /// not list.
     pub async fn attach_files(
-        pattern_id: i32,
+        pattern_id: String,
         paths: Vec<String>,
         display_names: Option<HashMap<String, String>>,
         db: &DbConn,
@@ -502,14 +464,14 @@ impl PatternDTO {
         );
 
         let txn = db.begin().await?;
-        Pattern::find_by_id(pattern_id)
+        Pattern::find_by_id(pattern_id.clone())
             .one(&txn)
             .await?
             .ok_or_else(|| MyError::Validation("pattern not found".into()))?;
 
         // When a main PDF already exists, new files must not take the flag.
         let has_main = File::find()
-            .filter(file::Column::PatternId.eq(pattern_id))
+            .filter(file::Column::PatternId.eq(pattern_id.clone()))
             .filter(file::Column::IsMain.eq(true))
             .one(&txn)
             .await?
@@ -527,9 +489,16 @@ impl PatternDTO {
 
             // Link the record to the pattern; keep the existing files untouched.
             let mut active = file_model.into_active_model();
-            active.pattern_id = Set(Some(pattern_id));
+            active.pattern_id = Set(Some(pattern_id.clone()));
             active.is_main = Set(!has_main && index == 0);
-            active.update(&txn).await?;
+            let updated = active.update(&txn).await?;
+            crate::sync::record_change(
+                &txn,
+                "file",
+                &updated.id,
+                &crate::sync::file_content_hash(&updated),
+            )
+            .await?;
         }
 
         // Keep the handed-over original names (client sends absolute paths).
@@ -538,12 +507,248 @@ impl PatternDTO {
                 .iter()
                 .map(|(p, n)| (relativize_path(app, p), n.clone()))
                 .collect();
-            apply_display_names(&names, pattern_id, &txn).await?;
+            apply_display_names(&names, pattern_id.clone(), &txn).await?;
         }
         txn.commit().await?;
 
         PatternDTO::find_by_id(db, pattern_id).await
     }
+}
+
+/// Eingaben für den AppHandle-freien DB-Teil des Muster-Speicherns.
+///
+/// Alle Pfade sind **relativ** zum App-Datenverzeichnis.
+pub(crate) struct PatternSave {
+    pub id: String,
+    pub is_new: bool,
+    /// Ob das Muster schon existierte (steuert den Lösch-Diff).
+    pub existed: bool,
+    pub name: Option<String>,
+    pub designer: Option<String>,
+    pub price: Option<f64>,
+    pub sizes: Vec<SizeSpec>,
+    pub categories: Vec<CategoryTag>,
+    pub notes: Option<String>,
+    /// Neue Dateien: relativer Pfad plus optionaler relativer Thumbnail-Pfad.
+    pub new_files: Vec<(String, Option<String>)>,
+    /// Behalten-Liste (relativ) der bestehenden Dateien.
+    pub keep_paths: Vec<String>,
+    pub main_path: Option<String>,
+    /// Relativer Pfad → Anzeigename.
+    pub display_names: Option<HashMap<String, String>>,
+    pub projects: Vec<String>,
+}
+
+/// Kanonischer Hash der semantischen Felder eines Musters (ohne Version/Zeit).
+///
+/// `folderId`/`categories` kommen nur dazu, wenn gesetzt — so bleiben die Hashes
+/// unsortierter/untagged Zeilen unverändert (kein Scheinkonflikt beim ersten Sync).
+pub(crate) fn pattern_content_hash(model: &pattern::Model) -> String {
+    let mut value = serde_json::json!({
+        "name": model.name,
+        "designer": model.designer,
+        "price": model.price,
+        "sizes": model.sizes,
+        "notes": model.notes,
+    });
+    crate::sync::insert_optional_fields(
+        &mut value,
+        [
+            ("categories", model.categories.as_deref()),
+            ("folderId", model.folder_id.as_deref()),
+        ],
+    );
+    crate::sync::content_hash(&value)
+}
+
+/// DB-Teil des Muster-Speicherns, AppHandle-frei (in-memory testbar).
+///
+/// Liefert die **relativen** Pfade der Dateien zurück, die der Aufrufer nach dem
+/// Commit von der Platte entfernt.
+pub(crate) async fn apply_pattern<C: ConnectionTrait>(
+    db: &C,
+    input: PatternSave,
+) -> Result<(pattern::Model, Vec<String>), MyError> {
+    let active = pattern::ActiveModel {
+        id: Set(input.id.clone()),
+        name: Set(input.name),
+        designer: Set(input.designer),
+        price: Set(input.price),
+        sizes: Set(if input.sizes.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&input.sizes).unwrap_or_default())
+        }),
+        notes: Set(input.notes.filter(|s| !s.trim().is_empty())),
+        categories: Set(categories_to_db(&input.categories)),
+        folder_id: NotSet,
+    };
+    let saved = if input.is_new {
+        active.insert(db).await?
+    } else {
+        active.update(db).await?
+    };
+    let final_id = saved.id.clone();
+    crate::sync::record_change(
+        db,
+        "pattern",
+        &final_id,
+        &pattern_content_hash(&saved),
+    )
+    .await?;
+
+    // Neue Dateien anlegen.
+    let mut new_paths: Vec<String> = vec![];
+    for (rel, thumb) in input.new_files {
+        let new_file = file::ActiveModel {
+            id: Set(crate::utils::new_uuid()),
+            path: Set(rel),
+            preview_path: Set(thumb),
+            display_name: Set(None),
+            pattern_id: Set(Some(final_id.clone())),
+            fabric_id: Set(None),
+            project_id: Set(None),
+            person_id: Set(None),
+            knowledge_id: Set(None),
+            is_main: Set(false),
+        };
+        let saved_file = new_file.insert(db).await?;
+        crate::sync::record_change(
+            db,
+            "file",
+            &saved_file.id,
+            &crate::sync::file_content_hash(&saved_file),
+        )
+        .await?;
+        new_paths.push(saved_file.path);
+    }
+
+    // Lösch-Diff: Dateien, die nicht mehr in der Behalten-Liste stehen.
+    let mut to_remove: Vec<String> = vec![];
+    if input.existed || !new_paths.is_empty() {
+        let db_files: Vec<file::Model> = File::find()
+            .filter(file::Column::PatternId.eq(final_id.clone()))
+            .all(db)
+            .await?;
+        let mut keep = input.keep_paths.clone();
+        keep.extend(new_paths.iter().cloned());
+        for db_file in &db_files {
+            if !keep.contains(&db_file.path) {
+                to_remove.push(db_file.path.clone());
+                if let Some(p) = &db_file.preview_path {
+                    to_remove.push(p.clone());
+                }
+                let file_active: file::ActiveModel = db_file.clone().into();
+                file::Entity::delete(file_active).exec(db).await?;
+                crate::sync::mark_deleted(db, "file", &db_file.id).await?;
+            }
+        }
+    }
+
+    // Main-Flag: explizites `main_path`, sonst erste Datei nach id.
+    let pattern_files: Vec<file::Model> = File::find()
+        .filter(file::Column::PatternId.eq(final_id.clone()))
+        .order_by_asc(file::Column::Id)
+        .all(db)
+        .await?;
+    if !pattern_files.is_empty() {
+        let main_id = input
+            .main_path
+            .as_ref()
+            .and_then(|mp| pattern_files.iter().find(|f| &f.path == mp))
+            .map(|f| f.id.clone())
+            .unwrap_or(pattern_files[0].id.clone());
+        for f in &pattern_files {
+            let is_main = f.id == main_id;
+            if f.is_main == is_main {
+                continue;
+            }
+            let mut active: file::ActiveModel = f.clone().into();
+            active.is_main = Set(is_main);
+            let updated = active.update(db).await?;
+            crate::sync::record_change(
+                db,
+                "file",
+                &updated.id,
+                &crate::sync::file_content_hash(&updated),
+            )
+            .await?;
+        }
+    }
+
+    // Anzeigenamen der Dateien.
+    if let Some(names) = &input.display_names {
+        apply_display_names(names, final_id.clone(), db).await?;
+    }
+
+    // Verknüpfungen: entfernen, was nicht mehr gewünscht ist.
+    if input.existed {
+        let current = PatternXProject::find()
+            .filter(pattern_x_project::Column::PatternId.eq(final_id.clone()))
+            .all(db)
+            .await?;
+        let to_delete: Vec<String> = current
+            .iter()
+            .filter(|p| !input.projects.contains(&p.project_id))
+            .map(|p| p.project_id.clone())
+            .collect();
+        if !to_delete.is_empty() {
+            PatternXProject::delete_many()
+                .filter(
+                    pattern_x_project::Column::PatternId.eq(final_id.clone()),
+                )
+                .filter(
+                    pattern_x_project::Column::ProjectId
+                        .is_in(to_delete.clone()),
+                )
+                .exec(db)
+                .await?;
+            for project_id in &to_delete {
+                crate::sync::mark_deleted(
+                    db,
+                    "pattern_x_project",
+                    &format!("{final_id}|{project_id}"),
+                )
+                .await?;
+            }
+        }
+    }
+    for project_id in &input.projects {
+        let model = pattern_x_project::ActiveModel {
+            pattern_id: Set(final_id.clone()),
+            project_id: Set(project_id.clone()),
+            size: NotSet,
+        };
+        PatternXProject::insert(model)
+            .on_conflict(
+                OnConflict::columns([
+                    pattern_x_project::Column::PatternId,
+                    pattern_x_project::Column::ProjectId,
+                ])
+                .do_nothing()
+                .to_owned(),
+            )
+            .exec_without_returning(db)
+            .await?;
+        if let Some(row) = PatternXProject::find()
+            .filter(pattern_x_project::Column::PatternId.eq(final_id.clone()))
+            .filter(pattern_x_project::Column::ProjectId.eq(project_id.clone()))
+            .one(db)
+            .await?
+        {
+            crate::sync::record_change(
+                db,
+                "pattern_x_project",
+                &format!("{final_id}|{project_id}"),
+                &crate::sync::content_hash(
+                    &serde_json::json!({ "size": row.size }),
+                ),
+            )
+            .await?;
+        }
+    }
+
+    Ok((saved, to_remove))
 }
 
 #[cfg(test)]
@@ -554,24 +759,28 @@ mod tests {
     fn test_pattern_dto_roundtrip() {
         // Verify that serialization/deserialization works correctly
         let dto = PatternDTO {
-            id: 1,
+            id: "1".to_string(),
             name: Some(String::from("Test Pattern")),
             designer: Some(String::from("Test Designer")),
             price: Some(12.50),
-            projects: vec![ProjectForPattern { project_id: 1 }],
+            projects: vec![ProjectForPattern {
+                project_id: "1".to_string(),
+            }],
             file_paths: vec![String::from("/path/to/test.pdf")],
             new_file_paths: vec![],
             main_file_path: None,
             display_names: None,
             sizes: vec![],
+            categories: vec![],
             notes: None,
+            folder_id: None,
         };
 
         // Serialize to JSON
         let json = serde_json::to_string(&dto).expect("serialize");
         assert!(json.contains("\"name\":\"Test Pattern\""));
         assert!(json.contains("\"price\":12.5"));
-        assert!(json.contains("\"projectId\":1"));
+        assert!(json.contains("\"projectId\":\"1\""));
 
         // Deserialize back
         let deserialized: PatternDTO =
@@ -588,7 +797,7 @@ mod tests {
     fn test_pattern_dto_empty_fields() {
         // Verify that optional fields can be null/missing
         let dto = PatternDTO {
-            id: -1,
+            id: String::new(),
             name: None,
             designer: None,
             price: None,
@@ -598,7 +807,9 @@ mod tests {
             main_file_path: None,
             display_names: None,
             sizes: vec![],
+            categories: vec![],
             notes: None,
+            folder_id: None,
         };
 
         let json = serde_json::to_string(&dto).expect("serialize");
@@ -619,7 +830,7 @@ mod tests {
         // Deserialize a client payload carrying the keep-list, new files and the
         // chosen main file.
         let json = r#"{
-            "id": 7,
+            "id": "7",
             "filePaths": ["/a/existing.pdf", "/b/other.pdf"],
             "newFilePaths": ["/c/new.pdf"],
             "mainFilePath": "/c/new.pdf"
@@ -634,7 +845,7 @@ mod tests {
         assert_eq!(dto.main_file_path.as_deref(), Some("/c/new.pdf"));
 
         // `mainFilePath: null` and missing transient fields are accepted.
-        let json_min = r#"{ "id": 7, "filePaths": [] }"#;
+        let json_min = r#"{ "id": "7", "filePaths": [] }"#;
         let dto_min: PatternDTO =
             serde_json::from_str(json_min).expect("deserialize min");
         assert!(dto_min.file_paths.is_empty());
@@ -646,7 +857,7 @@ mod tests {
     fn test_pattern_dto_sizes_notes_payload() {
         // A client payload carrying size specs (ranges + labels) and HTML notes.
         let json = r#"{
-            "id": 3,
+            "id": "3",
             "sizes": [
                 {"kind":"range","from":"56","to":"104","step":6},
                 {"kind":"range","from":"32","to":"50","step":2,"group":"women"},
@@ -685,7 +896,7 @@ mod tests {
         assert_eq!(dto.notes.as_deref(), Some("<p>x</p>"));
 
         // `sizes` defaults to an empty vec when absent.
-        let json_min = r#"{ "id": 3 }"#;
+        let json_min = r#"{ "id": "3" }"#;
         let dto_min: PatternDTO =
             serde_json::from_str(json_min).expect("deserialize min");
         assert!(dto_min.sizes.is_empty());
@@ -696,16 +907,16 @@ mod tests {
     fn test_pattern_dto_notes_null_and_absent_are_none() {
         // `notes` must accept null, missing and "" uniformly as None.
         let with_null: PatternDTO =
-            serde_json::from_str(r#"{ "id": 1, "notes": null }"#)
+            serde_json::from_str(r#"{ "id": "1", "notes": null }"#)
                 .expect("null notes");
         assert!(with_null.notes.is_none());
 
         let absent: PatternDTO =
-            serde_json::from_str(r#"{ "id": 1 }"#).expect("absent notes");
+            serde_json::from_str(r#"{ "id": "1" }"#).expect("absent notes");
         assert!(absent.notes.is_none());
 
         let empty: PatternDTO =
-            serde_json::from_str(r#"{ "id": 1, "notes": "" }"#)
+            serde_json::from_str(r#"{ "id": "1", "notes": "" }"#)
                 .expect("empty notes");
         assert!(empty.notes.is_none());
     }
@@ -715,7 +926,7 @@ mod tests {
         // A pattern saved with a blank note must persist `notes = NULL`.
         for blank in [Some(""), Some("   "), None] {
             let dto = PatternDTO {
-                id: 1,
+                id: "1".to_string(),
                 notes: blank.map(String::from),
                 ..Default::default()
             };
@@ -732,12 +943,14 @@ mod tests {
     #[test]
     fn test_pattern_from_model_invalid_sizes_is_empty() {
         let model = Model {
-            id: 5,
+            id: "5".to_string(),
             name: None,
             designer: None,
             price: None,
             sizes: Some("not json".to_string()),
             notes: None,
+            categories: None,
+            folder_id: None,
         };
         assert!(PatternDTO::from(model).sizes.is_empty());
     }
@@ -746,7 +959,7 @@ mod tests {
     fn test_pattern_unknown_group_is_dropped() {
         // Only kids|women|men are valid; anything else becomes None.
         let model = Model {
-            id: 7,
+            id: "7".to_string(),
             name: None,
             designer: None,
             price: None,
@@ -755,6 +968,8 @@ mod tests {
                     .to_string(),
             ),
             notes: None,
+            categories: None,
+            folder_id: None,
         };
         let dto = PatternDTO::from(model);
         assert_eq!(
@@ -775,10 +990,128 @@ mod tests {
     }
 
     #[test]
+    fn test_pattern_categories_normalize_and_roundtrip() {
+        // Empty axes/values are dropped; the rest survives a JSON roundtrip.
+        let dto = PatternDTO {
+            id: String::new(),
+            categories: vec![
+                CategoryTag {
+                    axis: "targetgroup".into(),
+                    value: "kids".into(),
+                },
+                CategoryTag {
+                    axis: "  ".into(),
+                    value: "ignored".into(),
+                },
+                CategoryTag {
+                    axis: "sleeve".into(),
+                    value: "".into(),
+                },
+                CategoryTag {
+                    axis: "custom".into(),
+                    value: "Kapuze".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        let active: ActiveModel = dto.into();
+        let Set(stored) = active.categories else {
+            panic!("categories not set")
+        };
+        let stored = stored.expect("non-empty tags are stored");
+        assert!(stored.contains("targetgroup"));
+        assert!(!stored.contains("ignored"));
+
+        let model = Model {
+            id: "7".to_string(),
+            name: None,
+            designer: None,
+            price: None,
+            sizes: None,
+            notes: None,
+            categories: Some(stored),
+            folder_id: None,
+        };
+        assert_eq!(
+            PatternDTO::from(model).categories,
+            vec![
+                CategoryTag {
+                    axis: "targetgroup".into(),
+                    value: "kids".into()
+                },
+                CategoryTag {
+                    axis: "custom".into(),
+                    value: "Kapuze".into()
+                },
+            ]
+        );
+
+        // Only empty tags → NULL column.
+        let empty: ActiveModel = PatternDTO {
+            id: "x".to_string(),
+            categories: vec![CategoryTag {
+                axis: "".into(),
+                value: "x".into(),
+            }],
+            ..Default::default()
+        }
+        .into();
+        assert_eq!(empty.categories, Set(None));
+    }
+
+    #[test]
+    fn test_pattern_categories_hash_compat_and_inclusion() {
+        let base = Model {
+            id: "p".to_string(),
+            name: Some("M".into()),
+            designer: None,
+            price: None,
+            sizes: None,
+            notes: None,
+            categories: None,
+            folder_id: None,
+        };
+        // Without tags/folder the hash equals the pre-#28 projection (new keys
+        // are omitted), so existing rows keep their content hashes.
+        assert_eq!(
+            pattern_content_hash(&base),
+            crate::sync::content_hash(&serde_json::json!({
+                "name": base.name,
+                "designer": base.designer,
+                "price": base.price,
+                "sizes": base.sizes,
+                "notes": base.notes,
+            }))
+        );
+        let mut tagged = base.clone();
+        tagged.categories =
+            Some(r#"[{"axis":"custom","value":"Kapuze"}]"#.into());
+        assert_ne!(pattern_content_hash(&base), pattern_content_hash(&tagged));
+        let mut filed = base.clone();
+        filed.folder_id = Some("f1".into());
+        assert_ne!(pattern_content_hash(&base), pattern_content_hash(&filed));
+    }
+
+    #[test]
+    fn test_pattern_invalid_categories_json_is_empty() {
+        let model = Model {
+            id: "8".to_string(),
+            name: None,
+            designer: None,
+            price: None,
+            sizes: None,
+            notes: None,
+            categories: Some("not json".to_string()),
+            folder_id: None,
+        };
+        assert!(PatternDTO::from(model).categories.is_empty());
+    }
+
+    #[test]
     fn test_pattern_dto_sizes_roundtrip_json() {
         // ActiveModel stores size specs as JSON and the DTO reads them back.
         let dto = PatternDTO {
-            id: -1,
+            id: String::new(),
             sizes: vec![
                 SizeSpec::Range {
                     from: "56".into(),
@@ -798,12 +1131,14 @@ mod tests {
             panic!("sizes not set")
         };
         let model = Model {
-            id: 6,
+            id: "6".to_string(),
             name: None,
             designer: None,
             price: None,
             sizes: stored,
             notes: None,
+            categories: None,
+            folder_id: None,
         };
         assert_eq!(PatternDTO::from(model).sizes, dto.sizes);
     }
@@ -812,7 +1147,7 @@ mod tests {
     fn test_pattern_dto_display_names_payload() {
         // Client payload: names keyed by the same absolute paths as file_paths.
         let json = r#"{
-            "id": 3,
+            "id": "3",
             "filePaths": ["/a/existing.pdf", "/a/other.pdf"],
             "newFilePaths": ["/a/new.pdf"],
             "displayNames": {
@@ -830,7 +1165,7 @@ mod tests {
 
         // Absent `displayNames` stays None (nothing to apply).
         let dto_min: PatternDTO =
-            serde_json::from_str(r#"{ "id": 3 }"#).expect("min");
+            serde_json::from_str(r#"{ "id": "3" }"#).expect("min");
         assert!(dto_min.display_names.is_none());
     }
 
@@ -838,23 +1173,27 @@ mod tests {
     fn test_collect_display_names_skips_files_without_a_name() {
         let files = vec![
             file::Model {
-                id: 1,
+                id: "1".to_string(),
                 path: "pattern/a.pdf".into(),
                 preview_path: None,
                 display_name: Some("Hose".into()),
-                pattern_id: Some(1),
+                pattern_id: Some("1".to_string()),
                 fabric_id: None,
                 project_id: None,
+                person_id: None,
+                knowledge_id: None,
                 is_main: true,
             },
             file::Model {
-                id: 2,
+                id: "2".to_string(),
                 path: "pattern/b.pdf".into(),
                 preview_path: None,
                 display_name: None,
-                pattern_id: Some(1),
+                pattern_id: Some("1".to_string()),
                 fabric_id: None,
                 project_id: None,
+                person_id: None,
+                knowledge_id: None,
                 is_main: false,
             },
         ];
@@ -871,6 +1210,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_apply_display_names_stores_kept_and_new_and_clears_blank() {
+        use migration::MigratorTrait;
         use sea_orm::{ConnectOptions, Database};
 
         let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
@@ -878,26 +1218,20 @@ mod tests {
         let db = Database::connect(opt)
             .await
             .expect("connect sqlite::memory:");
+        // Echte Migrationen, damit die Sync-Tabellen vorhanden sind.
+        migration::Migrator::up(&db, None).await.unwrap();
+        crate::database::ensure_local_device(&db).await.unwrap();
         db.execute_unprepared(
-            "CREATE TABLE file (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                path TEXT NOT NULL,
-                preview_path TEXT,
-                display_name TEXT,
-                pattern_id INTEGER,
-                fabric_id INTEGER,
-                project_id INTEGER,
-                is_main BOOLEAN NOT NULL DEFAULT 0
-            )",
+            "INSERT INTO pattern (id, name) VALUES ('1', 'A'), ('2', 'B')",
         )
         .await
-        .expect("create file table");
+        .expect("seed patterns");
         db.execute_unprepared(
-            "INSERT INTO file (path, display_name, pattern_id, is_main)
+            "INSERT INTO file (id, path, display_name, pattern_id, is_main)
              VALUES
-               ('pattern/kept.pdf', NULL, 1, 1),
-               ('pattern/new.pdf', NULL, 1, 0),
-               ('pattern/other.pdf', 'Alt', 2, 0)",
+               ('1', 'pattern/kept.pdf', NULL, '1', 1),
+               ('2', 'pattern/new.pdf', NULL, '1', 0),
+               ('3', 'pattern/other.pdf', 'Alt', '2', 0)",
         )
         .await
         .expect("seed files");
@@ -909,11 +1243,21 @@ mod tests {
         ]
         .into_iter()
         .collect();
-        apply_display_names(&names, 1, &db).await.expect("apply");
+        apply_display_names(&names, "1".to_string(), &db)
+            .await
+            .expect("apply");
 
-        let kept = File::find_by_id(1).one(&db).await.unwrap().unwrap();
+        let kept = File::find_by_id("1".to_string())
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(kept.display_name.as_deref(), Some("Hose"));
-        let new = File::find_by_id(2).one(&db).await.unwrap().unwrap();
+        let new = File::find_by_id("2".to_string())
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(new.display_name.as_deref(), Some("Kleid"));
 
         // A blank request clears the stored name; unlisted rows keep theirs.
@@ -921,10 +1265,153 @@ mod tests {
             [("pattern/kept.pdf".to_string(), "   ".to_string())]
                 .into_iter()
                 .collect();
-        apply_display_names(&clear, 1, &db).await.expect("clear");
-        let kept = File::find_by_id(1).one(&db).await.unwrap().unwrap();
+        apply_display_names(&clear, "1".to_string(), &db)
+            .await
+            .expect("clear");
+        let kept = File::find_by_id("1".to_string())
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(kept.display_name.is_none());
-        let other = File::find_by_id(3).one(&db).await.unwrap().unwrap();
+        let other = File::find_by_id("3".to_string())
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(other.display_name.as_deref(), Some("Alt"));
+    }
+}
+
+/// In-memory-Tests für den AppHandle-freien DB-Kern (Aufgabe 3, Option B).
+#[cfg(test)]
+mod sync_tests {
+    use super::*;
+    use migration::MigratorTrait;
+    use sea_orm::{ConnectOptions, Database, DatabaseConnection};
+
+    async fn setup() -> DatabaseConnection {
+        let mut opt = ConnectOptions::new("sqlite::memory:".to_owned());
+        opt.max_connections(1);
+        let db = Database::connect(opt).await.unwrap();
+        migration::Migrator::up(&db, None).await.unwrap();
+        crate::database::ensure_local_device(&db).await.unwrap();
+        db
+    }
+
+    fn base(id: &str, is_new: bool, existed: bool) -> PatternSave {
+        PatternSave {
+            id: id.to_string(),
+            is_new,
+            existed,
+            name: Some("Muster".to_string()),
+            designer: None,
+            price: None,
+            sizes: vec![],
+            categories: vec![],
+            notes: None,
+            new_files: vec![],
+            keep_paths: vec![],
+            main_path: None,
+            display_names: None,
+            projects: vec![],
+        }
+    }
+
+    /// Anlegen: Datei-Zeilen mit relativen Pfaden, Main-Flag auf der ersten Datei
+    /// und Sync-Aufzeichnung für Muster und Dateien.
+    #[tokio::test]
+    async fn creates_pattern_with_files_and_records_changes() {
+        let db = setup().await;
+        let mut input = base("pat1", true, false);
+        input.new_files = vec![
+            (
+                "pattern/a.pdf".to_string(),
+                Some("pattern/a.thumb.png".to_string()),
+            ),
+            ("pattern/b.pdf".to_string(), None),
+        ];
+        let (model, to_remove) = apply_pattern(&db, input).await.unwrap();
+        assert_eq!(model.id, "pat1");
+        assert!(to_remove.is_empty());
+
+        let files = File::find()
+            .filter(file::Column::PatternId.eq(Some("pat1".to_string())))
+            .all(&db)
+            .await
+            .unwrap();
+        assert_eq!(files.len(), 2);
+        let a = files.iter().find(|f| f.path == "pattern/a.pdf").unwrap();
+        assert_eq!(a.preview_path.as_deref(), Some("pattern/a.thumb.png"));
+        assert!(a.is_main, "erste Datei ist das Haupt-PDF");
+        assert!(!crate::sync::vector_of(&db, "pattern", "pat1")
+            .await
+            .unwrap()
+            .is_empty());
+        for f in &files {
+            assert!(
+                !crate::sync::vector_of(&db, "file", &f.id)
+                    .await
+                    .unwrap()
+                    .is_empty(),
+                "Datei {} hat eine Sync-Aufzeichnung",
+                f.path
+            );
+        }
+    }
+
+    /// Lösch-Diff: eine nicht mehr aufgeführte Datei wird entfernt, zum Aufräumen
+    /// gemeldet und mit einem Grabstein versehen.
+    #[tokio::test]
+    async fn delete_diff_reports_and_tombstones_removed_files() {
+        let db = setup().await;
+        let mut create = base("pat1", true, false);
+        create.new_files = vec![
+            ("pattern/a.pdf".to_string(), None),
+            ("pattern/b.pdf".to_string(), None),
+        ];
+        apply_pattern(&db, create).await.unwrap();
+
+        let mut save = base("pat1", false, true);
+        save.keep_paths = vec!["pattern/a.pdf".to_string()];
+        let (_, to_remove) = apply_pattern(&db, save).await.unwrap();
+
+        assert!(to_remove.contains(&"pattern/b.pdf".to_string()));
+        let remaining = File::find()
+            .filter(file::Column::PatternId.eq(Some("pat1".to_string())))
+            .all(&db)
+            .await
+            .unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].path, "pattern/a.pdf");
+    }
+
+    /// Kategorien werden als JSON gespeichert, beim Lesen zurückgegeben und in
+    /// den Hash aufgenommen.
+    #[tokio::test]
+    async fn pattern_categories_are_stored_and_hashed() {
+        let db = setup().await;
+        let mut input = base("pat1", true, false);
+        input.categories = vec![
+            CategoryTag {
+                axis: "targetgroup".into(),
+                value: "kids".into(),
+            },
+            CategoryTag {
+                axis: "custom".into(),
+                value: "Kapuze".into(),
+            },
+        ];
+        let (model, _) = apply_pattern(&db, input).await.unwrap();
+        let stored = model.categories.clone().expect("categories stored");
+        assert!(stored.contains("Kapuze"));
+
+        let reread =
+            PatternDTO::find_by_id(&db, model.id.clone()).await.unwrap();
+        assert_eq!(reread.categories.len(), 2);
+        assert!(!crate::sync::vector_of(&db, "pattern", "pat1")
+            .await
+            .unwrap()
+            .is_empty());
     }
 }

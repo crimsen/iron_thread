@@ -30,24 +30,28 @@ vi.mock('@tauri-apps/plugin-log', () => ({
 }));
 
 const samplePattern: Pattern = {
-  id: -1,
+  id: '',
   name: 'Test Pattern',
   designer: 'Test Designer',
   price: 10.99,
   projects: [],
   sizes: [],
+  categories: [],
+  folderId: null,
   filePaths: [],
   newFilePaths: [],
   mainFilePath: null,
 };
 
 const savedPattern: Pattern = {
-  id: 1,
+  id: '1',
   name: 'Test Pattern',
   designer: 'Test Designer',
   price: 10.99,
   projects: [],
   sizes: [],
+  categories: [],
+  folderId: null,
   filePaths: [],
   newFilePaths: [],
   mainFilePath: null,
@@ -66,12 +70,14 @@ describe('patternStore', () => {
       const mockData: Pattern[] = [
         { ...savedPattern },
         {
-          id: 2,
+          id: '2',
           name: 'Pattern 2',
           designer: 'Des 2',
           price: 5.99,
           projects: [],
           sizes: [],
+          categories: [],
+          folderId: null,
           filePaths: [],
           newFilePaths: [],
           mainFilePath: null,
@@ -195,37 +201,41 @@ describe('patternStore', () => {
       store.patterns = [
         { ...toDelete },
         {
-          id: 2,
+          id: '2',
           name: 'Pattern 2',
           designer: 'Des 2',
           price: 5.99,
           projects: [],
           sizes: [],
+          categories: [],
+          folderId: null,
           filePaths: [],
           newFilePaths: [],
           mainFilePath: null,
         },
       ];
 
-      vi.mocked(patternApi.deletePattern).mockResolvedValue(1);
+      vi.mocked(patternApi.deletePattern).mockResolvedValue('1');
       await store.deletePattern(toDelete);
 
       expect(store.patterns).toHaveLength(1);
-      expect(store.patterns.find((p) => p.id === 1)).toBeUndefined();
+      expect(store.patterns.find((p) => p.id === '1')).toBeUndefined();
     });
 
     it('tut nichts, wenn die ID nicht im Store existiert', async () => {
       const store = usePatternStore();
       store.patterns = [{ ...savedPattern }];
 
-      vi.mocked(patternApi.deletePattern).mockResolvedValue(99);
+      vi.mocked(patternApi.deletePattern).mockResolvedValue('99');
       await store.deletePattern({
-        id: 99,
+        id: '99',
         name: 'Not Found',
         designer: null,
         price: null,
         projects: [],
         sizes: [],
+        categories: [],
+        folderId: null,
         filePaths: [],
         newFilePaths: [],
         mainFilePath: null,

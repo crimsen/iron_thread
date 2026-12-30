@@ -1,14 +1,21 @@
 <!--
 PatternCard.vue - Card component for displaying a sewing pattern.
 
-Shows pattern details and provides a dialog for editing.
-Clicking the card opens an edit dialog with the pattern's form.
+Shows pattern details. A click (or Enter/Space) reports the pattern via
+`activate` to the page, which owns selection and dialog. The standalone PDF
+preview action must not trigger selection.
 -->
 <template>
   <q-card
-    class="glass q-ma-sm border-radius-all card-fill"
+    class="glass q-ma-sm border-radius-all card-fill pattern-card"
+    :class="{ 'selected-card': selected }"
     v-ripple
-    @click="openPattern"
+    tabindex="0"
+    role="button"
+    data-focusable-card
+    @click="activate"
+    @keydown.enter.self="activate"
+    @keydown.space.self.prevent="activate"
     style="position: relative"
   >
     <LoadingOverlay :loading="isActionLoading" :label="t('common.saving')" :absolute="true" />
@@ -31,26 +38,35 @@ Clicking the card opens an edit dialog with the pattern's form.
         </div>
       </div>
 
-      <div class="col">
-        <div class="row full-width justify-center">
-          <div class="col-6 q-px-sm q-py-xs">
+      <div class="col pattern-card-details">
+        <div class="pattern-card-fields">
+          <div class="q-px-sm q-py-xs">
+            <FolderPath
+              scope="pattern"
+              :folder-id="pattern.folderId"
+              :enabled="settings.foldersEnabled"
+            />
             <q-input readonly :modelValue="pattern.name || '—'" :label="t('fields.name')" />
             <div v-if="pattern.sizes && pattern.sizes.length > 0" class="q-mt-xs">
               <div class="text-caption text-muted">{{ t('fields.sizes') }}</div>
               <SizeChipsView :sizes="pattern.sizes" :limit="6" collapsed />
             </div>
+            <div v-if="pattern.categories?.length" class="q-mt-xs">
+              <div class="text-caption text-muted">{{ t('fields.categories') }}</div>
+              <CategoryChips v-model="pattern.categories" readonly />
+            </div>
           </div>
-          <div class="col-6 q-px-sm q-py-xs">
+          <div class="q-px-sm q-py-xs">
             <q-input readonly :modelValue="pattern.designer" :label="t('fields.designer')" />
           </div>
-          <div class="col-6 q-px-sm q-py-xs">
+          <div class="q-px-sm q-py-xs">
             <q-input
               readonly
               :modelValue="formatCurrency(pattern.price, settings.currency, settings.locale)"
               :label="t('fields.price')"
             />
           </div>
-          <div class="col-6 q-px-sm q-py-xs">
+          <div class="q-px-sm q-py-xs">
             <q-chip
               v-if="pattern.projects && pattern.projects.length > 0"
               class="glass-bg-primary glass-text"
@@ -62,12 +78,13 @@ Clicking the card opens an edit dialog with the pattern's form.
       </div>
     </q-card-section>
 
-    <!-- Quick action: preview PDF -->
+    <!-- Fußzeile: Aktionen rechts unten, Verschieben-Button in der Ecke. -->
     <div
-      v-if="pattern.filePaths && pattern.filePaths.length > 0"
-      class="row justify-end q-pa-xs q-gutter-xs"
+      v-if="settings.foldersEnabled || (pattern.filePaths && pattern.filePaths.length > 0)"
+      class="row items-center justify-end q-pa-xs q-gutter-xs"
     >
       <q-btn
+        v-if="pattern.filePaths && pattern.filePaths.length > 0"
         flat
         dense
         size="sm"
@@ -76,53 +93,51 @@ Clicking the card opens an edit dialog with the pattern's form.
         :label="t('fabrics.preview')"
         @click.stop="openPdfPreview(pattern.filePaths[0] as string)"
       />
+      <FolderMoveAction
+        scope="pattern"
+        :id="pattern.id"
+        :name="pattern.name || '—'"
+        :enabled="settings.foldersEnabled"
+      />
     </div>
   </q-card>
-
-  <!-- Edit/view dialog -->
-  <q-dialog v-model="showDialog" v-if="modifyPattern">
-    <GenericInputs
-      v-model="modifyPattern"
-      :schema="schema"
-      :readonly="mode === 'view'"
-      :loading="isActionLoading"
-      :loading-label="t('common.saving')"
-      @save="save"
-      @cancel="cancel"
-      @delete="deletePattern"
-      @edit="mode = 'edit'"
-      deletable
-    />
-  </q-dialog>
 
   <!-- PDF Preview dialog -->
   <PdfPreview v-model="showPdfPreview" :filePath="previewPath" />
 </template>
 
 <script setup lang="ts">
+/**
+ * @file PatternCard.vue
+ *
+ * Karten-Komponente für ein einzelnes Schnittmuster. Meldet per `activate` die
+ * Muster-ID an die Seite; Auswahl und Dialog liegen in PatternPage.vue.
+ */
 import type { Pattern } from 'src/types/extendedPattern';
 import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useSettingsStore } from 'src/stores/settingsStore';
 import { ensurePdfThumbnail, formatCurrency } from 'src/utils';
-import GenericInputs from '../generic/GenericInputs.vue';
 import LoadingOverlay from '../generic/LoadingOverlay.vue';
 import PdfThumbnail from './PdfThumbnail.vue';
 import PdfPreview from './PdfPreview.vue';
 import SizeChipsView from './SizeChipsView.vue';
-import { emitSave, schema, emitCancel, emitDelete } from './models';
 import { usePatternStore } from 'src/stores/patternStore';
+import FolderPath from 'src/components/folders/FolderPath.vue';
+import FolderMoveAction from 'src/components/folders/FolderMoveAction.vue';
+import CategoryChips from './CategoryChips.vue';
 
 const { t } = useI18n();
 const settings = useSettingsStore();
 
-const props = defineProps<{ pattern: Pattern; readonly?: boolean }>();
+const props = defineProps<{ pattern: Pattern; readonly?: boolean; selected?: boolean }>();
+const emits = defineEmits<{ activate: [id: string] }>();
 
-const showDialog = ref(false);
-const modifyPattern = ref<Pattern>();
-
-/** Dialogstufe: `view` = schreibgeschützte Übersicht, `edit` = Formular. */
-const mode = ref<'view' | 'edit'>('view');
+/** Meldet das Muster an die Seite. Im `readonly`-Modus bleibt die Karte passiv. */
+const activate = () => {
+  if (props.readonly) return;
+  emits('activate', props.pattern.id);
+};
 
 /** State for the PDF preview dialog */
 const showPdfPreview = ref(false);
@@ -138,32 +153,6 @@ const openPdfPreview = (path: string) => {
   showPdfPreview.value = true;
 };
 
-/** Open the dialog for this pattern: read-only overview first, then edit. */
-const openPattern = () => {
-  if (props.readonly) return;
-  modifyPattern.value = props.pattern;
-  mode.value = 'view';
-  showDialog.value = true;
-};
-
-/**
- * Save the pattern. The PDF (and its thumbnail) is written by {@link GenericFile}
- * at selection time, so saving only persists the DB record.
- */
-const save = async (pattern: Pattern) => {
-  await emitSave(pattern, showDialog);
-};
-
-/** Cancel editing and close the dialog. */
-const cancel = () => {
-  emitCancel(modifyPattern, showDialog);
-};
-
-/** Delete the pattern and close the dialog. */
-const deletePattern = async (pattern: Pattern) => {
-  await emitDelete(pattern, showDialog);
-};
-
 // Heal missing thumbnails of this pattern's PDFs on mount, sequentially so several
 // PDFs are not rendered at once; the once-per-session guard dedupes pattern cards.
 onMounted(async () => {
@@ -173,5 +162,16 @@ onMounted(async () => {
 <style lang="scss" scoped>
 .card-fill {
   height: 100%;
+  // Flex-Spalte: die Fußzeile bleibt unten, auch wenn die Karte gestreckt wird.
+  display: flex;
+  flex-direction: column;
+}
+.card-fill > .q-card__section {
+  flex: 1 1 auto;
+}
+// Ausgewählte Karte: Haarlinie + Fokusring (nicht nur Farbe).
+.selected-card {
+  border: 2px solid var(--it-nav-active-text) !important;
+  box-shadow: var(--it-focus-ring);
 }
 </style>

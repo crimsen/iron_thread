@@ -28,18 +28,20 @@ impl EntityName for Entity {
 #[ts(rename = "Fabric")]
 #[ts(export_to = "../../src/types/fabric.ts")]
 pub struct Model {
-    pub id: i32,
+    pub id: String,
     pub name: Option<String>,
-    pub length: Option<f32>,
-    pub width: Option<f32>,
-    pub costs: Option<f32>,
+    pub length: Option<f64>,
+    pub width: Option<f64>,
+    pub costs: Option<f64>,
     /// Total amount paid for the fabric (currency). `costs` is the derived price per meter.
-    pub total_costs: Option<f32>,
+    pub total_costs: Option<f64>,
     pub producer: Option<String>,
-    pub kind_of_fabric_id: Option<i32>,
+    pub kind_of_fabric_id: Option<String>,
     pub date_of_purchase: Option<Date>,
     /// Soft-deleted (hidden) because the fabric is still used by a project.
     pub hidden: bool,
+    /// Ordner-Zuordnung (#28); `NULL` = ohne Ordner.
+    pub folder_id: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -54,6 +56,7 @@ pub enum Column {
     KindOfFabricId,
     DateOfPurchase,
     Hidden,
+    FolderId,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -62,9 +65,9 @@ pub enum PrimaryKey {
 }
 
 impl PrimaryKeyTrait for PrimaryKey {
-    type ValueType = i32;
+    type ValueType = String;
     fn auto_increment() -> bool {
-        true
+        false
     }
 }
 
@@ -79,16 +82,19 @@ impl ColumnTrait for Column {
     type EntityName = Entity;
     fn def(&self) -> ColumnDef {
         match self {
-            Self::Id => ColumnType::Integer.def(),
+            Self::Id => ColumnType::String(StringLen::None).def(),
             Self::Name => ColumnType::String(StringLen::None).def().null(),
-            Self::Length => ColumnType::Float.def().null(),
-            Self::Width => ColumnType::Float.def().null(),
-            Self::Costs => ColumnType::Float.def().null(),
-            Self::TotalCosts => ColumnType::Float.def().null(),
+            Self::Length => ColumnType::Double.def().null(),
+            Self::Width => ColumnType::Double.def().null(),
+            Self::Costs => ColumnType::Double.def().null(),
+            Self::TotalCosts => ColumnType::Double.def().null(),
             Self::Producer => ColumnType::String(StringLen::None).def().null(),
-            Self::KindOfFabricId => ColumnType::Integer.def().null(),
+            Self::KindOfFabricId => {
+                ColumnType::String(StringLen::None).def().null()
+            }
             Self::DateOfPurchase => ColumnType::Date.def().null(),
             Self::Hidden => ColumnType::Boolean.def(),
+            Self::FolderId => ColumnType::String(StringLen::None).def().null(),
         }
     }
 }

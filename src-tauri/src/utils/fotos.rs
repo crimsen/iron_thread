@@ -27,8 +27,14 @@ pub const PREVIEW_MAX_DIMENSION: u32 = 1600;
 pub const PREVIEW_JPEG_QUALITY: u8 = 85;
 
 /// Subdirectories under the app data dir that hold managed files.
-const MANAGED_SUBDIRS: [&str; 4] =
-    ["fabric", "project", "pattern", "pattern-thumbs"];
+const MANAGED_SUBDIRS: [&str; 6] = [
+    "fabric",
+    "project",
+    "pattern",
+    "pattern-thumbs",
+    "person",
+    "knowledge",
+];
 
 /// Absolute path of the app data dir (best effort).
 fn base_dir(app: &AppHandle) -> Option<PathBuf> {
@@ -60,7 +66,14 @@ pub fn relativize_path(app: &AppHandle, path: &str) -> String {
     if !Path::new(path).is_absolute() {
         return path.to_string();
     }
-    if let Some(base) = base_dir(app) {
+    relativize_path_from(base_dir(app).as_deref(), path)
+}
+
+pub(crate) fn relativize_path_from(base: Option<&Path>, path: &str) -> String {
+    if !Path::new(path).is_absolute() {
+        return path.to_string();
+    }
+    if let Some(base) = base {
         let base_str = base.to_string_lossy();
         if let Some(rest) = path.strip_prefix(base_str.as_ref()) {
             return rest.trim_start_matches(['/', '\\']).to_string();
@@ -246,17 +259,6 @@ fn write_preview(
     let stem = path.file_stem()?.to_string_lossy().into_owned();
     let preview_path = dir.join(format!("{stem}.preview.jpg"));
 
-    let resized = if img.width().max(img.height()) > PREVIEW_MAX_DIMENSION {
-        img.resize(
-            PREVIEW_MAX_DIMENSION,
-            PREVIEW_MAX_DIMENSION,
-            FilterType::CatmullRom,
-        )
-    } else {
-        img.clone()
-    };
-
-    let rgb = resized.to_rgb8();
     let out = match fs::File::create(&preview_path) {
         Ok(f) => f,
         Err(e) => {
@@ -268,8 +270,7 @@ fn write_preview(
             return None;
         }
     };
-    let mut encoder = JpegEncoder::new_with_quality(out, PREVIEW_JPEG_QUALITY);
-    if let Err(e) = encoder.encode_image(&rgb) {
+    if let Err(e) = encode_preview(img, out) {
         log::error!(
             "write_preview: cannot encode {}: {}",
             preview_path.display(),
@@ -278,6 +279,23 @@ fn write_preview(
         return None;
     }
     Some(preview_path.to_string_lossy().into_owned())
+}
+
+pub(crate) fn encode_preview(
+    img: &image::DynamicImage,
+    out: impl std::io::Write,
+) -> image::ImageResult<()> {
+    let rgb = if img.width().max(img.height()) > PREVIEW_MAX_DIMENSION {
+        img.resize(
+            PREVIEW_MAX_DIMENSION,
+            PREVIEW_MAX_DIMENSION,
+            FilterType::CatmullRom,
+        )
+        .into_rgb8()
+    } else {
+        img.to_rgb8()
+    };
+    JpegEncoder::new_with_quality(out, PREVIEW_JPEG_QUALITY).encode_image(&rgb)
 }
 
 /// Generates a downscaled JPEG preview next to the original image.
@@ -330,6 +348,7 @@ where
     C: ConnectionTrait,
 {
     let mut model = file::ActiveModel::new();
+    model.id = Set(crate::utils::new_uuid());
     model.path = Set(relativize_path(app, path));
     model.preview_path = Set(preview_path.map(|p| relativize_path(app, p)));
     Ok(model.insert(db).await?)
@@ -340,12 +359,12 @@ where
 /// DB records are cascade-deleted with the pattern; the physical files must be
 /// removed manually to avoid orphans.
 pub async fn delete_files_for_pattern(
-    pattern_id: i32,
+    pattern_id: String,
     db: &DbConn,
     app: &AppHandle,
 ) -> Result<usize, MyError> {
     let files: Vec<file::Model> = File::find()
-        .filter(file::Column::PatternId.eq(Some(pattern_id)))
+        .filter(file::Column::PatternId.eq(Some(pattern_id.clone())))
         .all(db)
         .await?;
 

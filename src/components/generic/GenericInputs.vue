@@ -12,18 +12,23 @@
     <q-card class="glass border-radius-all">
       <q-toolbar v-if="title">{{ title }}</q-toolbar>
       <!--
-      Dialog-Inhaltsbereich: Vertikales Layout (column) mit Abstand zwischen den Feldern.
-      Jedes Feld wird in eine volle Breite (`class="dialog-field"`) gesetzt, damit es
-      nicht horizontal über den Card-Rahmen hinausragt und keine horizontale
+      Dialog-Inhaltsbereich: Die Feldanordnung (gestapelt, ab md zweispaltig) kommt aus
+      `.dialog-fields` in app.scss. Jedes Feld wird in eine volle Breite (`class="dialog-field"`)
+      gesetzt, damit es nicht horizontal über den Card-Rahmen hinausragt und keine horizontale
       Scrollleiste entsteht.
     -->
-      <q-card-section class="column q-gutter-y-sm dialog-fields">
-        <div v-for="field in schema" :key="field.key" class="dialog-field">
+      <q-card-section class="dialog-fields">
+        <div
+          v-for="field in schema"
+          :key="field.key"
+          :class="['dialog-field', { 'dialog-field--wide': field.wide }]"
+        >
           <!-- Photo/image upload for fabrics and projects -->
           <div v-if="field.type == 'fotoPath'" class="column items-center">
             <GenericPhoto
               v-model="modelCopy[field.key]"
-              subdir="fabric"
+              :preview-path="modelCopy.fotoPreviewPath"
+              :subdir="field.subdir || 'fabric'"
               :readonly="readonly"
               @update:file="updateFile"
               @update:path="setSinglePath"
@@ -48,6 +53,19 @@
             v-model="modelCopy[field.key]"
             :readonly="readonly"
           />
+          <PersonSelect
+            v-else-if="field.type == 'PersonSelect'"
+            v-model="modelCopy[field.key]"
+            :label="t(field.label)"
+            :readonly="readonly || field.readonly === true"
+          />
+          <div v-else-if="field.type == 'measurements'" class="q-pa-sm">
+            <BodyMeasurements
+              v-model="modelCopy[field.key]"
+              :readonly="readonly || field.readonly === true"
+              @update:invalid="setFieldInvalid"
+            />
+          </div>
           <FabricSelect
             v-else-if="field.type == 'ModifyFabrics'"
             v-model="modelCopy[field.key]"
@@ -67,6 +85,13 @@
               v-model="modelCopy[field.key]"
               :readonly="readonly"
               @update:invalid="setFieldInvalid"
+            />
+          </div>
+          <div v-else-if="field.type == 'categories'" class="q-pa-sm">
+            <div class="text-caption text-muted q-mb-xs">{{ t(field.label) }}</div>
+            <CategoryChips
+              v-model="modelCopy[field.key]"
+              :readonly="readonly || field.readonly === true"
             />
           </div>
           <!-- Rich-text notes (patterns and projects). -->
@@ -150,7 +175,7 @@
             @update:model-value="(val) => onDateText(field, val)"
           >
             <template #append>
-              <q-icon name="event" class="cursor-pointer">
+              <q-icon v-if="!(readonly || field.readonly)" name="event" class="cursor-pointer">
                 <q-popup-proxy cover transition-show="scale" transition-hide="scale">
                   <q-date
                     :model-value="dateIso(field)"
@@ -158,7 +183,11 @@
                     @update:model-value="(val) => onDateInput(field, val)"
                   >
                     <div class="row items-center justify-end">
-                      <q-btn v-close-popup flat color="primary" :label="t('common.confirm')" />
+                      <q-btn
+                        v-close-popup
+                        class="glass-btn glass-bg-primary glass-text border-radius-all"
+                        :label="t('common.confirm')"
+                      />
                     </div>
                   </q-date>
                 </q-popup-proxy>
@@ -205,7 +234,7 @@
           >
           </q-btn>
           <q-btn
-            class="glass-btn glass-bg-negative glass-text border-radius-all"
+            class="glass-btn glass-text border-radius-all"
             :label="t('common.cancel')"
             @click="emits('cancel')"
           />
@@ -234,13 +263,17 @@ import type {
   FieldConfigKindOfFabric,
   FieldConfigProject,
   FieldConfigPattern,
+  FieldConfigPerson,
 } from './genericType';
 import { useI18n } from 'vue-i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import FabricSelect from '../fabrics/FabricSelect.vue';
 import ProjectPatternsField from '../patterns/ProjectPatternsField.vue';
 import SizeInput from '../patterns/SizeInput.vue';
+import CategoryChips from '../patterns/CategoryChips.vue';
 import NotesEditor from './NotesEditor.vue';
+import BodyMeasurements from 'src/components/persons/BodyMeasurements.vue';
+import PersonSelect from 'src/components/persons/PersonSelect.vue';
 import { useSettingsStore } from 'src/stores/settingsStore';
 import {
   formatCurrency,
@@ -300,6 +333,11 @@ const inputValue = (field: { key: string }): string | number => {
     return value == null
       ? ''
       : Number(priceFromMeters(Number(value), settings.lengthUnit).toFixed(2));
+  }
+  // Other money fields must be rounded too: rows written by older builds hold the
+  // widened f32 value (e.g. 12.989999771118164), which would otherwise appear raw.
+  if (field.key === 'totalCosts' || field.key === 'price') {
+    return value == null ? '' : Number(Number(value).toFixed(2));
   }
   return (value ?? '') as string | number;
 };
@@ -551,6 +589,7 @@ const props = defineProps<{
     | FieldConfigFabric[]
     | FieldConfigProject[]
     | FieldConfigPattern[]
+    | FieldConfigPerson[]
     | FieldConfigKindOfFabric[];
   title?: string;
   deletable?: boolean;
@@ -598,10 +637,13 @@ const saveModelValue = async () => {
       copy[field.key] = parseDateText(String(copy[field.key] ?? '')) ?? null;
   }
   // Single photo (fabric): native captured path takes precedence, else the picked file.
+  const photoField = (props.schema as { type: string; key: string; subdir?: string }[]).find(
+    (field) => field.type === 'fotoPath',
+  );
   if (capturedSinglePath.value) {
     copy.newFotoPath = capturedSinglePath.value;
   } else if (file.value) {
-    copy.newFotoPath = await savePhotoToDisk(file.value, 'fabric');
+    copy.newFotoPath = await savePhotoToDisk(file.value, photoField?.subdir || 'fabric');
   }
   // Multiple photos (project): native captured paths + streamed gallery files.
   const newPaths = [...capturedMultiPaths.value];

@@ -2,12 +2,18 @@ use log;
 use tauri::{AppHandle, State};
 
 use crate::dtos::project::ProjectDTO;
+use crate::entities::{
+    fabric_x_project, file, pattern_x_project,
+    prelude::{FabricXProject, File, PatternXProject, Project},
+};
 use crate::error::MyError;
+use crate::utils::fotos::{
+    relativize_path, remove_file_from_disk, resolve_path,
+};
 use crate::DbState;
-use crate::entities::prelude::{File, Project};
-use crate::entities::file;
-use crate::utils::fotos::{relativize_path, remove_file_from_disk, resolve_path};
-use sea_orm::{ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
+use sea_orm::{
+    ColumnTrait, EntityTrait, ModelTrait, QueryFilter, TransactionTrait,
+};
 
 #[tauri::command]
 pub async fn get_projects(
@@ -50,9 +56,10 @@ pub async fn delete_project_photo(
 
     // The frontend sends an absolute path; the DB stores it relative.
     let stored = relativize_path(&app, &file_path);
+    let txn = db.begin().await?;
     let file_record: Option<file::Model> = File::find()
         .filter(file::Column::Path.eq(&stored))
-        .one(db)
+        .one(&txn)
         .await?;
 
     if let Some(file_record) = file_record {
@@ -61,15 +68,18 @@ pub async fn delete_project_photo(
         if let Some(preview) = &file_record.preview_path {
             remove_file_from_disk(&resolve_path(&app, preview));
         }
-        // Delete DB record
+        // Delete DB record + tombstone
+        let id = file_record.id.clone();
         let active: file::ActiveModel = file_record.into();
-        file::Entity::delete(active).exec(db).await?;
+        file::Entity::delete(active).exec(&txn).await?;
+        crate::sync::mark_deleted(&txn, "file", &id).await?;
         log::debug!("delete_project_photo: deleted file record {}", stored);
     } else {
         log::warn!("delete_project_photo: file not found in DB: {}", file_path);
         // Still try to remove from disk if it exists
         remove_file_from_disk(&file_path);
     }
+    txn.commit().await?;
 
     Ok(())
 }
@@ -78,31 +88,63 @@ pub async fn delete_project_photo(
 pub async fn delete_project(
     state: State<'_, DbState>,
     app: AppHandle,
-    project_id: i32,
+    project_id: String,
 ) -> Result<(), MyError> {
     log::debug!("delete_project: deleting project {}", project_id);
     let db = &state.db;
 
-    // Find and delete associated files from disk
+    let txn = db.begin().await?;
+
+    // Dateien von der Platte entfernen und als Grabstein aufnehmen.
     let project_files: Vec<file::Model> = File::find()
-        .filter(file::Column::ProjectId.eq(project_id))
-        .all(db)
+        .filter(file::Column::ProjectId.eq(project_id.clone()))
+        .all(&txn)
         .await?;
     for f in &project_files {
         remove_file_from_disk(&resolve_path(&app, &f.path));
         if let Some(preview) = &f.preview_path {
             remove_file_from_disk(&resolve_path(&app, preview));
         }
+        crate::sync::mark_deleted(&txn, "file", &f.id).await?;
         log::debug!("delete_project: deleted file {}", f.path);
     }
 
-    // Cascade delete handles fabric_x_project & pattern_x_project
-    let project = Project::find_by_id(project_id)
-        .one(db)
-        .await?
-        .ok_or_else(|| MyError::Validation(format!("project {} not found", project_id)))?;
-    project.delete(db).await?;
+    // Verknüpfungen tombstonen, dann das Projekt (FK-Cascade räumt die Zeilen).
+    let fabric_links: Vec<fabric_x_project::Model> = FabricXProject::find()
+        .filter(fabric_x_project::Column::ProjectId.eq(project_id.clone()))
+        .all(&txn)
+        .await?;
+    for l in &fabric_links {
+        crate::sync::mark_deleted(
+            &txn,
+            "fabric_x_project",
+            &format!("{}|{project_id}", l.fabric_id),
+        )
+        .await?;
+    }
+    let pattern_links: Vec<pattern_x_project::Model> = PatternXProject::find()
+        .filter(pattern_x_project::Column::ProjectId.eq(project_id.clone()))
+        .all(&txn)
+        .await?;
+    for l in &pattern_links {
+        crate::sync::mark_deleted(
+            &txn,
+            "pattern_x_project",
+            &format!("{}|{project_id}", l.pattern_id),
+        )
+        .await?;
+    }
+    crate::sync::mark_deleted(&txn, "project", &project_id).await?;
 
+    let project = Project::find_by_id(project_id.clone())
+        .one(&txn)
+        .await?
+        .ok_or_else(|| {
+            MyError::Validation(format!("project {} not found", project_id))
+        })?;
+    project.delete(&txn).await?;
+
+    txn.commit().await?;
     log::debug!("delete_project: project {} deleted", project_id);
     Ok(())
 }

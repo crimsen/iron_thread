@@ -15,13 +15,50 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { shallowMount } from '@vue/test-utils';
 import GenericPhoto from 'src/components/generic/GenericPhoto.vue';
-
-// convertFileSrc importieren, damit der Mock in Tests angesprochen werden kann
+import { Notify } from 'quasar';
 import { convertFileSrc } from '@tauri-apps/api/core';
+
+const {
+  desktop,
+  mobile,
+  pickFiles,
+  pickImageToDisk,
+  takePhotoToDisk,
+  invoke,
+  openPath,
+  notify,
+  shareFile,
+} = vi.hoisted(() => ({
+  desktop: vi.fn(() => false),
+  mobile: vi.fn(() => false),
+  pickFiles: vi.fn(),
+  pickImageToDisk: vi.fn(),
+  takePhotoToDisk: vi.fn(),
+  invoke: vi.fn(),
+  openPath: vi.fn(),
+  notify: vi.fn(),
+  shareFile: vi.fn(),
+}));
 
 vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: vi.fn((path: string) => `converted-${path}`),
+  invoke,
 }));
+vi.mock('@tauri-apps/plugin-opener', () => ({ openPath }));
+vi.mock('src/utils/nativeDesktop', () => ({ isNativeDesktop: desktop, isNativeMobile: mobile }));
+vi.mock('src/utils', () => ({
+  pickImageToDisk,
+  shareFile,
+  takePhotoToDisk,
+}));
+vi.mock('quasar', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Notify: { create: notify },
+}));
+
+/** q-file-Stub, der die native `pickFiles`-Methode nachbildet. */
+const qFileStub = { name: 'QFile', template: '<input type="file" />', methods: { pickFiles } };
+const photoStubs = { 'q-file': qFileStub };
 
 const createMockFile = (name = 'test.jpg', type = 'image/jpeg'): File => {
   const blob = new Blob(['mock-image-content'], { type });
@@ -36,6 +73,11 @@ describe('GenericPhoto.vue', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    desktop.mockReturnValue(false);
+    mobile.mockReturnValue(false);
+    pickImageToDisk.mockResolvedValue(null);
+    takePhotoToDisk.mockResolvedValue(null);
+    invoke.mockResolvedValue('/saved/copy.jpg');
     originalCreateObjectURL = URL.createObjectURL;
     originalRevokeObjectURL = URL.revokeObjectURL;
     mockCreateObjectURL = vi.fn(() => 'blob:mocked-preview-url');
@@ -79,6 +121,79 @@ describe('GenericPhoto.vue', () => {
     expect(html).toContain('converted-/path/to/photo.jpg');
   });
 
+  it('bevorzugt previewPath gegenüber dem Original', () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: '/path/to/original.jpg', previewPath: '/path/to/preview.jpg' },
+    });
+    expect(convertFileSrc).toHaveBeenCalledWith('/path/to/preview.jpg');
+    const html = wrapper.html();
+    expect(html).toContain('converted-/path/to/preview.jpg');
+    expect(html).not.toContain('converted-/path/to/original.jpg');
+  });
+
+  it('fällt bei Ladefehler der Vorschau auf das Original zurück', async () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: '/path/to/original.jpg', previewPath: '/path/to/broken.jpg' },
+    });
+    expect(wrapper.html()).toContain('converted-/path/to/broken.jpg');
+
+    (wrapper.vm as any).onImageError();
+    await wrapper.vm.$nextTick();
+
+    const html = wrapper.html();
+    expect(html).toContain('converted-/path/to/original.jpg');
+    expect(html).not.toContain('converted-/path/to/broken.jpg');
+  });
+
+  it('neue lokale Vorschau hat Vorrang vor previewPath und Original', async () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: '/path/to/original.jpg', previewPath: '/path/to/preview.jpg' },
+    });
+
+    const file = createMockFile();
+    (wrapper.vm as any).imageFile = file;
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.html()).toContain('blob:mocked-preview-url');
+    expect(wrapper.html()).not.toContain('converted-/path/to/preview.jpg');
+  });
+
+  it('öffnet und speichert auf Desktop nur das gespeicherte Original', async () => {
+    desktop.mockReturnValue(true);
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: '/app/fabric/original.jpg' },
+    });
+
+    expect(wrapper.html()).toContain('converted-/app/fabric/original.jpg');
+    expect(wrapper.find('q-btn[aria-label="Öffnen"]').exists()).toBe(true);
+
+    await wrapper.find('q-btn[aria-label="Öffnen"]').trigger('click');
+    await wrapper.find('q-btn[aria-label="Kopie speichern …"]').trigger('click');
+
+    expect(openPath).toHaveBeenCalledWith('/app/fabric/original.jpg');
+    expect(invoke).toHaveBeenCalledWith('save_media_copy', {
+      source: '/app/fabric/original.jpg',
+      suggestedName: 'original.jpg',
+    });
+    expect(Notify.create).toHaveBeenCalledWith({
+      type: 'positive',
+      message: 'Kopie gespeichert',
+    });
+  });
+
+  it('behält mobil das Teilen und bietet für ein noch nicht gespeichertes Bild keine Desktop-Aktion', async () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: '/app/fabric/original.jpg' },
+    });
+    await wrapper.find('q-btn[icon="share"]').trigger('click');
+    expect(shareFile).toHaveBeenCalledWith('/app/fabric/original.jpg');
+
+    desktop.mockReturnValue(true);
+    const pending = shallowMount(GenericPhoto, { props: { modelValue: null } });
+    expect(pending.find('[aria-label="Öffnen"]').exists()).toBe(false);
+    expect(pending.find('[aria-label="Kopie speichern …"]').exists()).toBe(false);
+  });
+
   it('zeigt Loesch-Button wenn ein Bild angezeigt wird (modelValue vorhanden)', () => {
     const wrapper = shallowMount(GenericPhoto, {
       props: { modelValue: '/path/to/photo.jpg' },
@@ -93,6 +208,46 @@ describe('GenericPhoto.vue', () => {
     });
     // Der Teilen-Button bleibt verfügbar, der Löschen-Button (negativ) nicht.
     expect(wrapper.html()).not.toContain('glass-bg-negative');
+  });
+
+  // ── Nativer Picker vs. Web-Input ─────────────────────────
+
+  it('öffnet auf Desktop den Galerie-Input direkt und nutzt nicht den nativen Picker', async () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: null },
+      global: { stubs: photoStubs },
+    });
+
+    await wrapper.find('q-btn[icon="photo_library"]').trigger('click');
+
+    expect(pickFiles).toHaveBeenCalledTimes(1);
+    expect(pickImageToDisk).not.toHaveBeenCalled();
+  });
+
+  it('öffnet auf Desktop den Kamera-Input direkt und nutzt nicht die native Kamera', async () => {
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: null },
+      global: { stubs: photoStubs },
+    });
+
+    await wrapper.find('q-btn[icon="photo_camera"]').trigger('click');
+
+    expect(pickFiles).toHaveBeenCalledTimes(1);
+    expect(takePhotoToDisk).not.toHaveBeenCalled();
+  });
+
+  it('nutzt mobil zuerst den nativen Galerie-Picker', async () => {
+    mobile.mockReturnValue(true);
+    pickImageToDisk.mockResolvedValue('/app/fabric/picked.jpg');
+    const wrapper = shallowMount(GenericPhoto, {
+      props: { modelValue: null },
+      global: { stubs: photoStubs },
+    });
+
+    await wrapper.find('q-btn[icon="photo_library"]').trigger('click');
+
+    expect(pickImageToDisk).toHaveBeenCalledWith('fabric', expect.any(Function));
+    expect(pickFiles).not.toHaveBeenCalled();
   });
 
   // ── Lokale Vorschau bei Dateiauswahl ─────────────────────

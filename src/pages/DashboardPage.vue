@@ -9,7 +9,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
 - Schnellzugriff-Buttons (FABs) zum Anlegen neuer Einträge
 -->
 <template>
-  <q-page class="dashboard-page q-pa-md">
+  <q-page class="page-content">
     <!-- Willkommen -->
     <div class="q-mb-md">
       <h1 class="welcome-title q-my-none">{{ t('dashboard.welcome') }}</h1>
@@ -20,7 +20,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
     <div class="row q-col-gutter-md q-mb-lg">
       <div class="col-xs-12 col-sm-4">
         <q-card
-          class="glass glass-strong stat-card clickable"
+          class="glass glass-strong border-radius-all stat-card clickable"
           flat
           v-ripple
           role="button"
@@ -39,7 +39,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
       </div>
       <div class="col-xs-12 col-sm-4">
         <q-card
-          class="glass glass-strong stat-card clickable"
+          class="glass glass-strong border-radius-all stat-card clickable"
           flat
           v-ripple
           role="button"
@@ -58,7 +58,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
       </div>
       <div class="col-xs-12 col-sm-4">
         <q-card
-          class="glass glass-strong stat-card clickable"
+          class="glass glass-strong border-radius-all stat-card clickable"
           flat
           v-ripple
           role="button"
@@ -348,7 +348,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
     </q-page-sticky>
 
     <!-- Hinzufügen-Dialoge -->
-    <q-dialog v-model="showAddFabricDialog">
+    <q-dialog v-model="showAddFabricDialog" class="entity-form-dialog">
       <GenericInputs
         v-model="newFabric"
         :schema="fabricSchema"
@@ -359,7 +359,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
         :title="t('fabrics.new')"
       />
     </q-dialog>
-    <q-dialog v-model="showAddPatternDialog">
+    <q-dialog v-model="showAddPatternDialog" class="entity-form-dialog">
       <GenericInputs
         v-model="newPattern"
         :schema="patternSchema"
@@ -370,7 +370,7 @@ Zeigt einen Schnellüberblick über den gesamten Bestand:
         :title="t('patterns.new')"
       />
     </q-dialog>
-    <q-dialog v-model="showAddProjectDialog">
+    <q-dialog v-model="showAddProjectDialog" class="entity-form-dialog">
       <GenericInputs
         v-model="newProject"
         :schema="projectSchema"
@@ -485,17 +485,17 @@ const lowStockFabrics = computed<LowStockFabric[]>(() =>
 );
 
 const recentFabrics = computed<Fabric[]>(() =>
-  [...fabricStore.fabrics].sort((a, b) => b.id - a.id).slice(0, 5),
+  [...fabricStore.fabrics].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 5),
 );
 const recentPatterns = computed<Pattern[]>(() =>
-  [...patternStore.patterns].sort((a, b) => b.id - a.id).slice(0, 5),
+  [...patternStore.patterns].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 5),
 );
 const recentProjects = computed<Project[]>(() =>
-  [...projectStore.projects].sort((a, b) => b.id - a.id).slice(0, 5),
+  [...projectStore.projects].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 5),
 );
 
 const activeProjects = computed<Project[]>(() =>
-  [...projectStore.projects].sort((a, b) => b.id - a.id).slice(0, 3),
+  [...projectStore.projects].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 3),
 );
 
 /** Thumbnail source for a fabric (downscaled preview preferred, original as fallback). */
@@ -564,11 +564,6 @@ const cancelAddProject = () => projectCancel(undefined, showAddProjectDialog);
 </script>
 
 <style lang="scss" scoped>
-.dashboard-page {
-  max-width: 1100px;
-  margin: 0 auto;
-}
-
 .welcome-title {
   font-size: 1.6rem;
   font-weight: 700;
@@ -590,7 +585,7 @@ const cancelAddProject = () => projectCancel(undefined, showAddProjectDialog);
   }
 }
 .stat-icon {
-  filter: drop-shadow(0 2px 6px rgba(109, 77, 242, 0.25));
+  filter: drop-shadow(0 2px 6px var(--it-nav-active-bg));
 }
 .stat-number {
   font-size: 2rem;
@@ -619,10 +614,6 @@ const cancelAddProject = () => projectCancel(undefined, showAddProjectDialog);
   padding-bottom: 6px;
 }
 
-.text-muted {
-  color: var(--it-text-muted);
-}
-
 .recent-list .recent-item,
 .low-stock-item {
   border-radius: var(--it-radius-sm);
@@ -634,7 +625,7 @@ const cancelAddProject = () => projectCancel(undefined, showAddProjectDialog);
 }
 .thumbnail-avatar {
   overflow: hidden;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--it-shadow-sm);
 }
 .thumbnail-img {
   width: 100%;

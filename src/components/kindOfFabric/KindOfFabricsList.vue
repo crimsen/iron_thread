@@ -94,11 +94,14 @@ dialog; a delete button is available directly on each row.
         }}</span>
       </q-card-section>
       <q-card-actions align="right">
-        <q-btn flat :label="t('common.cancel')" color="primary" v-close-popup />
         <q-btn
-          flat
+          class="glass-btn glass-text border-radius-all"
+          :label="t('common.cancel')"
+          v-close-popup
+        />
+        <q-btn
+          class="glass-btn glass-bg-negative glass-text border-radius-all"
           :label="t('common.delete')"
-          color="negative"
           @click="executeDelete"
           v-close-popup
         />
@@ -218,8 +221,5 @@ const deleteKindOfFabric = async (kindOfFabric: KindOfFabric) => {
   font-size: 1.05rem;
   font-weight: 600;
   color: var(--it-text);
-}
-.text-muted {
-  color: var(--it-text-muted);
 }
 </style>

@@ -40,24 +40,24 @@ describe('kindOfFabricStore', () => {
 
   describe('getters', () => {
     const sampleFabrics: KindOfFabric[] = [
-      { id: 1, name: 'Baumwolle', presetKey: null },
-      { id: 2, name: 'Leinen', presetKey: null },
-      { id: 3, name: 'Seide', presetKey: null },
+      { id: '1', name: 'Baumwolle', presetKey: null },
+      { id: '2', name: 'Leinen', presetKey: null },
+      { id: '3', name: 'Seide', presetKey: null },
     ];
 
     it('getKindOfFabricById findet ein Element anhand der ID', () => {
       const store = useKindOfFabricStore();
       store.kindOfFabrics = [...sampleFabrics];
 
-      const result = store.getKindOfFabricById(2);
-      expect(result).toEqual({ id: 2, name: 'Leinen', presetKey: null });
+      const result = store.getKindOfFabricById('2');
+      expect(result).toEqual({ id: '2', name: 'Leinen', presetKey: null });
     });
 
     it('getKindOfFabricById gibt undefined zurück, wenn keine ID existiert', () => {
       const store = useKindOfFabricStore();
       store.kindOfFabrics = [...sampleFabrics];
 
-      const result = store.getKindOfFabricById(99);
+      const result = store.getKindOfFabricById('99');
       expect(result).toBeUndefined();
     });
 
@@ -83,8 +83,8 @@ describe('kindOfFabricStore', () => {
   describe('loadKindOfFabrics', () => {
     it('lädt Stoffarten und befüllt den State', async () => {
       const mockData: KindOfFabric[] = [
-        { id: 1, name: 'Baumwolle', presetKey: null },
-        { id: 2, name: 'Leinen', presetKey: null },
+        { id: '1', name: 'Baumwolle', presetKey: null },
+        { id: '2', name: 'Leinen', presetKey: null },
       ];
       vi.mocked(kindOfFabricApi.getAll).mockResolvedValue(mockData);
 
@@ -109,8 +109,8 @@ describe('kindOfFabricStore', () => {
 
   describe('saveKindOfFabric', () => {
     it('protokolliert keine Stoffartnamen beim Speichern', async () => {
-      const fabricKind: KindOfFabric = { id: -1, name: 'Private Stoffart', presetKey: null };
-      vi.mocked(kindOfFabricApi.save).mockResolvedValue({ ...fabricKind, id: 1 });
+      const fabricKind: KindOfFabric = { id: '', name: 'Private Stoffart', presetKey: null };
+      vi.mocked(kindOfFabricApi.save).mockResolvedValue({ ...fabricKind, id: '1' });
 
       await useKindOfFabricStore().saveKindOfFabric(fabricKind);
 
@@ -120,11 +120,11 @@ describe('kindOfFabricStore', () => {
     });
 
     it('fügt eine neue Stoffart hinzu (create)', async () => {
-      const saved: KindOfFabric = { id: 1, name: 'Baumwolle', presetKey: null };
+      const saved: KindOfFabric = { id: '1', name: 'Baumwolle', presetKey: null };
       vi.mocked(kindOfFabricApi.save).mockResolvedValue(saved);
 
       const store = useKindOfFabricStore();
-      await store.saveKindOfFabric({ id: -1, name: 'Baumwolle', presetKey: null });
+      await store.saveKindOfFabric({ id: '', name: 'Baumwolle', presetKey: null });
 
       expect(store.kindOfFabrics).toHaveLength(1);
       expect(store.kindOfFabrics[0]).toEqual(saved);
@@ -132,14 +132,14 @@ describe('kindOfFabricStore', () => {
     });
 
     it('aktualisiert eine vorhandene Stoffart (update)', async () => {
-      const existing: KindOfFabric = { id: 1, name: 'Baumwolle', presetKey: null };
-      const updated: KindOfFabric = { id: 1, name: 'Bio-Baumwolle', presetKey: null };
+      const existing: KindOfFabric = { id: '1', name: 'Baumwolle', presetKey: null };
+      const updated: KindOfFabric = { id: '1', name: 'Bio-Baumwolle', presetKey: null };
 
       const store = useKindOfFabricStore();
       store.kindOfFabrics = [{ ...existing }];
 
       vi.mocked(kindOfFabricApi.save).mockResolvedValue(updated);
-      await store.saveKindOfFabric({ id: 1, name: 'Bio-Baumwolle', presetKey: null });
+      await store.saveKindOfFabric({ id: '1', name: 'Bio-Baumwolle', presetKey: null });
 
       expect(store.kindOfFabrics).toHaveLength(1);
       expect(store.kindOfFabrics[0]!.name).toBe('Bio-Baumwolle');
@@ -149,7 +149,7 @@ describe('kindOfFabricStore', () => {
       vi.mocked(kindOfFabricApi.save).mockRejectedValue('Save-Fehler');
 
       const store = useKindOfFabricStore();
-      await store.saveKindOfFabric({ id: -1, name: 'Test', presetKey: null });
+      await store.saveKindOfFabric({ id: '', name: 'Test', presetKey: null });
 
       expect(store.hasError).toBe('Save-Fehler');
       expect(store.isLoading).toBe(false);
@@ -158,28 +158,28 @@ describe('kindOfFabricStore', () => {
 
   describe('deleteKindOfFabric', () => {
     it('entfernt eine Stoffart aus dem Store', async () => {
-      const toDelete: KindOfFabric = { id: 2, name: 'Leinen', presetKey: null };
+      const toDelete: KindOfFabric = { id: '2', name: 'Leinen', presetKey: null };
 
       const store = useKindOfFabricStore();
       store.kindOfFabrics = [
-        { id: 1, name: 'Baumwolle', presetKey: null },
+        { id: '1', name: 'Baumwolle', presetKey: null },
         { ...toDelete },
-        { id: 3, name: 'Seide', presetKey: null },
+        { id: '3', name: 'Seide', presetKey: null },
       ];
 
-      vi.mocked(kindOfFabricApi.deleteKindOfFabric).mockResolvedValue(2);
+      vi.mocked(kindOfFabricApi.deleteKindOfFabric).mockResolvedValue('2');
       await store.deleteKindOfFabric(toDelete);
 
       expect(store.kindOfFabrics).toHaveLength(2);
-      expect(store.kindOfFabrics.find((k) => k.id === 2)).toBeUndefined();
+      expect(store.kindOfFabrics.find((k) => k.id === '2')).toBeUndefined();
     });
 
     it('tut nichts, wenn die ID nicht im Store existiert', async () => {
       const store = useKindOfFabricStore();
-      store.kindOfFabrics = [{ id: 1, name: 'Baumwolle', presetKey: null }];
+      store.kindOfFabrics = [{ id: '1', name: 'Baumwolle', presetKey: null }];
 
-      vi.mocked(kindOfFabricApi.deleteKindOfFabric).mockResolvedValue(99);
-      await store.deleteKindOfFabric({ id: 99, name: 'NichtVorhanden', presetKey: null });
+      vi.mocked(kindOfFabricApi.deleteKindOfFabric).mockResolvedValue('99');
+      await store.deleteKindOfFabric({ id: '99', name: 'NichtVorhanden', presetKey: null });
 
       expect(store.kindOfFabrics).toHaveLength(1);
     });

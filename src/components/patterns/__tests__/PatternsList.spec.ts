@@ -12,6 +12,7 @@ import { mount } from '@vue/test-utils';
 import { setActivePinia, createPinia } from 'pinia';
 import PatternsList from 'src/components/patterns/PatternsList.vue';
 import { usePatternStore } from 'src/stores/patternStore';
+import { useSettingsStore } from 'src/stores/settingsStore';
 import type { Pattern } from 'src/types/extendedPattern';
 
 // Hilfsfunktion, um alle ausstehenden Mikrotasks zu leeren
@@ -49,8 +50,10 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('src/components/patterns/PatternCard.vue', () => ({
   default: {
     name: 'PatternCard',
-    props: ['pattern'],
-    template: '<div class="pattern-card-stub">{{ pattern.name }}</div>',
+    props: ['pattern', 'selected'],
+    emits: ['activate'],
+    template:
+      '<div class="pattern-card-stub" data-focusable-card tabindex="0" role="button" :class="{ \'selected-card\': selected }" @click="$emit(\'activate\', pattern.id)">{{ pattern.name }}</div>',
   },
 }));
 
@@ -68,6 +71,17 @@ describe('PatternsList.vue', () => {
     stubs: {
       'q-icon': { template: '<span class="stub-icon">{{ name }}</span>', props: ['name'] },
       'q-btn': { template: '<button class="stub-btn"><slot /></button>' },
+      'q-list': { template: '<div class="stub-list"><slot /></div>' },
+      'q-item': { template: '<div class="stub-item"><slot /></div>' },
+      'q-item-section': { template: '<div class="stub-section"><slot /></div>' },
+      'q-item-label': { template: '<div class="stub-label"><slot /></div>' },
+      'q-avatar': { template: '<div class="stub-avatar"><slot /></div>' },
+      'q-btn-toggle': {
+        name: 'QBtnToggle',
+        props: ['modelValue', 'options'],
+        emits: ['update:modelValue'],
+        template: '<div class="stub-toggle" />',
+      },
     },
     directives: {
       ripple: {
@@ -78,23 +92,27 @@ describe('PatternsList.vue', () => {
 
   const samplePatterns: Pattern[] = [
     {
-      id: 1,
+      id: '1',
       name: 'Pattern A',
       designer: 'Des A',
       price: 10,
       projects: [],
       sizes: [],
+      categories: [],
+      folderId: null,
       filePaths: [],
       newFilePaths: [],
       mainFilePath: null,
     },
     {
-      id: 2,
+      id: '2',
       name: 'Pattern B',
       designer: 'Des B',
       price: 20,
       projects: [],
       sizes: [],
+      categories: [],
+      folderId: null,
       filePaths: [],
       newFilePaths: [],
       mainFilePath: null,
@@ -106,6 +124,7 @@ describe('PatternsList.vue', () => {
     vi.clearAllMocks();
     // Standard-Mock: API gibt leeres Array zurück
     mockGetAll.mockResolvedValue([]);
+    useSettingsStore().patternView = 'grid';
   });
 
   /**
@@ -211,5 +230,127 @@ describe('PatternsList.vue', () => {
 
     // Komponente enthält LoadingOverlay mit label
     expect(wrapper.html()).toContain('loading-overlay-stub');
+  });
+
+  // ─── Master-Detail: Aktivierung und Auswahl ─────────────────
+
+  it('leitet activate mit der Pattern-ID weiter', async () => {
+    const wrapper = await mountAndSetState({
+      isLoading: false,
+      hasError: null,
+      patterns: [...samplePatterns],
+    });
+
+    await wrapper.find('.pattern-card-stub').trigger('click');
+
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
+  });
+
+  it('markiert die ausgewaehlte Karte ueber selectedId', async () => {
+    const wrapper = await mountAndSetState({
+      isLoading: false,
+      hasError: null,
+      patterns: [...samplePatterns],
+    });
+
+    await wrapper.setProps({ selectedId: '2' });
+    await wrapper.vm.$nextTick();
+
+    const selected = wrapper.findAll('.selected-card');
+    expect(selected).toHaveLength(1);
+    expect(selected[0]!.text()).toContain('Pattern B');
+  });
+
+  it('rendert die Karten in einem Raster mit lesbarer Mindestbreite', async () => {
+    const wrapper = await mountAndSetState({
+      isLoading: false,
+      hasError: null,
+      patterns: [...samplePatterns],
+    });
+
+    expect(wrapper.find('.card-grid').exists()).toBe(true);
+  });
+
+  // ─── Ansicht-Umschalter: Raster ↔ Liste ─────────────────────
+
+  it('zeigt standardmaessig das Raster', async () => {
+    const wrapper = await mountAndSetState({
+      isLoading: false,
+      hasError: null,
+      patterns: [...samplePatterns],
+    });
+
+    expect(wrapper.find('.card-grid').exists()).toBe(true);
+    expect(wrapper.find('.stub-list').exists()).toBe(false);
+  });
+
+  it('schaltet ueber den Umschalter auf die kompakte Liste um', async () => {
+    const wrapper = await mountAndSetState({
+      isLoading: false,
+      hasError: null,
+      patterns: [...samplePatterns],
+    });
+
+    wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('.stub-list').exists()).toBe(true);
+    expect(wrapper.find('.card-grid').exists()).toBe(false);
+    expect(useSettingsStore().patternView).toBe('list');
+  });
+
+  it('leitet activate aus der Listenzeile weiter', async () => {
+    const wrapper = await mountAndSetState({
+      isLoading: false,
+      hasError: null,
+      patterns: [...samplePatterns],
+    });
+
+    wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
+    await wrapper.vm.$nextTick();
+
+    await wrapper.find('.stub-item').trigger('click');
+
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
+  });
+
+  it('markiert die ausgewaehlte Listenzeile ueber selectedId', async () => {
+    const wrapper = await mountAndSetState({
+      isLoading: false,
+      hasError: null,
+      patterns: [...samplePatterns],
+    });
+
+    await wrapper.setProps({ selectedId: '2' });
+    wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
+    await wrapper.vm.$nextTick();
+
+    const selected = wrapper.findAll('.stub-item.selected-card');
+    expect(selected).toHaveLength(1);
+    expect(selected[0]!.text()).toContain('Pattern B');
+  });
+
+  // ─── Fokus-Navigation: ↑/↓ ──────────────────────────────────
+
+  it('verschiebt den Fokus mit Pfeil runter/hoch', async () => {
+    const wrapper = mount(PatternsList, { global: globalStubs, attachTo: document.body });
+    await flushPromises();
+    await wrapper.vm.$nextTick();
+
+    const store = usePatternStore();
+    store.patterns = [...samplePatterns];
+    await wrapper.vm.$nextTick();
+
+    const cards = wrapper.findAll('[data-focusable-card]');
+    expect(cards).toHaveLength(2);
+
+    (cards[0]!.element as HTMLElement).focus();
+    await cards[0]!.trigger('keydown', { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(cards[1]!.element);
+
+    await cards[1]!.trigger('keydown', { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(cards[0]!.element);
+
+    wrapper.unmount();
   });
 });

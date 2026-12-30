@@ -24,6 +24,10 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+#[cfg(desktop)]
+use tauri_plugin_dialog::DialogExt;
+
+use crate::dtos::knowledge;
 use crate::error::MyError;
 use crate::DbState;
 
@@ -44,8 +48,14 @@ const FORMAT_ID: &str = "iron-thread-backup";
 /// The only supported manifest schema version.
 const SUPPORTED_FORMAT_VERSION: u32 = 1;
 /// Media subdirectories allowed in the archive (fixed by the format).
-const MEDIA_SUBDIRS: [&str; 4] =
-    ["fabric", "project", "pattern", "pattern-thumbs"];
+const MEDIA_SUBDIRS: [&str; 6] = [
+    "fabric",
+    "project",
+    "pattern",
+    "pattern-thumbs",
+    "person",
+    "knowledge",
+];
 
 /// Safety bounds for the untrusted archive.
 const MAX_ENTRIES: usize = 200_000;
@@ -56,6 +66,10 @@ const MAX_MANIFEST_BYTES: u64 = 1024 * 1024; // 1 MiB
 /// Throttle restore progress events (same cadence as the export).
 const PROGRESS_BYTES_STEP: u64 = 256 * 1024;
 const PROGRESS_TIME_STEP: Duration = Duration::from_millis(100);
+
+/// Serializes stage/confirm/cancel: a second prepare cannot overwrite the single
+/// journal, and a stale cancel cannot race a confirm.
+static RESTORE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Progress payload emitted on `restore-progress` (serialized camelCase).
 #[derive(Debug, Clone, Serialize)]
@@ -84,6 +98,19 @@ pub struct Counts {
     fabrics: u64,
     projects: u64,
     files: u64,
+    #[serde(default)]
+    knowledge: u64,
+}
+
+/// Result of the desktop picker: the staged job id plus its preview (camelCase).
+///
+/// The chosen file path is never returned; only the generated job id, which the
+/// frontend passes back to {@link confirm_restore} / {@link cancel_restore}.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedRestore {
+    job_id: String,
+    preview: RestorePreview,
 }
 
 /// Manifest as read from the archive (its export shape). Extra fields are ignored.
@@ -195,7 +222,7 @@ fn is_safe_relative(rel: &str) -> bool {
 /// Whether `rel` is one of the expected top-level archive entries.
 ///
 /// Allowed: `manifest.json`, `iron_thread.db`, `settings.json`, and
-/// `media/<fabric|project|pattern|pattern-thumbs>/…`.
+/// `media/<fabric|project|pattern|pattern-thumbs|person|knowledge>/…`.
 fn is_allowed_entry(rel: &str) -> bool {
     match rel {
         MANIFEST_NAME | DB_NAME | SETTINGS_NAME => true,
@@ -210,6 +237,10 @@ fn is_allowed_entry(rel: &str) -> bool {
             _ => false,
         },
     }
+}
+
+pub(super) fn is_allowed_media_path(path: &str) -> bool {
+    is_safe_relative(path) && is_allowed_entry(&format!("media/{path}"))
 }
 
 /// The ordered list of migration names the running app knows about.
@@ -339,17 +370,60 @@ fn remove_journal(app_data_dir: &Path) -> Result<(), MyError> {
     Ok(())
 }
 
+/// Reject a new stage while any restore is already pending (prepared or confirmed).
+fn ensure_no_pending(journal: Option<&Journal>) -> Result<(), MyError> {
+    if journal.is_some() {
+        return Err(MyError::Validation(
+            "a restore is already pending; confirm or cancel it first".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Reject a confirm/cancel whose job id does not match the pending journal, so a
+/// stale request can never touch a different job.
+fn ensure_job_matches(journal: &Journal, job_id: &str) -> Result<(), MyError> {
+    if journal.job_id != job_id {
+        return Err(MyError::Validation(
+            "restore job id does not match the pending restore".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Persist a `prepared` journal for a staged job (durable before the preview is shown).
+fn write_prepared_journal(
+    app_data_dir: &Path,
+    job_id: &str,
+    staging_dir: &Path,
+    rollback_dir: &Path,
+) -> Result<(), MyError> {
+    let journal = Journal {
+        state: JournalState::Prepared,
+        job_id: job_id.to_string(),
+        staging_dir: staging_dir.to_string_lossy().into_owned(),
+        rollback_dir: rollback_dir.to_string_lossy().into_owned(),
+        created_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0),
+    };
+    write_journal(app_data_dir, &journal)
+}
+
 // ---------------------------------------------------------------------------
 // Extraction (untrusted)
 // ---------------------------------------------------------------------------
 
 /// Core extraction with a progress callback (testable without a Tauri app handle).
+///
+/// Reads from an already-opened handle so the caller can drop the chosen path right
+/// after opening (the path is never retained or exposed).
 fn extract_archive_into(
-    archive: &Path,
+    file: File,
     staging_dir: &Path,
     on_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(u64, u64), MyError> {
-    let file = File::open(archive)?;
     let reader = xz_native::XzReader::new(std::io::BufReader::new(file));
     let mut tar = tar::Archive::new(reader);
     // We validate entry types ourselves; do not let tar strip `..` silently.
@@ -437,8 +511,9 @@ fn extract_archive_into(
     }
 
     // Consume the xz footer/checksum: a damaged archive must fail here, not silently.
-    // `entries()` stops at the tar EOF; reading the rest validates the xz stream.
-    drain_reader(tar.into_inner()).map_err(map_tar_err)?;
+    // `entries()` stops at the tar EOF; reading the rest validates the xz stream and
+    // rejects an oversized decompressed tail (see {@link drain_reader}).
+    drain_reader(tar.into_inner())?;
 
     on_progress(total_written, total_written);
 
@@ -479,11 +554,25 @@ fn copy_bounded(
 }
 
 /// Read the remainder of the (xz) reader to force checksum/footer validation.
-fn drain_reader(mut reader: impl Read) -> Result<(), std::io::Error> {
+///
+/// A valid archive only has tar end-of-archive padding after the last entry, so a
+/// large decompressed tail is rejected: it would otherwise let a crafted archive
+/// burn unbounded CPU/time without writing anything to disk.
+fn drain_reader(mut reader: impl Read) -> Result<(), MyError> {
+    /// Tar EOF padding is at most one 10 KiB record; 1 MiB is a generous bound.
+    const MAX_TAIL_BYTES: u64 = 1024 * 1024;
     let mut sink = [0u8; 64 * 1024];
+    let mut drained = 0u64;
     loop {
-        if reader.read(&mut sink)? == 0 {
+        let n = reader.read(&mut sink)?;
+        if n == 0 {
             return Ok(());
+        }
+        drained += n as u64;
+        if drained > MAX_TAIL_BYTES {
+            return Err(MyError::Validation(
+                "archive has an oversized trailing tail".into(),
+            ));
         }
     }
 }
@@ -498,7 +587,9 @@ fn map_tar_err(e: std::io::Error) -> MyError {
 // ---------------------------------------------------------------------------
 
 /// Open a SQLite file read-only (no creation) with a single connection.
-async fn open_readonly(db_path: &Path) -> Result<DatabaseConnection, MyError> {
+pub(super) async fn open_readonly(
+    db_path: &Path,
+) -> Result<DatabaseConnection, MyError> {
     let url = format!("sqlite:{}?mode=ro", db_path.display());
     let mut opt = ConnectOptions::new(url);
     opt.max_connections(1);
@@ -654,9 +745,7 @@ async fn validate_stored_media_paths(
                     "backup stores an absolute path: {stored}"
                 )));
             }
-            if !is_safe_relative(stored)
-                || !is_allowed_entry(&format!("media/{stored}"))
-            {
+            if !is_allowed_media_path(stored) {
                 return Err(MyError::Validation(format!(
                     "backup stores an unsafe media path: {stored}"
                 )));
@@ -688,6 +777,16 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), MyError> {
     Ok(())
 }
 
+async fn validate_restored_knowledge(
+    db: &DatabaseConnection,
+    media_root: &Path,
+) -> Result<(), MyError> {
+    use crate::entities::prelude::File as FileEntity;
+    use sea_orm::EntityTrait;
+    let files = FileEntity::find().all(db).await?;
+    knowledge::validate_snapshot(db, &files, media_root).await
+}
+
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
@@ -702,6 +801,7 @@ pub async fn import_backup(
     app: AppHandle,
     job_id: String,
 ) -> Result<RestorePreview, MyError> {
+    let _guard = RESTORE_LOCK.lock().await;
     if !is_valid_job_id(&job_id) {
         return Err(MyError::Validation("invalid restore job id".into()));
     }
@@ -713,20 +813,23 @@ pub async fn import_backup(
         .path()
         .app_cache_dir()
         .map_err(|e| MyError::Validation(format!("no cache dir: {e}")))?;
-    let archive = cache_dir
-        .join(RESTORE_INBOX)
-        .join(format!("{job_id}.tar.xz"));
+    let archive = inbox_archive_path(&cache_dir, &job_id);
     if !archive.is_file() {
         return Err(MyError::Validation("restore archive not found".into()));
     }
+    // Never overwrite a pending restore with a second prepare.
+    ensure_no_pending(read_journal(&app_data_dir)?.as_ref())?;
 
     let staging_dir = app_data_dir.join(STAGING_DIR).join(&job_id);
     let rollback_dir = app_data_dir.join(ROLLBACK_DIR).join(&job_id);
 
+    // Open off the async worker; this is a regular file we staged ourselves.
+    let file = tokio::task::block_in_place(|| File::open(&archive))?;
+
     // Throttle so a large extraction/copy does not spam the webview.
     let throttle = std::sync::Mutex::new(ProgressThrottle::new());
     let result =
-        stage_and_validate(&archive, &staging_dir, &mut |phase, cur, total| {
+        stage_and_validate(file, &staging_dir, &mut |phase, cur, total| {
             if let Ok(mut t) = throttle.lock() {
                 t.maybe_emit(&app, phase, cur, total, cur >= total);
             }
@@ -735,17 +838,12 @@ pub async fn import_backup(
 
     match result {
         Ok(preview) => {
-            let journal = Journal {
-                state: JournalState::Prepared,
-                job_id: job_id.clone(),
-                staging_dir: staging_dir.to_string_lossy().into_owned(),
-                rollback_dir: rollback_dir.to_string_lossy().into_owned(),
-                created_at: SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0),
-            };
-            if let Err(e) = write_journal(&app_data_dir, &journal) {
+            if let Err(e) = write_prepared_journal(
+                &app_data_dir,
+                &job_id,
+                &staging_dir,
+                &rollback_dir,
+            ) {
                 remove_quiet(&staging_dir);
                 return Err(e);
             }
@@ -763,7 +861,7 @@ pub async fn import_backup(
 /// `on_progress` receives `(phase, currentBytes, totalBytes)` — an `AppHandle` is not
 /// needed, so this is testable headlessly.
 async fn stage_and_validate(
-    archive: &Path,
+    file: File,
     staging_dir: &Path,
     on_progress: &mut (dyn FnMut(&'static str, u64, u64) + Send),
 ) -> Result<RestorePreview, MyError> {
@@ -771,8 +869,12 @@ async fn stage_and_validate(
     remove_quiet(staging_dir);
     fs::create_dir_all(staging_dir)?;
     on_progress("extract", 0, 0);
-    extract_archive_into(archive, staging_dir, &mut |cur, total| {
-        on_progress("extract", cur, total);
+    // Extraction is blocking (the archive is untrusted and can be large); keep it off
+    // the async worker. The caller already opened and validated the handle.
+    tokio::task::block_in_place(|| {
+        extract_archive_into(file, staging_dir, &mut |cur, total| {
+            on_progress("extract", cur, total);
+        })
     })?;
 
     // Manifest.
@@ -813,16 +915,13 @@ async fn stage_and_validate(
         migration::Migrator::up(&rw, None).await?;
         check_db_integrity(&rw).await?;
         validate_schema(&rw).await?;
+        validate_restored_knowledge(&rw, &staging_dir.join("media")).await?;
         rw.close().await?; // close before activation
     }
     fsync_file(&staged_db)?;
 
     on_progress("done", 0, 0);
-    log::info!(
-        "import_backup: staged {} media file(s) from {}",
-        media_files,
-        archive.display()
-    );
+    log::info!("import_backup: staged {} media file(s)", media_files);
 
     Ok(RestorePreview {
         created_at: manifest.created_at,
@@ -842,54 +941,129 @@ async fn stage_and_validate(
 /// startup run {@link recover_pending_restore} (file-swap safety net).
 ///
 /// Returns `Ok(true)` on success, `Err` after a rollback back to the original data.
+///
+/// `job_id` must match the pending journal, so a stale confirm cannot activate a
+/// different job.
 #[tauri::command]
 pub async fn confirm_restore(
     app: AppHandle,
     state: State<'_, DbState>,
+    job_id: String,
 ) -> Result<bool, MyError> {
+    let _guard = RESTORE_LOCK.lock().await;
     let app_data_dir = app
         .path()
         .app_data_dir()
         .map_err(|e| MyError::Validation(format!("no app data dir: {e}")))?;
 
-    let mut journal = read_journal(&app_data_dir)?
+    confirm_staged_restore(&app_data_dir, &state.db, &job_id, |id| {
+        cleanup_inbox(&app, id);
+    })
+    .await
+}
+
+async fn confirm_staged_restore(
+    app_data_dir: &Path,
+    db: &DatabaseConnection,
+    job_id: &str,
+    cleanup_source: impl FnOnce(&str) + Send,
+) -> Result<bool, MyError> {
+    let mut journal = read_journal(app_data_dir)?
         .ok_or_else(|| MyError::Validation("no pending restore".into()))?;
+    ensure_job_matches(&journal, job_id)?;
     if journal.state != JournalState::Prepared {
         return Err(MyError::Validation(
             "restore is not in a confirmable state".into(),
         ));
     }
+    // Prepare against the latest live counter, not the counter when the file
+    // picker opened. A failure at this point cannot modify live data.
+    initialize_legacy_sync(db, &Path::new(&journal.staging_dir).join(DB_NAME))
+        .await?;
     journal.state = JournalState::Confirmed;
     // Durable first: if we crash during activation the next startup recovers.
-    write_journal(&app_data_dir, &journal)?;
+    write_journal(app_data_dir, &journal)?;
 
-    match activate_in_place(&app_data_dir, &journal, &state.db).await {
+    match activate_in_place(app_data_dir, &journal, db).await {
         Ok(()) => {
             log::info!(
                 "confirm_restore: activated restore {} in-process",
                 journal.job_id
             );
             cleanup_job_dirs(&journal);
-            cleanup_inbox(&app);
-            remove_journal(&app_data_dir)?;
+            cleanup_source(&journal.job_id);
+            remove_journal(app_data_dir)?;
             Ok(true)
         }
-        Err(e) => {
-            log::error!(
-                "confirm_restore: activation failed, rolled back to original data: {e}"
-            );
-            // Rollback already attempted inside `activate_in_place`.
-            remove_journal(&app_data_dir)?;
-            Err(MyError::Validation(format!(
-                "restore failed and was rolled back: {e}"
-            )))
+        Err(failure) => {
+            // Only the rollback decides whether the originals are back. If it was
+            // incomplete, preserve the journal + backups so the next startup fails
+            // closed instead of silently continuing with broken data.
+            if failure.original_intact {
+                log::error!(
+                    "confirm_restore: activation failed, rolled back to original data: {}",
+                    failure.source
+                );
+                cleanup_job_dirs(&journal);
+                cleanup_source(&journal.job_id);
+                remove_journal(app_data_dir)?;
+                Err(MyError::Validation(format!(
+                    "restore failed and was rolled back: {}",
+                    failure.source
+                )))
+            } else {
+                log::error!(
+                    "confirm_restore: rollback incomplete, preserving journal and backups: {}",
+                    failure.source
+                );
+                Err(MyError::Validation(format!(
+                    "restore failed and could not be fully rolled back; a restart is required: {}",
+                    failure.source
+                )))
+            }
         }
     }
 }
 
+async fn initialize_legacy_sync(
+    live: &DatabaseConnection,
+    staged_path: &Path,
+) -> Result<(), MyError> {
+    use crate::entities::{device, prelude::Device};
+    use sea_orm::{
+        ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter,
+        TransactionTrait,
+    };
+    let staged = open_readwrite(staged_path).await?;
+    let txn = staged.begin().await?;
+    let local_device =
+        || Device::find().filter(device::Column::IsLocal.eq(true));
+    if local_device().one(&txn).await?.is_none() {
+        let current = local_device().one(live).await?.ok_or_else(|| {
+            MyError::Validation(
+                "no live local device row for legacy restore".into(),
+            )
+        })?;
+        let active: device::ActiveModel = current.into();
+        active.insert(&txn).await?;
+        crate::sync::backfill::backfill_in_transaction(&txn).await?;
+        txn.commit().await?;
+        staged.close().await?;
+        fsync_file(staged_path)?;
+    }
+    Ok(())
+}
+
 /// Cancel a prepared (not yet confirmed) restore: remove staging + journal.
+///
+/// `job_id` must match the pending journal, so a stale cancel cannot discard a
+/// different job.
 #[tauri::command]
-pub async fn cancel_restore(app: AppHandle) -> Result<(), MyError> {
+pub async fn cancel_restore(
+    app: AppHandle,
+    job_id: String,
+) -> Result<(), MyError> {
+    let _guard = RESTORE_LOCK.lock().await;
     let app_data_dir = app
         .path()
         .app_data_dir()
@@ -898,6 +1072,7 @@ pub async fn cancel_restore(app: AppHandle) -> Result<(), MyError> {
     let Some(journal) = read_journal(&app_data_dir)? else {
         return Ok(());
     };
+    ensure_job_matches(&journal, &job_id)?;
     if journal.state == JournalState::Confirmed {
         return Err(MyError::Validation(
             "restore is already confirmed and cannot be cancelled".into(),
@@ -908,12 +1083,155 @@ pub async fn cancel_restore(app: AppHandle) -> Result<(), MyError> {
     if let Some(parent) = Path::new(&journal.staging_dir).parent() {
         remove_dir_if_empty(parent);
     }
+    // Clean only this job's staged inbox archive, never other jobs' files.
+    cleanup_inbox(&app, &journal.job_id);
     remove_journal(&app_data_dir)?;
     log::info!(
         "cancel_restore: discarding staged restore {}",
         journal.job_id
     );
     Ok(())
+}
+
+/// Pick a backup archive with the native desktop dialog, stage and validate it, and
+/// return the generated job id plus its preview (or `None` when the user cancels).
+///
+/// Desktop-only: the frontend never sees or supplies the file path; the backend opens
+/// the chosen regular file, drops the path, and reads from the handle. The live DB is
+/// untouched until a matching {@link confirm_restore}.
+#[tauri::command]
+pub async fn pick_restore_backup(
+    app: AppHandle,
+) -> Result<Option<PickedRestore>, MyError> {
+    pick_restore_backup_impl(app).await
+}
+
+/// Desktop implementation: native open dialog + staged validation.
+#[cfg(desktop)]
+async fn pick_restore_backup_impl(
+    app: AppHandle,
+) -> Result<Option<PickedRestore>, MyError> {
+    let _guard = RESTORE_LOCK.lock().await;
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| MyError::Validation(format!("no app data dir: {e}")))?;
+    let cache_dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| MyError::Validation(format!("no cache dir: {e}")))?;
+    // Never overwrite a pending restore with a second prepare.
+    ensure_no_pending(read_journal(&app_data_dir)?.as_ref())?;
+
+    let Some(path) = pick_restore_path(&app).await else {
+        return Ok(None);
+    };
+    // Open + validate the chosen source, then drop the path: the handle is all we keep.
+    let file = open_desktop_source(&path, &app_data_dir, &cache_dir)?;
+    drop(path);
+
+    let job_id = uuid::Uuid::new_v4().to_string();
+    let staging_dir = app_data_dir.join(STAGING_DIR).join(&job_id);
+    let rollback_dir = app_data_dir.join(ROLLBACK_DIR).join(&job_id);
+
+    let throttle = std::sync::Mutex::new(ProgressThrottle::new());
+    let result =
+        stage_and_validate(file, &staging_dir, &mut |phase, cur, total| {
+            if let Ok(mut t) = throttle.lock() {
+                t.maybe_emit(&app, phase, cur, total, cur >= total);
+            }
+        })
+        .await;
+
+    match result {
+        Ok(preview) => {
+            if let Err(e) = write_prepared_journal(
+                &app_data_dir,
+                &job_id,
+                &staging_dir,
+                &rollback_dir,
+            ) {
+                remove_quiet(&staging_dir);
+                return Err(e);
+            }
+            Ok(Some(PickedRestore { job_id, preview }))
+        }
+        Err(e) => {
+            remove_quiet(&staging_dir);
+            Err(e)
+        }
+    }
+}
+
+/// Mobile has no native open dialog; the frontend stages into the inbox and calls
+/// {@link import_backup} instead.
+#[cfg(not(desktop))]
+async fn pick_restore_backup_impl(
+    _app: AppHandle,
+) -> Result<Option<PickedRestore>, MyError> {
+    Err(MyError::Validation(
+        "picking a backup file is only supported on desktop".into(),
+    ))
+}
+
+/// Show the native "Open" dialog and return the chosen path (`None` on cancel).
+#[cfg(desktop)]
+async fn pick_restore_path(app: &AppHandle) -> Option<PathBuf> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .add_filter("Backup archive", &["tar.xz"])
+        .pick_file(move |path| {
+            let _ = tx.send(path.and_then(|p| p.into_path().ok()));
+        });
+    rx.await.ok().flatten()
+}
+
+/// Open and validate the desktop-chosen backup source.
+///
+/// Rejects a source that resolves inside the app data/cache dirs: activation swaps or
+/// deletes those, so the file could vanish mid-extraction. The path is canonicalized
+/// first (symlinks resolved), then the handle is opened with `O_NONBLOCK` on Unix so a
+/// FIFO can never block while the restore lock is held. The **opened handle** is
+/// validated (not the path), so there is no check-then-open race. The source is never
+/// mutated.
+#[cfg(desktop)]
+fn open_desktop_source(
+    path: &Path,
+    app_data_dir: &Path,
+    cache_dir: &Path,
+) -> Result<File, MyError> {
+    let canonical = fs::canonicalize(path).map_err(|e| {
+        MyError::Validation(format!("cannot open the selected backup: {e}"))
+    })?;
+    for root in [app_data_dir, cache_dir] {
+        let root =
+            fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        if canonical.starts_with(&root) {
+            return Err(MyError::Validation(
+                "the selected backup is inside the app's own storage and cannot be restored"
+                    .into(),
+            ));
+        }
+    }
+
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NONBLOCK: a FIFO opens immediately instead of blocking the restore lock.
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(&canonical).map_err(|e| {
+        MyError::Validation(format!("cannot open the selected backup: {e}"))
+    })?;
+    if !file.metadata()?.is_file() {
+        return Err(MyError::Validation(
+            "the selected backup is not a regular file".into(),
+        ));
+    }
+    Ok(file)
 }
 
 // ---------------------------------------------------------------------------
@@ -974,8 +1292,13 @@ pub fn recover_pending_restore(app: &AppHandle) -> Result<(), MyError> {
             Ok(())
         }
         JournalState::Confirmed => {
-            let outcome = activate(&app_data_dir, &journal);
-            match outcome {
+            let rollback_dir = PathBuf::from(&journal.rollback_dir);
+            // Fault boundary: a prior activation may have been killed after moving the
+            // originals aside. `activate` clears the rollback dir first, so re-running it
+            // would destroy those sole originals. Fail closed and preserve everything.
+            ensure_recovery_safe(&journal)?;
+
+            match activate(&app_data_dir, &journal) {
                 Ok(()) => {
                     log::info!(
                         "recover_pending_restore: activated restore {}",
@@ -983,23 +1306,60 @@ pub fn recover_pending_restore(app: &AppHandle) -> Result<(), MyError> {
                     );
                     // Cleanup after a successful swap.
                     cleanup_job_dirs(&journal);
-                    cleanup_inbox(app);
+                    cleanup_inbox(app, &journal.job_id);
                     remove_journal(&app_data_dir)?;
                     Ok(())
                 }
                 Err(e) => {
-                    // Rollback already attempted inside `activate`; keep original data.
-                    log::error!(
-                        "recover_pending_restore: activation failed, keeping original data: {e}"
-                    );
-                    remove_journal(&app_data_dir)?;
-                    Err(MyError::Validation(format!(
-                        "restore failed and was rolled back: {e}"
-                    )))
+                    // `activate` moves the originals back on rollback; artifacts left in
+                    // the rollback dir mean the rollback was incomplete. Preserve the
+                    // journal + backups then, so the next startup fails closed instead of
+                    // continuing with broken data. An inspection error also preserves.
+                    if rollback_has_artifacts(&rollback_dir).unwrap_or(true) {
+                        log::error!(
+                            "recover_pending_restore: rollback incomplete, preserving journal and backups: {e}"
+                        );
+                    } else {
+                        log::error!(
+                            "recover_pending_restore: activation failed, rolled back: {e}"
+                        );
+                        cleanup_job_dirs(&journal);
+                        cleanup_inbox(app, &journal.job_id);
+                        remove_journal(&app_data_dir)?;
+                    }
+                    Err(MyError::Validation(format!("restore failed: {e}")))
                 }
             }
         }
     }
+}
+
+/// Whether a rollback dir already holds artifacts from a prior (interrupted) activation.
+///
+/// Fails closed: only a missing path or a demonstrably empty directory counts as "no
+/// artifacts". A symlink or an inspection error never counts as an empty directory.
+fn rollback_has_artifacts(rollback_dir: &Path) -> Result<bool, MyError> {
+    match fs::symlink_metadata(rollback_dir) {
+        Ok(metadata) if metadata.file_type().is_symlink() => Ok(true),
+        Ok(_) => Ok(fs::read_dir(rollback_dir)?.next().transpose()?.is_some()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(MyError::Validation(format!(
+            "cannot inspect the restore rollback dir: {e}"
+        ))),
+    }
+}
+
+/// Fail closed when a `confirmed` journal already has rollback artifacts: a prior
+/// activation was interrupted after moving the originals aside, so re-running
+/// `activate` (which would clear the rollback dir) would destroy the sole originals.
+fn ensure_recovery_safe(journal: &Journal) -> Result<(), MyError> {
+    if rollback_has_artifacts(Path::new(&journal.rollback_dir))? {
+        return Err(MyError::Validation(
+            "restore recovery found prior rollback artifacts; refusing to activate and preserving all data"
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Swap the staged set into place with a rollback dir; fail closed.
@@ -1022,7 +1382,8 @@ fn activate(app_data_dir: &Path, journal: &Journal) -> Result<(), MyError> {
         ));
     }
 
-    remove_quiet(&rollback_dir);
+    // The caller's `ensure_recovery_safe` already proved the rollback dir is empty or
+    // missing, so never delete a pre-existing one here (it could hold sole originals).
     fs::create_dir_all(&rollback_dir)?;
 
     // 1. Move the current managed set into the rollback dir.
@@ -1107,30 +1468,71 @@ fn rollback(
 // In-process activation (used by `confirm_restore`)
 // ---------------------------------------------------------------------------
 
+/// A failed in-place activation plus whether the original data is intact.
+///
+/// `original_intact == false` means the rollback could not fully restore the
+/// originals; the journal and rollback artifacts are then preserved so the next
+/// startup fails closed instead of silently continuing with broken data.
+#[derive(Debug)]
+struct ActivationFailure {
+    source: MyError,
+    original_intact: bool,
+}
+
+/// Prep-phase failures never touch the live data, so the originals are still intact.
+impl From<MyError> for ActivationFailure {
+    fn from(source: MyError) -> Self {
+        Self {
+            source,
+            original_intact: true,
+        }
+    }
+}
+
+/// Back up the live `settings.json` into the rollback dir, returning whether it existed.
+///
+/// Must run before any live mutation, so a failure leaves the originals intact.
+fn backup_settings(
+    live_settings: &Path,
+    rollback_dir: &Path,
+) -> Result<bool, MyError> {
+    let had_settings = live_settings.is_file();
+    if had_settings {
+        fs::copy(live_settings, rollback_dir.join(SETTINGS_NAME))?;
+    }
+    Ok(had_settings)
+}
+
 /// Activate the staged restore in-place, keeping the live connection valid.
 ///
 /// The live DB file is **not** replaced (the connection stays open), so the data is
-/// copied table-by-table instead. The live media dirs and `settings.json` are moved
-/// aside into the rollback dir first, then the staged ones are moved into place.
-/// On any failure everything is rolled back to the original state.
+/// copied table-by-table instead. The live settings and media dirs are snapshotted
+/// into the rollback dir first, then the staged ones are moved into place. On any
+/// failure everything is rolled back; the returned {@link ActivationFailure} reports
+/// whether that rollback fully restored the originals.
 async fn activate_in_place(
     app_data_dir: &Path,
     journal: &Journal,
     db: &DatabaseConnection,
-) -> Result<(), MyError> {
+) -> Result<(), ActivationFailure> {
     let staging_dir = PathBuf::from(&journal.staging_dir);
     let rollback_dir = PathBuf::from(&journal.rollback_dir);
 
     if !staging_dir.is_dir() || !staging_dir.join(DB_NAME).is_file() {
-        return Err(MyError::Validation(
-            "staging directory or staged database is missing; refusing to activate"
-                .into(),
-        ));
+        return Err(ActivationFailure {
+            source: MyError::Validation(
+                "staging directory or staged database is missing; refusing to activate"
+                    .into(),
+            ),
+            original_intact: true,
+        });
     }
 
-    // 1. Rollback prep: snapshot the live state before touching anything.
-    remove_quiet(&rollback_dir);
-    fs::create_dir_all(rollback_dir.join("media"))?;
+    // 1. Rollback prep: snapshot the live state before touching anything. The media
+    // move below is the first live mutation, so every step before it may fail with the
+    // originals still intact. Never delete a pre-existing rollback dir: the per-job dir
+    // is fresh (a `prepared` journal means no prior activation), so nothing to preserve.
+    fs::create_dir_all(rollback_dir.join("media")).map_err(MyError::from)?;
 
     // 1a. Snapshot the live DB via VACUUM INTO (consistent, no file swap).
     let rollback_db = rollback_dir.join(DB_NAME);
@@ -1138,33 +1540,44 @@ async fn activate_in_place(
         "VACUUM INTO '{}'",
         escape_sql_literal(&rollback_db.to_string_lossy())
     );
-    db.execute_unprepared(&vacuum_sql).await?;
+    db.execute_unprepared(&vacuum_sql)
+        .await
+        .map_err(MyError::from)?;
     fsync_dir(&rollback_dir)?;
 
-    // 1b. Move the live media dirs into <rollback>/media/.
-    let moved_media =
-        move_media_dirs(app_data_dir, &rollback_dir.join("media"))?;
-
-    // 1c. Back up the live settings.json.
-    let rollback_settings = rollback_dir.join(SETTINGS_NAME);
+    // 1b. Back up the live settings.json **before** any live mutation, so a copy
+    // failure can never be mistaken for an intact original set.
     let live_settings = app_data_dir.join(SETTINGS_NAME);
-    let had_settings = live_settings.is_file();
-    if had_settings {
-        fs::copy(&live_settings, &rollback_settings)?;
-    }
+    let had_settings = backup_settings(&live_settings, &rollback_dir)?;
+
+    // 1c. Move the live media dirs into <rollback>/media/. This mutates the live set,
+    // so a failure here may leave the originals split and is not "intact".
+    let moved_media =
+        match move_media_dirs(app_data_dir, &rollback_dir.join("media")) {
+            Ok(moved) => moved,
+            Err(source) => {
+                return Err(ActivationFailure {
+                    source,
+                    original_intact: false,
+                })
+            }
+        };
 
     // 2. Copy the staged DB content over the live DB (connection stays valid).
     let live_db = app_data_dir.join(DB_NAME);
     if let Err(e) = copy_db_content(&live_db, &staging_dir.join(DB_NAME)).await
     {
-        rollback_in_place(
+        let original_intact = rollback_in_place(
             app_data_dir,
             &rollback_dir,
             &moved_media,
             had_settings,
         )
         .await;
-        return Err(e);
+        return Err(ActivationFailure {
+            source: e,
+            original_intact,
+        });
     }
 
     // 3. Move the staged media dirs into place.
@@ -1177,14 +1590,17 @@ async fn activate_in_place(
         let dest = app_data_dir.join(sub);
         if let Err(e) = fs::rename(&staged, &dest) {
             remove_quiet(&dest); // staged dir is still in staging; drop the partial dest
-            rollback_in_place(
+            let original_intact = rollback_in_place(
                 app_data_dir,
                 &rollback_dir,
                 &moved_media,
                 had_settings,
             )
             .await;
-            return Err(e.into());
+            return Err(ActivationFailure {
+                source: e.into(),
+                original_intact,
+            });
         }
         promoted_media.push((dest, staged));
     }
@@ -1202,14 +1618,17 @@ async fn activate_in_place(
         for (dest, _staged) in &promoted_media {
             remove_quiet(dest);
         }
-        rollback_in_place(
+        let original_intact = rollback_in_place(
             app_data_dir,
             &rollback_dir,
             &moved_media,
             had_settings,
         )
         .await;
-        return Err(e.into());
+        return Err(ActivationFailure {
+            source: e.into(),
+            original_intact,
+        });
     }
 
     Ok(())
@@ -1349,26 +1768,30 @@ fn move_media_dirs(
 
 /// Restore the original media dirs and settings from the rollback dir, and copy the
 /// rollback DB snapshot back into the live DB.
+///
+/// Returns whether every step succeeded. A `false` result means the originals could
+/// not be fully restored, so the caller must preserve the journal + backups.
 async fn rollback_in_place(
     app_data_dir: &Path,
     rollback_dir: &Path,
     moved_media: &[(PathBuf, PathBuf)],
     had_settings: bool,
-) {
+) -> bool {
+    let mut intact = true;
     // Remove any staged media that was already promoted into place.
     for sub in MEDIA_SUBDIRS {
         remove_quiet(&app_data_dir.join(sub));
     }
-    // Move the original media dirs back.
+    // Move the original media dirs back. Every entry here was moved aside, so a missing
+    // or unreadable `saved` is a real failure — attempt the rename regardless.
     for (live, saved) in moved_media {
-        if saved.exists() {
-            if let Err(e) = fs::rename(saved, live) {
-                log::error!(
-                    "restore rollback: cannot restore media {}: {}",
-                    live.display(),
-                    e
-                );
-            }
+        if let Err(e) = fs::rename(saved, live) {
+            log::error!(
+                "restore rollback: cannot restore media {}: {}",
+                live.display(),
+                e
+            );
+            intact = false;
         }
     }
     // Restore settings.
@@ -1378,10 +1801,21 @@ async fn rollback_in_place(
         if saved.is_file() {
             if let Err(e) = fs::copy(&saved, &live_settings) {
                 log::error!("restore rollback: cannot restore settings: {}", e);
+                intact = false;
             }
+        } else {
+            intact = false;
         }
     } else {
-        remove_quiet(&live_settings);
+        // The original had no settings; the staged copy (or stub) must go. Only a
+        // NotFound means it is already gone — any other failure leaves the live state
+        // wrong, so it is not "intact".
+        if let Err(e) = fs::remove_file(&live_settings) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log::error!("restore rollback: cannot remove settings: {}", e);
+                intact = false;
+            }
+        }
     }
     // Restore the DB content from the rollback snapshot.
     let rollback_db = rollback_dir.join(DB_NAME);
@@ -1393,14 +1827,30 @@ async fn rollback_in_place(
                 "restore rollback: cannot restore database content: {}",
                 e
             );
+            intact = false;
         }
+    } else {
+        intact = false;
     }
+    intact
 }
 
-/// Remove leftovers from the restore inbox and any other staging dirs.
-fn cleanup_inbox(app: &AppHandle) {
+/// The staged inbox archive path for one job (mobile flow).
+fn inbox_archive_path(cache_dir: &Path, job_id: &str) -> PathBuf {
+    cache_dir
+        .join(RESTORE_INBOX)
+        .join(format!("{job_id}.tar.xz"))
+}
+
+/// Remove only this job's staged inbox archive (never other jobs' files).
+fn remove_inbox_archive(cache_dir: &Path, job_id: &str) {
+    remove_quiet(&inbox_archive_path(cache_dir, job_id));
+}
+
+/// Remove this job's staged inbox archive from the app cache dir.
+fn cleanup_inbox(app: &AppHandle, job_id: &str) {
     if let Ok(cache) = app.path().app_cache_dir() {
-        remove_quiet(&cache.join(RESTORE_INBOX));
+        remove_inbox_archive(&cache, job_id);
     }
 }
 
@@ -1448,6 +1898,7 @@ mod tests {
         assert!(is_allowed_entry("iron_thread.db"));
         assert!(is_allowed_entry("settings.json"));
         assert!(is_allowed_entry("media/fabric/a.jpg"));
+        assert!(is_allowed_entry("media/person/a.jpg"));
         assert!(is_allowed_entry("media/pattern-thumbs/p.x.thumb.png"));
         // Rejected.
         assert!(!is_allowed_entry("media/evil/a.jpg"));
@@ -1488,6 +1939,7 @@ mod tests {
                 fabrics: 0,
                 projects: 0,
                 files: 0,
+                knowledge: 0,
             },
         };
         assert!(validate_manifest(&ok).is_ok());
@@ -1601,7 +2053,11 @@ mod tests {
 
     fn extract(archive: &Path) -> Result<PathBuf, MyError> {
         let staging = temp_dir("staging");
-        extract_archive_into(archive, &staging, &mut |_, _| {})?;
+        extract_archive_into(
+            File::open(archive).unwrap(),
+            &staging,
+            &mut |_, _| {},
+        )?;
         Ok(staging)
     }
 
@@ -1705,9 +2161,362 @@ mod tests {
         fs::remove_dir_all(&dir).ok();
     }
 
+    /// Write a valid archive (manifest + db) followed by `tail_len` decompressed bytes
+    /// after the tar end-of-archive marker.
+    fn write_archive_with_tail(path: &Path, tail_len: usize) {
+        let file = File::create(path).unwrap();
+        let xz = xz_native::XzWriter::new(file, 6).unwrap();
+        let mut tar = tar::Builder::new(xz);
+        for (name, content) in
+            [("manifest.json", &b"{}"[..]), (DB_NAME, &b"sqlite"[..])]
+        {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(content.len() as u64);
+            header.set_mode(0o644);
+            header.set_path(name).unwrap();
+            header.set_cksum();
+            tar.append(&header, content).unwrap();
+        }
+        tar.finish().unwrap();
+        // Append a large decompressed tail after the tar EOF.
+        let mut xz = tar.into_inner().unwrap();
+        let chunk = vec![0u8; 64 * 1024];
+        let mut written = 0usize;
+        while written < tail_len {
+            xz.write_all(&chunk).unwrap();
+            written += chunk.len();
+        }
+        xz.finish().unwrap();
+    }
+
+    #[test]
+    fn extract_rejects_an_oversized_decompressed_tail() {
+        let dir = temp_dir("guard-tail");
+        let archive = dir.join("tail.tar.xz");
+        write_archive_with_tail(&archive, 2 * 1024 * 1024);
+        let err = extract(&archive).unwrap_err();
+        assert!(
+            err.to_string().contains("trailing tail"),
+            "oversized decompressed tail must be rejected: {err}"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    fn sample_journal(job_id: &str) -> Journal {
+        Journal {
+            state: JournalState::Prepared,
+            job_id: job_id.to_string(),
+            staging_dir: "/tmp/staging".into(),
+            rollback_dir: "/tmp/rollback".into(),
+            created_at: 0,
+        }
+    }
+
+    #[test]
+    fn rollback_has_artifacts_detects_only_non_empty_dirs() {
+        let dir = temp_dir("rollback-artifacts");
+        assert!(!rollback_has_artifacts(&dir.join("missing")).unwrap());
+        let empty = dir.join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert!(
+            !rollback_has_artifacts(&empty).unwrap(),
+            "an empty dir is no artifact"
+        );
+        fs::write(empty.join("db"), b"x").unwrap();
+        assert!(rollback_has_artifacts(&empty).unwrap());
+        // A non-directory is not "demonstrably empty": fail closed.
+        let file = dir.join("file");
+        fs::write(&file, b"x").unwrap();
+        assert!(
+            rollback_has_artifacts(&file).is_err(),
+            "a non-directory must fail closed"
+        );
+        // A dangling symlink reports NotFound on read_dir; it must still fail closed.
+        #[cfg(unix)]
+        {
+            let link = dir.join("dangling");
+            std::os::unix::fs::symlink(dir.join("nope"), &link).unwrap();
+            assert!(
+                rollback_has_artifacts(&link).unwrap(),
+                "a dangling symlink is artifacts"
+            );
+        }
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Simulate an interrupted activation (originals already moved into rollback) and
+    /// assert recovery fails closed without touching those artifacts.
+    #[test]
+    fn recovery_fails_closed_on_prior_rollback_artifacts() {
+        let dir = temp_dir("recovery-artifacts");
+        let rollback = dir.join("rollback");
+        let journal = Journal {
+            state: JournalState::Confirmed,
+            job_id: "123e4567-e89b-12d3-a456-426614174000".into(),
+            staging_dir: dir.join("staging").to_string_lossy().into_owned(),
+            rollback_dir: rollback.to_string_lossy().into_owned(),
+            created_at: 0,
+        };
+
+        // No rollback dir yet: recovery may proceed.
+        assert!(ensure_recovery_safe(&journal).is_ok());
+
+        // Interrupted activation: the sole originals live in the rollback dir.
+        fs::create_dir_all(&rollback).unwrap();
+        fs::write(rollback.join(DB_NAME), b"sole-original").unwrap();
+        assert!(
+            ensure_recovery_safe(&journal).is_err(),
+            "prior rollback artifacts must fail closed"
+        );
+        // The artifacts are preserved untouched.
+        assert_eq!(fs::read(rollback.join(DB_NAME)).unwrap(), b"sole-original");
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A settings-backup failure must happen before any live mutation, so the original
+    /// media is preserved and the failure is reported as "intact".
+    #[test]
+    fn activate_in_place_preserves_media_when_settings_backup_fails() {
+        let root = temp_dir("settings-backup-fail");
+        let app_data = root.join("appdata");
+        let staging = root.join("staging");
+        let rollback = root.join("rollback");
+        fs::create_dir_all(app_data.join("fabric")).unwrap();
+        fs::create_dir_all(staging.join("media/fabric")).unwrap();
+
+        // Live state: settings + a media file.
+        fs::write(app_data.join(SETTINGS_NAME), br#"{"app":{"theme":"live"}}"#)
+            .unwrap();
+        fs::write(app_data.join("fabric/original.jpg"), b"original").unwrap();
+        seed_live_db(&app_data.join(DB_NAME));
+
+        // Staged state.
+        seed_staged_db(&staging.join(DB_NAME));
+        fs::write(
+            staging.join(SETTINGS_NAME),
+            br#"{"app":{"theme":"restored"}}"#,
+        )
+        .unwrap();
+        fs::write(staging.join("media/fabric/new.jpg"), b"new").unwrap();
+
+        // Make the settings backup fail: a directory sits at the rollback settings path.
+        fs::create_dir_all(rollback.join(SETTINGS_NAME)).unwrap();
+
+        let journal = Journal {
+            state: JournalState::Confirmed,
+            job_id: "123e4567-e89b-12d3-a456-426614174000".into(),
+            staging_dir: staging.to_string_lossy().into_owned(),
+            rollback_dir: rollback.to_string_lossy().into_owned(),
+            created_at: 0,
+        };
+
+        let live_db = app_data.join(DB_NAME);
+        let failure = tauri::async_runtime::block_on(async {
+            let db = open_readwrite(&live_db).await.unwrap();
+            let result = activate_in_place(&app_data, &journal, &db).await;
+            db.close().await.ok();
+            result
+        })
+        .expect_err("settings backup failure must fail activation");
+        assert!(
+            failure.original_intact,
+            "a pre-mutation failure leaves the originals intact"
+        );
+
+        // The original media was never moved, and no staged media landed.
+        assert!(app_data.join("fabric/original.jpg").is_file());
+        assert!(!app_data.join("fabric/new.jpg").exists());
+        assert_eq!(
+            fs::read(app_data.join(SETTINGS_NAME)).unwrap(),
+            br#"{"app":{"theme":"live"}}"#
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    /// A moved original that is missing from the rollback dir must not report "intact".
+    #[test]
+    fn rollback_in_place_is_not_intact_when_a_moved_original_is_missing() {
+        let root = temp_dir("rollback-missing-original");
+        let app_data = root.join("appdata");
+        let rollback = root.join("rollback");
+        fs::create_dir_all(&app_data).unwrap();
+        seed_live_db(&app_data.join(DB_NAME));
+        fs::create_dir_all(&rollback).unwrap();
+        seed_live_db(&rollback.join(DB_NAME));
+        fs::write(rollback.join(SETTINGS_NAME), br#"{"app":{"theme":"live"}}"#)
+            .unwrap();
+
+        // `moved_media` claims a dir was moved, but it is gone from the rollback dir.
+        let moved =
+            vec![(app_data.join("fabric"), rollback.join("media/fabric"))];
+        let intact = tauri::async_runtime::block_on(async {
+            rollback_in_place(&app_data, &rollback, &moved, true).await
+        });
+
+        assert!(!intact, "a missing moved original must not report intact");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn inbox_cleanup_removes_only_the_target_job() {
+        let cache = temp_dir("inbox-cleanup");
+        let inbox = cache.join(RESTORE_INBOX);
+        fs::create_dir_all(&inbox).unwrap();
+        let target =
+            inbox_archive_path(&cache, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        let other =
+            inbox_archive_path(&cache, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+        fs::write(&target, b"a").unwrap();
+        fs::write(&other, b"b").unwrap();
+        fs::write(inbox.join("unrelated.txt"), b"keep").unwrap();
+
+        remove_inbox_archive(&cache, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+
+        assert!(!target.exists(), "the target job archive is removed");
+        assert!(other.exists(), "another job archive is preserved");
+        assert!(
+            inbox.join("unrelated.txt").exists(),
+            "unrelated files are preserved"
+        );
+        fs::remove_dir_all(&cache).ok();
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn open_desktop_source_rejects_sources_inside_app_storage() {
+        let root = temp_dir("open-source");
+        let app_data = root.join("appdata");
+        let cache = root.join("cache");
+        fs::create_dir_all(app_data.join("fabric")).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+
+        // A backup inside app data (e.g. managed media) is rejected.
+        let inside = app_data.join("fabric").join("backup.tar.xz");
+        fs::write(&inside, b"x").unwrap();
+        assert!(
+            open_desktop_source(&inside, &app_data, &cache).is_err(),
+            "a source inside app data must be rejected"
+        );
+
+        // A symlink resolving into app storage is rejected too.
+        #[cfg(unix)]
+        {
+            let link = root.join("link.tar.xz");
+            std::os::unix::fs::symlink(&inside, &link).unwrap();
+            assert!(
+                open_desktop_source(&link, &app_data, &cache).is_err(),
+                "a symlink into app storage must be rejected"
+            );
+        }
+
+        // A regular file outside app storage is accepted.
+        let outside = root.join("backup.tar.xz");
+        fs::write(&outside, b"x").unwrap();
+        assert!(open_desktop_source(&outside, &app_data, &cache).is_ok());
+
+        // A directory is rejected (not a regular file).
+        let subdir = root.join("subdir");
+        fs::create_dir_all(&subdir).unwrap();
+        assert!(
+            open_desktop_source(&subdir, &app_data, &cache).is_err(),
+            "a directory is not a regular file"
+        );
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    /// A FIFO must not block the open while the restore lock is held (`O_NONBLOCK`).
+    #[cfg(all(desktop, unix))]
+    #[test]
+    fn open_desktop_source_does_not_block_on_a_fifo() {
+        use std::ffi::CString;
+        let root = temp_dir("open-fifo");
+        let app_data = root.join("appdata");
+        let cache = root.join("cache");
+        fs::create_dir_all(&app_data).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+        let fifo = root.join("backup.tar.xz");
+        let c = CString::new(fifo.to_string_lossy().as_bytes()).unwrap();
+        // SAFETY: `c` is a valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+
+        // With O_NONBLOCK this returns immediately; a plain open would block forever.
+        assert!(
+            open_desktop_source(&fifo, &app_data, &cache).is_err(),
+            "a FIFO is not a regular file"
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn pending_guard_rejects_a_second_prepare() {
+        assert!(ensure_no_pending(None).is_ok());
+        let journal = sample_journal("123e4567-e89b-12d3-a456-426614174000");
+        assert!(
+            ensure_no_pending(Some(&journal)).is_err(),
+            "a second prepare must be rejected while one is pending"
+        );
+    }
+
+    #[test]
+    fn job_id_guard_rejects_a_stale_request() {
+        let journal = sample_journal("123e4567-e89b-12d3-a456-426614174000");
+        assert!(ensure_job_matches(
+            &journal,
+            "123e4567-e89b-12d3-a456-426614174000"
+        )
+        .is_ok());
+        assert!(
+            ensure_job_matches(
+                &journal,
+                "00000000-0000-0000-0000-000000000000"
+            )
+            .is_err(),
+            "a stale job id must not match a different job"
+        );
+    }
+
+    #[test]
+    fn picked_restore_serializes_camel_case() {
+        let picked = PickedRestore {
+            job_id: "123e4567-e89b-12d3-a456-426614174000".into(),
+            preview: RestorePreview {
+                created_at: 1,
+                app_version: "1.1.0".into(),
+                format_version: 1,
+                file_count: 0,
+                counts: Counts {
+                    patterns: 0,
+                    fabrics: 0,
+                    projects: 0,
+                    files: 0,
+                    knowledge: 0,
+                },
+            },
+        };
+        let json = serde_json::to_value(&picked).unwrap();
+        let obj = json.as_object().expect("picked restore is an object");
+        let mut keys: Vec<&str> = obj.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, vec!["jobId", "preview"]);
+        assert_eq!(obj["jobId"], "123e4567-e89b-12d3-a456-426614174000");
+        assert!(obj["preview"].is_object());
+    }
+
     /// Create a fully-migrated SQLite file at `path` and insert a `file` row.
-    fn create_migrated_db(path: &Path, file_rows: &[(&str, Option<&str>)]) {
+    fn create_migrated_db(
+        path: &Path,
+        file_rows: &[(&str, Option<&str>)],
+        version: Option<&str>,
+    ) {
         let path = path.to_path_buf();
+        let steps = version.and_then(|name| {
+            migration_registry()
+                .iter()
+                .position(|v| v == name)
+                .map(|i| (i + 1) as u32)
+        });
         let rows: Vec<(String, Option<String>)> = file_rows
             .iter()
             .map(|(p, pv)| (p.to_string(), pv.map(str::to_string)))
@@ -1720,17 +2529,26 @@ mod tests {
             ));
             opt.max_connections(1);
             let db = Database::connect(opt).await.unwrap();
-            migration::Migrator::up(&db, None).await.unwrap();
+            migration::Migrator::up(&db, steps).await.unwrap();
             for (p, pv) in rows {
                 let preview = match pv {
                     Some(v) => format!("'{v}'"),
                     None => "NULL".into(),
                 };
                 db.execute_unprepared(&format!(
-                    "INSERT INTO file (path, preview_path, is_main) VALUES ('{p}', {preview}, 0)"
+                    "INSERT INTO file (id, path, preview_path, is_main) VALUES ('{p}', '{p}', {preview}, 0)"
                 ))
                 .await
                 .unwrap();
+                if p.starts_with("knowledge/") {
+                    db.execute_unprepared("INSERT OR IGNORE INTO knowledge (id, name, notes) VALUES ('kb', 'Reference', 'Some notes')")
+                        .await.unwrap();
+                    db.execute_unprepared(&format!(
+                        "UPDATE file SET knowledge_id='kb' WHERE id='{p}'"
+                    ))
+                    .await
+                    .unwrap();
+                }
             }
             db.close().await.unwrap();
         });
@@ -1749,7 +2567,12 @@ mod tests {
 
         let staging = dir.join("staging");
         let preview = tauri::async_runtime::block_on(async {
-            stage_and_validate(&archive, &staging, &mut |_, _, _| {}).await
+            stage_and_validate(
+                File::open(&archive).unwrap(),
+                &staging,
+                &mut |_, _, _| {},
+            )
+            .await
         })
         .expect("staging succeeds");
 
@@ -1763,6 +2586,146 @@ mod tests {
     }
 
     #[test]
+    fn knowledge_backup_stages_and_activates_and_accepts_pre_knowledge_archives(
+    ) {
+        let dir = temp_dir("knowledge-backup");
+        let app_data = dir.join("appdata");
+        fs::create_dir_all(&app_data).unwrap();
+        create_migrated_db(&app_data.join(DB_NAME), &[], None);
+
+        let path = "knowledge/01234567-89ab-4cde-8f01-234567890abc.pdf";
+        let thumbnail =
+            "knowledge/01234567-89ab-4cde-8f01-234567890abc.thumb.png";
+        for (stage, version, rows, media) in [
+            (
+                "current",
+                None,
+                vec![(path, Some(thumbnail))],
+                vec![path, thumbnail],
+            ),
+            (
+                "older",
+                Some("m20261229_000001_add_folders_and_categories"),
+                vec![("fabric/old.jpg", None)],
+                vec!["fabric/old.jpg"],
+            ),
+        ] {
+            let archive = dir.join(format!("{stage}.tar.xz"));
+            build_archive(&archive, &media, &rows, version);
+            let staging = dir.join(stage);
+            let preview = tauri::async_runtime::block_on(stage_and_validate(
+                File::open(&archive).unwrap(),
+                &staging,
+                &mut |_, _, _| {},
+            ))
+            .unwrap();
+            assert_eq!(preview.counts.knowledge, u64::from(stage == "current"));
+            let journal = Journal {
+                state: JournalState::Confirmed,
+                job_id: "123e4567-e89b-12d3-a456-426614174000".into(),
+                staging_dir: staging.to_string_lossy().into_owned(),
+                rollback_dir: dir
+                    .join(format!("rollback-{stage}"))
+                    .to_string_lossy()
+                    .into_owned(),
+                created_at: 0,
+            };
+            activate(&app_data, &journal).unwrap();
+            tauri::async_runtime::block_on(async {
+                let db = open_readonly(&app_data.join(DB_NAME)).await.unwrap();
+                let entries =
+                    crate::dtos::knowledge::get_knowledge(&db, &app_data)
+                        .await
+                        .unwrap();
+                if stage == "current" {
+                    assert_eq!(entries[0].name, "Reference");
+                    assert_eq!(entries[0].notes.as_deref(), Some("Some notes"));
+                    assert_eq!(entries[0].files.len(), 1);
+                    assert!(Path::new(&entries[0].files[0].path).is_file());
+                    assert!(Path::new(
+                        entries[0].files[0].preview_path.as_ref().unwrap()
+                    )
+                    .is_file());
+                } else {
+                    assert!(entries.is_empty());
+                    assert!(!app_data.join(path).exists());
+                    assert!(app_data.join("fabric/old.jpg").is_file());
+                }
+            });
+        }
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn knowledge_restore_rejects_mismatched_media_and_invalid_ownership() {
+        let root = temp_dir("knowledge-restore-validation");
+        let db_path = root.join(DB_NAME);
+        let path = "knowledge/01234567-89ab-4cde-8f01-234567890abc.pdf";
+        create_migrated_db(&db_path, &[(path, None)], None);
+        let media = root.join("media");
+        fs::create_dir_all(media.join("knowledge")).unwrap();
+        fs::write(media.join(path), b"this is not a PDF").unwrap();
+        tauri::async_runtime::block_on(async {
+            let db = open_readwrite(&db_path).await.unwrap();
+            assert!(validate_restored_knowledge(&db, &media).await.is_err());
+            fs::write(media.join(path), b"%PDF-1.4\nknowledge fixture\n%%EOF")
+                .unwrap();
+            assert!(validate_restored_knowledge(&db, &media).await.is_ok());
+            db.execute_unprepared("UPDATE file SET is_main=1")
+                .await
+                .unwrap();
+            assert!(validate_restored_knowledge(&db, &media).await.is_err());
+            db.execute_unprepared(
+                "UPDATE file SET is_main=0, knowledge_id=NULL",
+            )
+            .await
+            .unwrap();
+            assert!(validate_restored_knowledge(&db, &media).await.is_err());
+        });
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn knowledge_review_restore_rejects_invalid_titles_folders_and_shared_media(
+    ) {
+        let root = temp_dir("knowledge-invariants");
+        let db_path = root.join(DB_NAME);
+        let media = root.join("media");
+        fs::create_dir_all(media.join("knowledge")).unwrap();
+        let stem = "knowledge/01234567-89ab-4cde-8f01-234567890abc";
+        let jpg = format!("{stem}.jpg");
+        let png = format!("{stem}.png");
+        let preview = format!("{stem}.preview.jpg");
+        let image = image::DynamicImage::new_rgb8(4, 4);
+        for path in [&jpg, &png, &preview] {
+            image.save(media.join(path)).unwrap();
+        }
+        create_migrated_db(&db_path, &[(&jpg, Some(&preview))], None);
+        tauri::async_runtime::block_on(async {
+            let db = open_readwrite(&db_path).await.unwrap();
+            validate_restored_knowledge(&db, &media).await.unwrap();
+            for (insert, undo) in [
+                ("UPDATE knowledge SET name='  '", "UPDATE knowledge SET name='Reference'"),
+                ("INSERT INTO folder (id, scope, name) VALUES ('f', 'pattern', 'Other'); UPDATE knowledge SET folder_id='f'",
+                    "UPDATE knowledge SET folder_id=NULL; DELETE FROM folder"),
+                ("UPDATE knowledge SET folder_id='missing'", "UPDATE knowledge SET folder_id=NULL"),
+                ("INSERT INTO folder (id, scope, name, parent_id) VALUES ('cycle', 'knowledge', 'Cycle', 'cycle')", "DELETE FROM folder"),
+                ("PRAGMA foreign_keys=OFF; INSERT INTO folder (id, scope, name, parent_id) VALUES ('orphan', 'knowledge', 'Orphan', 'missing')",
+                    "DELETE FROM folder; PRAGMA foreign_keys=ON"),
+                (&format!("INSERT INTO file (id, path, is_main, knowledge_id) VALUES ('duplicate','{jpg}',0,'kb')"), "DELETE FROM file WHERE id='duplicate'"),
+                (&format!("INSERT INTO file (id, path, preview_path, is_main, knowledge_id) VALUES ('duplicate','{png}','{preview}',0,'kb')"), "DELETE FROM file WHERE id='duplicate'"),
+                (&format!("INSERT INTO file (id, path, is_main) VALUES ('duplicate','{preview}',0)"), "DELETE FROM file WHERE id='duplicate'"),
+            ] {
+                db.execute_unprepared(insert).await.unwrap();
+                let result = validate_restored_knowledge(&db, &media).await;
+                db.execute_unprepared(undo).await.unwrap();
+                assert!(result.is_err(), "accepted invalid snapshot: {insert}");
+            }
+        });
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn staging_rejects_unknown_migration_and_missing_media() {
         // Unknown migration version in the manifest.
         let dir = temp_dir("stage-bad-mig");
@@ -1770,7 +2733,12 @@ mod tests {
         build_archive(&archive, &[], &[], Some("m99999999_999999_future"));
         let staging = dir.join("staging");
         let err = tauri::async_runtime::block_on(async {
-            stage_and_validate(&archive, &staging, &mut |_, _, _| {}).await
+            stage_and_validate(
+                File::open(&archive).unwrap(),
+                &staging,
+                &mut |_, _, _| {},
+            )
+            .await
         });
         assert!(err.is_err(), "unknown migration must be rejected");
         fs::remove_dir_all(&dir).ok();
@@ -1782,7 +2750,12 @@ mod tests {
         build_archive(&archive, &[], &rows, None);
         let staging = dir.join("staging");
         let err = tauri::async_runtime::block_on(async {
-            stage_and_validate(&archive, &staging, &mut |_, _, _| {}).await
+            stage_and_validate(
+                File::open(&archive).unwrap(),
+                &staging,
+                &mut |_, _, _| {},
+            )
+            .await
         });
         assert!(err.is_err(), "missing referenced media must be rejected");
         fs::remove_dir_all(&dir).ok();
@@ -1797,8 +2770,8 @@ mod tests {
     ) {
         let work = temp_dir("build-archive");
         let db_path = work.join(DB_NAME);
-        create_migrated_db(&db_path, file_rows);
-        let manifest = serde_json::json!({
+        create_migrated_db(&db_path, file_rows, migration_version);
+        let mut manifest = serde_json::json!({
             "formatId": FORMAT_ID,
             "formatVersion": SUPPORTED_FORMAT_VERSION,
             "appVersion": "1.1.0",
@@ -1809,6 +2782,12 @@ mod tests {
             "uncompressedBytes": 0,
             "counts": {"patterns": 0, "fabrics": 0, "projects": 0, "files": file_rows.len()},
         });
+        if file_rows
+            .iter()
+            .any(|(path, _)| path.starts_with("knowledge/"))
+        {
+            manifest["counts"]["knowledge"] = 1.into();
+        }
         let file = File::create(archive).unwrap();
         let xz = xz_native::XzWriter::new(file, 6).unwrap();
         let mut tar = tar::Builder::new(xz);
@@ -1824,7 +2803,22 @@ mod tests {
         push(DB_NAME, &fs::read(&db_path).unwrap());
         push(SETTINGS_NAME, br#"{"app":{}}"#);
         for media_path in media {
-            push(&format!("media/{media_path}"), b"media-bytes");
+            let archive_path = format!("media/{media_path}");
+            if media_path.starts_with("knowledge/")
+                && media_path.ends_with(".pdf")
+            {
+                push(&archive_path, b"%PDF-1.4\nknowledge fixture\n%%EOF");
+            } else if media_path.starts_with("knowledge/")
+                && media_path.ends_with(".png")
+            {
+                let mut png = std::io::Cursor::new(Vec::new());
+                image::DynamicImage::new_rgb8(4, 4)
+                    .write_to(&mut png, image::ImageFormat::Png)
+                    .unwrap();
+                push(&archive_path, png.get_ref());
+            } else {
+                push(&archive_path, b"media-bytes");
+            }
         }
         tar.finish().unwrap();
         tar.into_inner().unwrap().finish().unwrap();
@@ -1986,7 +2980,7 @@ mod tests {
                 use migration::MigratorTrait;
                 migration::Migrator::up(db, None).await.unwrap();
                 db.execute_unprepared(
-                    "INSERT INTO kind_of_fabric (name) VALUES ('LiveCotton')",
+                    "INSERT INTO kind_of_fabric (id, name) VALUES ('k-live-1', 'LiveCotton')",
                 )
                 .await
                 .unwrap();
@@ -2004,7 +2998,7 @@ mod tests {
                     .await
                     .unwrap();
                 db.execute_unprepared(
-                    "INSERT INTO kind_of_fabric (name) VALUES ('StagedSilk'), ('StagedWool')",
+                    "INSERT INTO kind_of_fabric (id, name) VALUES ('k-silk', 'StagedSilk'), ('k-wool', 'StagedWool')",
                 )
                 .await
                 .unwrap();
@@ -2088,7 +3082,7 @@ mod tests {
                     .await
                     .unwrap();
                 db.execute_unprepared(
-                    "INSERT INTO kind_of_fabric (name) VALUES ('ShouldNotLand')",
+                    "INSERT INTO kind_of_fabric (id, name) VALUES ('k-should', 'ShouldNotLand')",
                 )
                 .await
                 .unwrap();
@@ -2228,5 +3222,128 @@ mod tests {
         // The rollback snapshot holds the original DB + settings.
         assert!(Path::new(&journal.rollback_dir).join(DB_NAME).is_file());
         fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn knowledge_review_release_1_2_0_restore_is_immediately_writable_and_sendable(
+    ) {
+        const RELEASE_MIGRATION: &str =
+            "m20261227_000001_add_file_display_name";
+        let root = temp_dir("release-1-2-0-confirm");
+        let app_data = root.join("appdata");
+        let staging = root.join("staging");
+        let rollback = root.join("rollback");
+        fs::create_dir_all(&app_data).unwrap();
+        let live_db = app_data.join(DB_NAME);
+        seed_live_db(&live_db);
+        let legacy = root.join("legacy.db");
+        create_migrated_db(&legacy, &[], Some(RELEASE_MIGRATION));
+        with_migrated_db(&legacy, |db| {
+            Box::pin(async move {
+                assert_eq!(
+                    applied_migrations(db).await.unwrap().last().unwrap(),
+                    RELEASE_MIGRATION
+                );
+                db.execute_unprepared("INSERT INTO fabric (id, name) VALUES (41, 'Restored cotton')").await.unwrap();
+            })
+        });
+        let archive = root.join("release-1.2.0.tar.xz");
+        let manifest = serde_json::json!({
+            "formatId": FORMAT_ID, "formatVersion": SUPPORTED_FORMAT_VERSION,
+            "appVersion": "1.2.0", "migrationVersion": RELEASE_MIGRATION, "createdAt": 0,
+            "fileCount": 0, "uncompressedBytes": 0,
+            "counts": {"patterns": 0, "fabrics": 1, "projects": 0, "files": 0}
+        });
+        write_archive(
+            &archive,
+            &[
+                (MANIFEST_NAME, manifest.to_string().as_bytes()),
+                (DB_NAME, &fs::read(legacy).unwrap()),
+            ],
+        );
+        let job = "123e4567-e89b-12d3-a456-426614174000";
+        tauri::async_runtime::block_on(async {
+            let db = open_readwrite(&live_db).await.unwrap();
+            crate::database::ensure_local_device(&db).await.unwrap();
+            let device = crate::sync::local_device_id(&db).await.unwrap();
+            stage_and_validate(
+                File::open(&archive).unwrap(),
+                &staging,
+                &mut |_, _, _| {},
+            )
+            .await
+            .unwrap();
+            write_prepared_journal(&app_data, job, &staging, &rollback)
+                .unwrap();
+            db.execute_unprepared(
+                "UPDATE device SET local_seq=73 WHERE is_local=1",
+            )
+            .await
+            .unwrap();
+            let settings = app_data.join(SETTINGS_NAME);
+            fs::write(&settings, b"live settings").unwrap();
+            let staged_path = staging.join(DB_NAME);
+            let staged = open_readwrite(&staged_path).await.unwrap();
+            staged.execute_unprepared("CREATE TRIGGER reject_backfill BEFORE INSERT ON row_version BEGIN SELECT RAISE(ABORT, 'test backfill failure'); END").await.unwrap();
+            staged.close().await.unwrap();
+            let failure = confirm_staged_restore(&app_data, &db, job, |_| {
+                panic!("failed initialization must not consume source")
+            })
+            .await
+            .unwrap_err();
+            assert!(failure.to_string().contains("test backfill failure"));
+            assert_eq!(
+                crate::sync::local_device_id(&db).await.unwrap(),
+                device
+            );
+            assert_eq!(fs::read(settings).unwrap(), b"live settings");
+            assert_eq!(
+                read_journal(&app_data).unwrap().unwrap().state,
+                JournalState::Prepared
+            );
+            assert!(!rollback.exists());
+            let staged = open_readwrite(&staged_path).await.unwrap();
+            assert!(
+                crate::sync::local_device_id(&staged).await.is_err(),
+                "failed backfill must roll back device seeding"
+            );
+            staged
+                .execute_unprepared("DROP TRIGGER reject_backfill")
+                .await
+                .unwrap();
+            staged.close().await.unwrap();
+            assert!(confirm_staged_restore(&app_data, &db, job, |_| {})
+                .await
+                .unwrap());
+            assert_eq!(
+                crate::sync::local_device_id(&db).await.unwrap(),
+                device
+            );
+            let entry = knowledge::save_knowledge(
+                &db,
+                &app_data,
+                knowledge::KnowledgeDTO {
+                    name: "Immediately writable".into(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            let sent = crate::sync::changes::to_send(
+                &db,
+                &[(device.clone(), 73)].into(),
+            )
+            .await
+            .unwrap();
+            assert!(sent.iter().any(|change| change.entity == "fabric"
+                && change.fields.as_ref().unwrap()["name"]
+                    == "Restored cotton"
+                && change.vector[&device] > 73));
+            assert!(sent.iter().any(|change| change.entity == "knowledge"
+                && change.row_uid == entry.id));
+            assert!(read_journal(&app_data).unwrap().is_none());
+            db.close().await.unwrap();
+        });
+        fs::remove_dir_all(root).unwrap();
     }
 }

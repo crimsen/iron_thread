@@ -2,7 +2,8 @@ use crate::dtos::fabric::FabricDTO;
 use crate::error::MyError;
 use crate::DbState;
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbConn, EntityTrait, ModelTrait, QueryFilter,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbConn, EntityTrait,
+    ModelTrait, QueryFilter, TransactionTrait,
 };
 use tauri::{AppHandle, State};
 
@@ -18,12 +19,15 @@ use log;
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FabricDeleteResult {
-    pub id: i32,
+    pub id: String,
     pub hidden: bool,
 }
 
 /// Whether the fabric is still referenced by a project.
-async fn is_fabric_used(db: &DbConn, fabric_id: i32) -> Result<bool, String> {
+async fn is_fabric_used(
+    db: &DbConn,
+    fabric_id: String,
+) -> Result<bool, String> {
     let relations = FabricXProject::find()
         .filter(fabric_x_project::Column::FabricId.eq(fabric_id))
         .all(db)
@@ -33,7 +37,11 @@ async fn is_fabric_used(db: &DbConn, fabric_id: i32) -> Result<bool, String> {
 }
 
 /// Remove a fabric's photo file(s) (original + preview) from disk.
-async fn remove_fabric_files(db: &DbConn, app: &AppHandle, fabric_id: i32) -> Result<(), String> {
+async fn remove_fabric_files(
+    db: &DbConn,
+    app: &AppHandle,
+    fabric_id: String,
+) -> Result<(), String> {
     let files: Vec<file::Model> = File::find()
         .filter(file::Column::FabricId.eq(Some(fabric_id)))
         .all(db)
@@ -48,16 +56,54 @@ async fn remove_fabric_files(db: &DbConn, app: &AppHandle, fabric_id: i32) -> Re
     Ok(())
 }
 
-/// Permanently delete a fabric: remove files and the row (FK cascade cleans up).
-async fn hard_delete_fabric(db: &DbConn, app: &AppHandle, fabric_id: i32) -> Result<(), String> {
-    remove_fabric_files(db, app, fabric_id).await?;
-    if let Some(fabric) = Fabric::find_by_id(fabric_id)
-        .one(db)
+/// Permanently delete a fabric: remove files, tombstone the children and the
+/// row, then delete it (FK cascade cleans up).
+async fn hard_delete_fabric(
+    db: &DbConn,
+    app: &AppHandle,
+    fabric_id: String,
+) -> Result<(), String> {
+    // Dateien zuerst von der Platte entfernen (wie bisher).
+    remove_fabric_files(db, app, fabric_id.clone()).await?;
+
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    // Kinder (Fotos, Verknüpfungen) vor dem Cascade-Löschen als Grabstein aufnehmen.
+    let files: Vec<file::Model> = File::find()
+        .filter(file::Column::FabricId.eq(Some(fabric_id.clone())))
+        .all(&txn)
+        .await
+        .map_err(|e| e.to_string())?;
+    for f in &files {
+        crate::sync::mark_deleted(&txn, "file", &f.id)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let links: Vec<fabric_x_project::Model> = FabricXProject::find()
+        .filter(fabric_x_project::Column::FabricId.eq(fabric_id.clone()))
+        .all(&txn)
+        .await
+        .map_err(|e| e.to_string())?;
+    for l in &links {
+        crate::sync::mark_deleted(
+            &txn,
+            "fabric_x_project",
+            &format!("{fabric_id}|{}", l.project_id),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    crate::sync::mark_deleted(&txn, "fabric", &fabric_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if let Some(fabric) = Fabric::find_by_id(fabric_id.clone())
+        .one(&txn)
         .await
         .map_err(|e| e.to_string())?
     {
-        fabric.delete(db).await.map_err(|e| e.to_string())?;
+        fabric.delete(&txn).await.map_err(|e| e.to_string())?;
     }
+    txn.commit().await.map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -104,28 +150,38 @@ pub async fn save_fabric(
 pub async fn delete_fabric(
     db_state: State<'_, DbState>,
     app: AppHandle,
-    fabric_id: i32,
+    fabric_id: String,
 ) -> Result<FabricDeleteResult, String> {
     let db = &db_state.db;
 
     // Fabrics still used by a project are only hidden (soft delete). Unused ones
     // are deleted permanently; hidden+unused ones are purged automatically later.
-    if is_fabric_used(db, fabric_id).await? {
-        if let Some(fabric) = Fabric::find_by_id(fabric_id)
-            .one(db)
+    if is_fabric_used(db, fabric_id.clone()).await? {
+        let txn = db.begin().await.map_err(|e| e.to_string())?;
+        if let Some(fabric) = Fabric::find_by_id(fabric_id.clone())
+            .one(&txn)
             .await
             .map_err(|e| e.to_string())?
         {
             let mut active: fabric::ActiveModel = fabric.into();
             active.hidden = Set(true);
-            active.update(db).await.map_err(|e| e.to_string())?;
+            let saved = active.update(&txn).await.map_err(|e| e.to_string())?;
+            crate::sync::record_change(
+                &txn,
+                "fabric",
+                &saved.id,
+                &crate::dtos::fabric::fabric_content_hash(&saved),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
         }
+        txn.commit().await.map_err(|e| e.to_string())?;
         Ok(FabricDeleteResult {
             id: fabric_id,
             hidden: true,
         })
     } else {
-        hard_delete_fabric(db, &app, fabric_id).await?;
+        hard_delete_fabric(db, &app, fabric_id.clone()).await?;
         Ok(FabricDeleteResult {
             id: fabric_id,
             hidden: false,
@@ -136,18 +192,28 @@ pub async fn delete_fabric(
 #[tauri::command]
 pub async fn restore_fabric(
     db_state: State<'_, DbState>,
-    fabric_id: i32,
-) -> Result<i32, String> {
+    fabric_id: String,
+) -> Result<String, String> {
     let db = &db_state.db;
-    if let Some(fabric) = Fabric::find_by_id(fabric_id)
-        .one(db)
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    if let Some(fabric) = Fabric::find_by_id(fabric_id.clone())
+        .one(&txn)
         .await
         .map_err(|e| e.to_string())?
     {
         let mut active: fabric::ActiveModel = fabric.into();
         active.hidden = Set(false);
-        active.update(db).await.map_err(|e| e.to_string())?;
+        let saved = active.update(&txn).await.map_err(|e| e.to_string())?;
+        crate::sync::record_change(
+            &txn,
+            "fabric",
+            &saved.id,
+            &crate::dtos::fabric::fabric_content_hash(&saved),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
     }
+    txn.commit().await.map_err(|e| e.to_string())?;
     Ok(fabric_id)
 }
 
@@ -166,7 +232,7 @@ pub async fn purge_hidden_unused_fabrics(
 
     let mut removed = 0u32;
     for fabric in hidden {
-        if !is_fabric_used(db, fabric.id).await? {
+        if !is_fabric_used(db, fabric.id.clone()).await? {
             hard_delete_fabric(db, &app, fabric.id).await?;
             removed += 1;
         }

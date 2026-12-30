@@ -16,12 +16,14 @@ import type { Pattern } from 'src/types/extendedPattern';
 const mockedInvoke = vi.mocked(invoke);
 
 const sample: Pattern = {
-  id: 1,
+  id: '1',
   name: 'Test Pattern',
   designer: 'Designer',
   price: 12.5,
   projects: [],
   sizes: [],
+  categories: [],
+  folderId: null,
   filePaths: [],
   newFilePaths: [],
   mainFilePath: null,
@@ -44,10 +46,10 @@ describe('patternApi', () => {
 
   it('save setzt id auf -1, wenn sie keine Zahl ist', async () => {
     mockedInvoke.mockResolvedValue(sample);
-    const withoutId = { ...sample, id: undefined as unknown as number };
+    const withoutId = { ...sample, id: undefined as unknown as string };
     await patternApi.save(withoutId);
     expect(mockedInvoke).toHaveBeenCalledWith('save_pattern', {
-      patternData: expect.objectContaining({ id: -1 }),
+      patternData: expect.objectContaining({ id: '' }),
     });
   });
 
@@ -57,9 +59,9 @@ describe('patternApi', () => {
   });
 
   it('deletePattern gibt die id zurück', async () => {
-    mockedInvoke.mockResolvedValue(1);
-    await expect(patternApi.deletePattern(sample)).resolves.toBe(1);
-    expect(mockedInvoke).toHaveBeenCalledWith('delete_pattern', { patternId: 1 });
+    mockedInvoke.mockResolvedValue('1');
+    await expect(patternApi.deletePattern(sample)).resolves.toBe('1');
+    expect(mockedInvoke).toHaveBeenCalledWith('delete_pattern', { patternId: '1' });
   });
 
   it('deletePattern gibt bei Fehler undefined zurück', async () => {

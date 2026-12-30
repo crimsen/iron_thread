@@ -20,7 +20,6 @@
             :value="progressNormalized"
             class="overlay-progress"
             color="primary"
-            track-color="rgba(255,255,255,0.2)"
             size="12px"
             rounded
             animation-speed="600"
@@ -98,7 +97,7 @@ const showProgress = computed((): boolean => props.progress >= 0);
 
 .overlay-backdrop {
   z-index: -1;
-  background: rgba(226, 232, 240, 0.55);
+  background: var(--it-scrim);
   -webkit-backdrop-filter: blur(12px) saturate(140%);
   backdrop-filter: blur(12px) saturate(140%);
 }
@@ -117,16 +116,18 @@ const showProgress = computed((): boolean => props.progress >= 0);
   align-items: center;
   gap: 16px;
   padding: 32px 40px;
-  background: rgba(255, 255, 255, 0.55);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  border-right-color: rgba(255, 255, 255, 0.2);
-  border-bottom-color: rgba(255, 255, 255, 0.15);
-  border-radius: 1.25rem;
+  background: var(--it-surface-strong);
+  -webkit-backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  backdrop-filter: blur(var(--it-blur)) saturate(180%);
+  border: 1px solid var(--it-border);
+  border-right-color: var(--it-border-soft);
+  border-bottom-color: var(--it-border-soft);
+  border-radius: var(--it-radius);
   box-shadow:
-    0 12px 48px rgba(31, 38, 135, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    var(--it-shadow-lg),
+    inset 0 1px 0 var(--it-highlight);
+  color: var(--it-text);
+  text-shadow: var(--it-text-shadow);
 }
 
 .overlay-spinner {
@@ -138,7 +139,7 @@ const showProgress = computed((): boolean => props.progress >= 0);
   display: block;
   width: 48px;
   height: 48px;
-  border: 5px solid var(--q-primary, #6d4df2);
+  border: 5px solid var(--q-primary);
   border-top-color: transparent;
   border-radius: 50%;
   animation: overlay-spin 0.75s linear infinite;
@@ -149,8 +150,8 @@ const showProgress = computed((): boolean => props.progress >= 0);
   margin: 0;
   font-size: 1.05rem;
   font-weight: 600;
-  color: rgba(40, 40, 40, 0.92);
-  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.5);
+  color: var(--it-text);
+  text-shadow: var(--it-text-shadow);
   text-align: center;
   user-select: none;
 }
@@ -163,7 +164,7 @@ const showProgress = computed((): boolean => props.progress >= 0);
 .overlay-percent {
   font-size: 0.85rem;
   font-weight: 600;
-  color: rgba(40, 40, 40, 0.7);
+  color: var(--it-text-muted);
   user-select: none;
 }
 

@@ -41,7 +41,7 @@ describe('fabricStore', () => {
   });
 
   const sampleFabric: Fabric = {
-    id: 1,
+    id: '1',
     name: 'Test Fabric',
     length: 5.0,
     width: 1.5,
@@ -49,10 +49,11 @@ describe('fabricStore', () => {
     totalCosts: null,
     hidden: false,
     producer: 'TestProducer',
-    kindOfFabricId: 1,
+    kindOfFabricId: '1',
     dateOfPurchase: null,
     fotoPath: null,
     newFotoPath: null,
+    folderId: null,
     projects: [],
   };
 
@@ -119,13 +120,13 @@ describe('fabricStore', () => {
     });
 
     it('fügt eine neue Fabric hinzu (create) und setzt isSaving', async () => {
-      const newFabric: Fabric = { ...sampleFabric, id: 1 };
+      const newFabric: Fabric = { ...sampleFabric, id: '1' };
       vi.mocked(fabricApi.save).mockResolvedValue(newFabric);
 
       const store = useFabricStore();
       expect(store.isSaving).toBe(false);
 
-      const savePromise = store.saveFabric({ ...sampleFabric, id: -1 });
+      const savePromise = store.saveFabric({ ...sampleFabric, id: '' });
       // isSaving sollte während des Speicherns true sein
       expect(store.isSaving).toBe(true);
 
@@ -153,7 +154,7 @@ describe('fabricStore', () => {
       vi.mocked(fabricApi.save).mockRejectedValue('Save-Fehler');
 
       const store = useFabricStore();
-      await store.saveFabric({ ...sampleFabric, id: -1 });
+      await store.saveFabric({ ...sampleFabric, id: '' });
 
       expect(store.hasError).toBe('Save-Fehler');
       expect(store.isSaving).toBe(false);
@@ -162,10 +163,10 @@ describe('fabricStore', () => {
 
   describe('deleteFabric', () => {
     it('entfernt eine Fabric aus dem Store und setzt isDeleting', async () => {
-      vi.mocked(fabricApi.deleteFabric).mockResolvedValue({ id: 1, hidden: false });
+      vi.mocked(fabricApi.deleteFabric).mockResolvedValue({ id: '1', hidden: false });
 
       const store = useFabricStore();
-      store.fabrics = [{ ...sampleFabric }, { ...sampleFabric, id: 2, name: 'Fabric 2' }];
+      store.fabrics = [{ ...sampleFabric }, { ...sampleFabric, id: '2', name: 'Fabric 2' }];
       expect(store.isDeleting).toBe(false);
 
       const deletePromise = store.deleteFabric(sampleFabric);
@@ -175,17 +176,17 @@ describe('fabricStore', () => {
       await deletePromise;
 
       expect(store.fabrics).toHaveLength(1);
-      expect(store.fabrics.find((f) => f.id === 1)).toBeUndefined();
+      expect(store.fabrics.find((f) => f.id === '1')).toBeUndefined();
       expect(store.isDeleting).toBe(false);
     });
 
     it('tut nichts, wenn die ID nicht im Store existiert', async () => {
-      vi.mocked(fabricApi.deleteFabric).mockResolvedValue({ id: 99, hidden: false });
+      vi.mocked(fabricApi.deleteFabric).mockResolvedValue({ id: '99', hidden: false });
 
       const store = useFabricStore();
       store.fabrics = [{ ...sampleFabric }];
 
-      await store.deleteFabric({ ...sampleFabric, id: 99 });
+      await store.deleteFabric({ ...sampleFabric, id: '99' });
 
       expect(store.fabrics).toHaveLength(1);
       expect(store.isDeleting).toBe(false);

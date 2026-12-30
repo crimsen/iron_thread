@@ -6,14 +6,13 @@ export const projectApi = {
     return await invoke<Project[]>('get_projects');
   },
   async save(project: Project): Promise<Project> {
-    if (typeof project.id != 'number') project.id = -1;
+    if (typeof project.id != 'string') project.id = '';
     const _project = await invoke<Project>('save_project', { projectData: project });
     return _project;
   },
-  async deleteProject(project: Project): Promise<number | undefined> {
+  async deleteProject(project: Project): Promise<void> {
     try {
-      const retVal: number = await invoke('delete_project', { projectId: project.id });
-      return retVal;
+      await invoke('delete_project', { projectId: project.id });
     } catch (e) {
       console.error('Fehler beim Löschen:', e);
     }

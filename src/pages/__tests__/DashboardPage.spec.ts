@@ -172,7 +172,7 @@ describe('DashboardPage.vue', () => {
       const wrapper = await mountDashboard();
 
       const project = {
-        id: -1,
+        id: '',
         name: 'Test Project',
         size: null,
         fabrics: [],
@@ -191,7 +191,7 @@ describe('DashboardPage.vue', () => {
       const wrapper = await mountDashboard();
 
       const fabric = {
-        id: -1,
+        id: '',
         name: 'Test Fabric',
         length: null,
         width: null,
@@ -256,14 +256,14 @@ describe('DashboardPage.vue', () => {
   describe('Low Stock Fabrics Widget', () => {
     /** Struktur eines berechneten Low-Stock-Eintrags (wie im Widget). */
     type LowStockTestEntry = {
-      id: number;
+      id: string;
       usedLength: number;
       remainingLength: number;
     };
 
     /** Hilfsfunktion zum Erzeugen gültiger Fabric-Objekte. */
     const createFabric = (overrides: Partial<Fabric> = {}): Fabric => ({
-      id: 1,
+      id: '1',
       name: 'Test Fabric',
       length: 10.0,
       width: null,
@@ -275,6 +275,7 @@ describe('DashboardPage.vue', () => {
       dateOfPurchase: null,
       fotoPath: null,
       projects: [],
+      folderId: null,
       newFotoPath: null,
       ...overrides,
     });
@@ -286,11 +287,11 @@ describe('DashboardPage.vue', () => {
     it('listet nur Stoffe auf, deren Restbestand (nach Verbrauch) knapp ist', async () => {
       // Arrange: fabricId 1 hat 9.5 m von 10 m verbraucht → Rest 0.5 m
       fabricStoreMock.fabrics = [
-        createFabric({ id: 1, name: 'Knapper Stoff' }),
-        createFabric({ id: 2, name: 'Voller Stoff' }),
+        createFabric({ id: '1', name: 'Knapper Stoff' }),
+        createFabric({ id: '2', name: 'Voller Stoff' }),
       ];
       fabricXProjectApiMock.getAll.mockResolvedValue([
-        { fabricId: 1, projectId: 7, fabricLength: 9.5 },
+        { fabricId: '1', projectId: '7', fabricLength: 9.5 },
       ]);
 
       // Act
@@ -299,19 +300,19 @@ describe('DashboardPage.vue', () => {
       // Assert
       const lowStock = getLowStockFabrics(wrapper);
       expect(lowStock).toHaveLength(1);
-      expect(lowStock[0]?.id).toBe(1);
+      expect(lowStock[0]?.id).toBe('1');
       expect(lowStock[0]?.usedLength).toBeCloseTo(9.5);
       expect(lowStock[0]?.remainingLength).toBeCloseTo(0.5);
       // Der ausreichend gefüllte Stoff taucht NICHT in der Low-Stock-Liste auf
-      expect(lowStock.some((f) => f.id === 2)).toBe(false);
+      expect(lowStock.some((f) => f.id === '2')).toBe(false);
     });
 
     it('berücksichtigt den Verbrauch und nicht nur die Gesamtlänge', async () => {
       // Alter Fehler: length=10 war NICHT < 1.0 → Stoff wurde trotz fast
       // leerem Bestand nicht gelistet.
-      fabricStoreMock.fabrics = [createFabric({ id: 3, name: 'Fast aufgebraucht', length: 10 })];
+      fabricStoreMock.fabrics = [createFabric({ id: '3', name: 'Fast aufgebraucht', length: 10 })];
       fabricXProjectApiMock.getAll.mockResolvedValue([
-        { fabricId: 3, projectId: 7, fabricLength: 9.8 },
+        { fabricId: '3', projectId: '7', fabricLength: 9.8 },
       ]);
 
       // Act
@@ -325,9 +326,9 @@ describe('DashboardPage.vue', () => {
 
     it('erkennt Low Stock auch bei < 10 % Restbestand mit absolutem Rest über 0.5 m', async () => {
       // 20 m total, 18.5 m verbraucht → Rest 1.5 m = 7,5 % → Low Stock trotz > 0.5 m
-      fabricStoreMock.fabrics = [createFabric({ id: 4, name: 'Prozentual knapp', length: 20 })];
+      fabricStoreMock.fabrics = [createFabric({ id: '4', name: 'Prozentual knapp', length: 20 })];
       fabricXProjectApiMock.getAll.mockResolvedValue([
-        { fabricId: 4, projectId: 7, fabricLength: 18.5 },
+        { fabricId: '4', projectId: '7', fabricLength: 18.5 },
       ]);
 
       // Act
@@ -341,9 +342,9 @@ describe('DashboardPage.vue', () => {
 
     it('zeigt KEINEN Stoff, dessen Restbestand ausreichend ist', async () => {
       // 20 m total, 2 m verbraucht → Rest 18 m → kein Low Stock
-      fabricStoreMock.fabrics = [createFabric({ id: 5, name: 'Ausreichend', length: 20 })];
+      fabricStoreMock.fabrics = [createFabric({ id: '5', name: 'Ausreichend', length: 20 })];
       fabricXProjectApiMock.getAll.mockResolvedValue([
-        { fabricId: 5, projectId: 7, fabricLength: 2 },
+        { fabricId: '5', projectId: '7', fabricLength: 2 },
       ]);
 
       // Act
@@ -355,9 +356,9 @@ describe('DashboardPage.vue', () => {
     });
 
     it('ignoriert Stoffe ohne Gesamtlänge (length = null)', async () => {
-      fabricStoreMock.fabrics = [createFabric({ id: 6, name: 'Ohne Laenge', length: null })];
+      fabricStoreMock.fabrics = [createFabric({ id: '6', name: 'Ohne Laenge', length: null })];
       fabricXProjectApiMock.getAll.mockResolvedValue([
-        { fabricId: 6, projectId: 7, fabricLength: 0.1 },
+        { fabricId: '6', projectId: '7', fabricLength: 0.1 },
       ]);
 
       // Act
@@ -369,12 +370,12 @@ describe('DashboardPage.vue', () => {
 
     it('sortiert die Liste nach dem kritischsten Restbestand (aufsteigend)', async () => {
       fabricStoreMock.fabrics = [
-        createFabric({ id: 7, name: 'Mittellang', length: 5 }),
-        createFabric({ id: 8, name: 'Kritisch', length: 3 }),
+        createFabric({ id: '7', name: 'Mittellang', length: 5 }),
+        createFabric({ id: '8', name: 'Kritisch', length: 3 }),
       ];
       fabricXProjectApiMock.getAll.mockResolvedValue([
-        { fabricId: 7, projectId: 7, fabricLength: 4.6 }, // Rest 0.4 → Low Stock
-        { fabricId: 8, projectId: 8, fabricLength: 2.7 }, // Rest 0.3 → kritischer
+        { fabricId: '7', projectId: '7', fabricLength: 4.6 }, // Rest 0.4 → Low Stock
+        { fabricId: '8', projectId: '8', fabricLength: 2.7 }, // Rest 0.3 → kritischer
       ]);
 
       // Act
@@ -382,13 +383,13 @@ describe('DashboardPage.vue', () => {
 
       // Assert
       const lowStock = getLowStockFabrics(wrapper);
-      expect(lowStock.map((f: { id: number }) => f.id)).toEqual([8, 7]);
+      expect(lowStock.map((f: { id: string }) => f.id)).toEqual(['8', '7']);
     });
 
     it('zeigt Warn-Icon, verbrauchte Menge und Restbestand im Widget an', async () => {
-      fabricStoreMock.fabrics = [createFabric({ id: 1, name: 'Fast aufgebraucht' })];
+      fabricStoreMock.fabrics = [createFabric({ id: '1', name: 'Fast aufgebraucht' })];
       fabricXProjectApiMock.getAll.mockResolvedValue([
-        { fabricId: 1, projectId: 7, fabricLength: 9.5 },
+        { fabricId: '1', projectId: '7', fabricLength: 9.5 },
       ]);
 
       // Act
@@ -404,14 +405,14 @@ describe('DashboardPage.vue', () => {
 
     it('zeigt die Anzahl der Low-Stock-Stoffe im Badge an', async () => {
       fabricStoreMock.fabrics = [
-        createFabric({ id: 10, name: 'Stoff A', length: 4 }),
-        createFabric({ id: 11, name: 'Stoff B', length: 3 }),
-        createFabric({ id: 12, name: 'Stoff C', length: 8 }),
+        createFabric({ id: '10', name: 'Stoff A', length: 4 }),
+        createFabric({ id: '11', name: 'Stoff B', length: 3 }),
+        createFabric({ id: '12', name: 'Stoff C', length: 8 }),
       ];
       fabricXProjectApiMock.getAll.mockResolvedValue([
-        { fabricId: 10, projectId: 7, fabricLength: 3.9 }, // Rest 0.1 → Low Stock
-        { fabricId: 11, projectId: 8, fabricLength: 2.8 }, // Rest 0.2 → Low Stock
-        { fabricId: 12, projectId: 9, fabricLength: 1 }, //   Rest 7   → OK
+        { fabricId: '10', projectId: '7', fabricLength: 3.9 }, // Rest 0.1 → Low Stock
+        { fabricId: '11', projectId: '8', fabricLength: 2.8 }, // Rest 0.2 → Low Stock
+        { fabricId: '12', projectId: '9', fabricLength: 1 }, //   Rest 7   → OK
       ]);
 
       // Act

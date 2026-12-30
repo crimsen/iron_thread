@@ -4,11 +4,11 @@ import type { Ref } from 'vue';
 import { useFabricStore } from 'src/stores/fabricStore';
 
 export const schema: FieldConfigFabric[] = [
-  { key: 'fotoPath', label: 'fields.fotoPath', type: 'fotoPath' },
+  { key: 'fotoPath', label: 'fields.fotoPath', type: 'fotoPath', wide: true },
   { key: 'name', label: 'fields.name', type: 'text' },
+  { key: 'kindOfFabricId', label: 'fields.kindOfFabric', type: 'KindOfFabricSelect' },
   { key: 'length', label: 'fields.length', type: 'number' },
   { key: 'width', label: 'fields.width', type: 'number' },
-  { key: 'kindOfFabricId', label: 'fields.kindOfFabric', type: 'KindOfFabricSelect' },
   { key: 'totalCosts', label: 'fields.totalPaid', type: 'number' },
   { key: 'costs', label: 'fields.costs', type: 'number' },
   { key: 'producer', label: 'fields.producer', type: 'text', suggestions: 'producers' },
@@ -16,7 +16,7 @@ export const schema: FieldConfigFabric[] = [
 ];
 
 export const emptyFabric: Fabric = {
-  id: -1,
+  id: '',
   name: null,
   length: null,
   width: null,
@@ -29,6 +29,7 @@ export const emptyFabric: Fabric = {
   kindOfFabricId: null,
   dateOfPurchase: null,
   hidden: false,
+  folderId: null,
   projects: [],
 };
 

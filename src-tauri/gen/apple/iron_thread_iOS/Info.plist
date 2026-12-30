@@ -31,10 +31,21 @@
 	</array>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>de.ironthread.app.pairing</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ironthread</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1.0</string>
+	<string>1.3.0</string>
 	<key>CFBundleVersion</key>
-	<string>1.1.0</string>
+	<string>1.3.0</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraReactionEffectGesturesEnabledDefault</key>
@@ -49,6 +60,12 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Iron Thread benötigt Kamerazugriff, um Fotos von Stoffen, Projekten und Schnittmustern aufzunehmen.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_ironthread._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Iron Thread benötigt Zugriff auf das lokale Netzwerk, um andere Geräte zu finden und Daten zu synchronisieren.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Iron Thread benötigt Zugriff auf die Fotomediathek, um vorhandene Fotos von Stoffen und Projekten auszuwählen.</string>
 	<key>UILaunchStoryboardName</key>

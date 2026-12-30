@@ -1,6 +1,8 @@
 use crate::DbState;
-use sea_orm::ActiveValue::NotSet;
-use sea_orm::{ActiveModelTrait, ActiveValue, EntityTrait, IntoActiveModel, ModelTrait};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue, EntityTrait, IntoActiveModel, ModelTrait,
+    TransactionTrait,
+};
 use tauri::State;
 
 use crate::entities::kind_of_fabric;
@@ -12,16 +14,15 @@ mod tests {
     use super::*;
 
     /// Stellt sicher, dass `delete_kind_of_fabric` als Tauri-Kommando registriert werden kann
-    /// und die korrekte Signatur (i32 -> Result<i32, String>) besitzt.
+    /// und die korrekte Signatur (String -> Result<String, String>) besitzt.
     #[test]
     fn test_delete_kind_of_fabric_signature() {
         // Der Test prüft, dass die Funktion existiert, indem geprüft wird, dass sie
         // mit dem Tauri `#[command]`-Makro annotiert und als `fn`-Item auflösbar ist.
         let func = delete_kind_of_fabric;
-        let _ =
-            |state: State<'_, DbState>, id: i32| {
-                let _fut = func(state, id);
-            };
+        let _ = |state: State<'_, DbState>, id: String| {
+            let _fut = func(state, id);
+        };
     }
 }
 
@@ -46,22 +47,37 @@ pub async fn save_kind_of_fabric(
     let mut active_model: kind_of_fabric::ActiveModel =
         kind_of_fabric_data.into_active_model();
 
-    if active_model.id.is_set()
-        && (if let ActiveValue::Set(val) | ActiveValue::Unchanged(val) =
-            active_model.id
-        {
-            val
-        } else {
-            -1
-        }) > 0
-    {
-        log::debug!("update active model");
-        active_model.update(db).await.map_err(|e| e.to_string())
-    } else {
-        log::debug!("set no model");
-        active_model.id = NotSet;
-        active_model.insert(db).await.map_err(|e| e.to_string())
+    // Eine leere `id` bedeutet "neu anlegen"; die UUID wird hier vergeben.
+    let id_is_empty = match &active_model.id {
+        ActiveValue::Set(v) | ActiveValue::Unchanged(v) => v.is_empty(),
+        ActiveValue::NotSet => true,
+    };
+    if id_is_empty {
+        active_model.id = ActiveValue::Set(crate::utils::new_uuid());
     }
+
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    let saved = if id_is_empty {
+        log::debug!("insert new kind_of_fabric");
+        active_model.insert(&txn).await
+    } else {
+        log::debug!("update active model");
+        active_model.update(&txn).await
+    }
+    .map_err(|e| e.to_string())?;
+    crate::sync::record_change(
+        &txn,
+        "kind_of_fabric",
+        &saved.id,
+        &crate::sync::content_hash(&serde_json::json!({
+            "name": saved.name,
+            "presetKey": saved.preset_key,
+        })),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    txn.commit().await.map_err(|e| e.to_string())?;
+    Ok(saved)
 }
 
 /// Löscht eine `kind_of_fabric` (Stoffart) anhand ihrer ID.
@@ -72,16 +88,24 @@ pub async fn save_kind_of_fabric(
 #[tauri::command]
 pub async fn delete_kind_of_fabric(
     db_state: State<'_, DbState>,
-    kind_of_fabric_id: i32,
-) -> Result<i32, String> {
+    kind_of_fabric_id: String,
+) -> Result<String, String> {
     log::debug!("delete kind_of_fabric with id: {}", kind_of_fabric_id);
     let db = &db_state.db;
-    let kind_of_fabric = KindOfFabric::find_by_id(kind_of_fabric_id)
-        .one(db)
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    let found = KindOfFabric::find_by_id(kind_of_fabric_id.clone())
+        .one(&txn)
         .await
-        .map_err(|e| e.to_string());
-    if let Ok(Some(kind_of_fabric)) = kind_of_fabric {
-        let _ = kind_of_fabric.delete(db).await.map_err(|e| e.to_string());
+        .map_err(|e| e.to_string())?;
+    if let Some(kind_of_fabric) = found {
+        kind_of_fabric
+            .delete(&txn)
+            .await
+            .map_err(|e| e.to_string())?;
+        crate::sync::mark_deleted(&txn, "kind_of_fabric", &kind_of_fabric_id)
+            .await
+            .map_err(|e| e.to_string())?;
     }
+    txn.commit().await.map_err(|e| e.to_string())?;
     Ok(kind_of_fabric_id)
 }

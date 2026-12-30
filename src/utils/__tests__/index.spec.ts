@@ -86,6 +86,23 @@ describe('saveFileToDisk', () => {
     expect(path.startsWith('/data/app/fabric/')).toBe(true);
     expect(path.endsWith('.jpg')).toBe(true);
   });
+
+  it('streamt Wissensbilder unverändert unabhängig von der Fotoqualität', async () => {
+    const { writeFile } = await import('@tauri-apps/plugin-fs');
+    const { invoke } = await import('@tauri-apps/api/core');
+    const file = new File(['image-original'], 'original.PNG', { type: 'image/png' });
+    const stream = file.stream();
+    vi.spyOn(file, 'stream').mockReturnValueOnce(stream);
+    applySettings({ photoQuality: 'low' });
+    try {
+      const path = await saveFileToDisk(file, 'knowledge', 'png');
+      expect(path).toMatch(/^\/data\/app\/knowledge\/.+\.png$/);
+      expect(writeFile).toHaveBeenCalledExactlyOnceWith(path, stream);
+      expect(invoke).not.toHaveBeenCalled();
+    } finally {
+      applySettings({ ...DEFAULT_SETTINGS });
+    }
+  });
 });
 
 describe('savePhotoToDisk', () => {

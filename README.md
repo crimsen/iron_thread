@@ -18,9 +18,10 @@ The primary target platforms are **Android and iOS** (mobile-first). Desktop bui
 - Categorize fabrics with a built-in, **multilingual** catalog of fabric kinds (e.g. cotton, linen, denim, silk, …) and add your own categories
 - Attach photos to fabrics **and** projects, captured with the device camera or picked from the gallery. Photo quality is configurable; supported JPEGs can be reduced when saving, and a separate preview is generated for fast display
 - Patterns: attach **several PDFs** per pattern, each with its own display name and an automatic first-page thumbnail. Import a PDF from a link or hand one over from another app; record the **available sizes** per pattern and pick one size per project
+- **Knowledge library**: collect sewing references and personal notes separately from patterns, with multiple PDF/JPEG/PNG attachments whose originals stay unchanged. Group entries in optional folders and search titles, notes and file names; import several files into one entry or create an entry per file. Knowledge entries and attachments participate in device sync and backups
 - Prices: enter the **total amount paid** and derive the **price per length unit** (or the other way round); each project shows the cost per used fabric and its total costs
 - Plan sewing projects and assign fabrics to them, including the fabric length consumed per project. Add **multi-line notes** to patterns and projects
-- **Backup and restore**: export all entries, photos and settings into a single archive and restore it later, replacing the local app data after confirmation
+- **Backup and restore**: export all entries, attachments and settings into a single archive and restore it later, replacing the local app data after confirmation
 - **Trash for fabrics**: fabrics that are still used by a project are only hidden and can be restored; unused hidden fabrics are removed automatically (optional)
 - Settings: theme (light/dark/system), language (German/English), length/width units (m/cm/in), currency and **screen orientation**
 - About page with the app version and a **log export** for support, plus an in-app list of every dependency with its license
@@ -48,7 +49,7 @@ iron-thread/
 ├── src-tauri/           # Backend (Rust, Tauri 2, SeaORM, SQLite)
 │   ├── src/commands/    #   Tauri commands (get/save/delete …)
 │   ├── src/dtos/        #   Data transfer objects + business logic
-│   ├── src/entities/    #   SeaORM entities (auto-generated)
+│   ├── src/entities/    #   SeaORM entities (hand-maintained)
 │   └── migration/       #   Database migrations
 └── quasar.config.ts     # Quasar/Vite configuration
 ```
@@ -66,11 +67,16 @@ iron-thread/
 cargo install tauri-cli --version "^2.1.0" --locked
 ```
 
-Optionally, install the SeaORM CLI to create migration files:
+Optionally, install the SeaORM CLI to apply migrations to a local reference database:
 
 ```bash
 cargo install sea-orm-cli --version "^2" --locked
 ```
+
+> The SeaORM entities in `src-tauri/src/entities/` are **hand-maintained** — the
+> migrations are the source of truth. Do not regenerate them with
+> `sea-orm-cli generate entity`; when the schema changes, add a migration and edit
+> the entity by hand in the same change.
 
 ### Platform-specific prerequisites
 
@@ -209,6 +215,63 @@ The usual bundle path is
 Verify its signature, application ID `de.ironthread.app`, effective target SDK,
 version code and merged permissions. Enable Play App Signing and upload the
 signed AAB to the internal test track first.
+
+**Windows desktop updates**
+
+The Windows build ships the Tauri updater. Updates use their own Tauri signing
+key (separate from the Android upload key) and are offered through a static
+manifest served by GitHub Pages — there is no update server and no CI.
+
+Generate the key pair once and keep it backed up outside the checkout:
+
+```bash
+cargo tauri signer generate -w ~/.tauri/iron_thread.key   # prompts for a password
+```
+
+Put the printed public key into `plugins.updater.pubkey` in
+`src-tauri/tauri.windows.conf.json`. Never commit the private key. If it is lost,
+no further updates reach already installed clients.
+
+For each stable Windows release:
+
+```bash
+export TAURI_SIGNING_PRIVATE_KEY=~/.tauri/iron_thread.key
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD='…'          # empty if you set no password
+cargo tauri build --target x86_64-pc-windows-msvc --bundles nsis
+```
+
+This writes the NSIS setup plus its `.sig` to
+`src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. Upload the
+versioned setup to a GitHub release, then write the manifest from its URL and the
+signature:
+
+```bash
+node scripts/generate-updater-manifest.mjs \
+  --version 1.3.0 \
+  --sig  src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/Iron*_x64-setup.exe.sig \
+  --url  https://github.com/crimsen/iron_thread/releases/download/<tag>/<setup.exe> \
+  --notes "…"
+```
+
+Commit and push `docs/updates/windows/latest.json`; Pages then serves it at
+`https://crimsen.github.io/iron_thread/updates/windows/latest.json`. The manifest
+is deliberately a file of its own and not `releases/latest`, so Android-only
+releases never change the stable Windows offering. Publish it only once the
+release artifacts are downloadable.
+
+The first public Windows version must already ship the updater and the public
+key; earlier builds require one manual installation. The update check is a plain
+HTTPS request to that manifest, so desktop privacy wording must not claim that
+the app never contacts the network.
+
+**Unsigned installer (deliberate)**
+
+The installer is not Authenticode-signed, and that is a conscious decision for
+now: Windows SmartScreen shows "Unknown publisher" on a fresh publisher until it
+has accumulated reputation, and we accept that warning. Only the Tauri updater
+key above is used — it signs the update package for the in-app updater and does
+not give Windows a publisher identity. Public code signing (an OV certificate or
+a managed signing service) is not set up.
 
 **Release acceptance**
 

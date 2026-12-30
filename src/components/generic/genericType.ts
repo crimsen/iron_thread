@@ -10,9 +10,12 @@ export type FieldConfigFabric = {
   key: string;
   label: string;
   type: 'text' | 'number' | 'date' | 'fotoPath' | 'KindOfFabricSelect';
+  subdir?: string;
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;
+  /** Feld nimmt im zweispaltigen Dialog die volle Zeile ein (Fotos, Listen, Notizen). */
+  wide?: boolean;
 };
 
 /** Field configuration for Project input forms. */
@@ -27,9 +30,23 @@ export type FieldConfigProject = {
     | 'ModifyFabrics'
     | 'ProjectPatterns'
     | 'FabricCosts'
-    | 'notes';
+    | 'notes'
+    | 'PersonSelect';
+  subdir?: string;
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
+  suggestions?: SuggestionSource;
+  /** Feld nimmt im zweispaltigen Dialog die volle Zeile ein (Fotos, Listen, Notizen). */
+  wide?: boolean;
+};
+
+export type FieldConfigPerson = {
+  key: string;
+  label: string;
+  type: 'text' | 'fotoPath' | 'notes' | 'measurements';
+  readonly?: boolean;
+  wide?: boolean;
+  subdir?: string;
   suggestions?: SuggestionSource;
 };
 
@@ -37,10 +54,12 @@ export type FieldConfigProject = {
 export type FieldConfigPattern = {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'filePath' | 'ModifyProjects' | 'sizes' | 'notes';
+  type: 'text' | 'number' | 'filePath' | 'ModifyProjects' | 'sizes' | 'categories' | 'notes';
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;
+  /** Feld nimmt im zweispaltigen Dialog die volle Zeile ein (Fotos, Listen, Notizen). */
+  wide?: boolean;
 };
 
 /** Field configuration for KindOfFabric input forms. */
@@ -51,4 +70,6 @@ export type FieldConfigKindOfFabric = {
   readonly?: boolean;
   /** Autocomplete source for text fields (optional). */
   suggestions?: SuggestionSource;
+  /** Feld nimmt im zweispaltigen Dialog die volle Zeile ein (Fotos, Listen, Notizen). */
+  wide?: boolean;
 };

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "updater",
+  "description": "In-app update commands (Windows only).",
+  "platforms": ["windows"],
+  "windows": ["main"],
+  "permissions": ["updater:allow-check", "updater:allow-download-and-install"]
+}

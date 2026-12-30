@@ -1,6 +1,6 @@
 [package]
 name = "iron_thread"
-version = "1.2.0"
+version = "1.3.0"
 description = "A Tauri App"
 authors = ["Tim Gröger"]
 license = "MIT"
@@ -16,6 +16,14 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2.0.2", features = [] }
+
+[features]
+# Production builds must embed `frontendDist` instead of loading `build.devUrl`.
+# `tauri`'s build script derives `dev` from this feature, so without it a plain
+# `cargo build` yields a binary that renders "Could not connect to localhost:9090".
+# `cargo tauri build` enables it; `cargo tauri dev` deliberately leaves it off.
+# Upstream template contract — keep it out of `default`.
+custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
 thiserror = "2"
@@ -36,6 +44,9 @@ tauri-plugin-opener = "2"
 tauri-plugin-native-camera = { path = "./plugins/native-camera" }
 tauri-plugin-system-bars = { path = "./plugins/system-bars" }
 tauri-plugin-orientation = { path = "./plugins/orientation" }
+tauri-plugin-qr-scan = { path = "./plugins/qr-scan" }
+# Hält einen Android MulticastLock, damit eingehendes mDNS (Peer-Discovery) ankommt.
+tauri-plugin-multicast-lock = { path = "./plugins/multicast-lock" }
 # Accurate OS version/device info for the diagnostic log export (#8).
 tauri-plugin-os = "2"
 image = "0.25"
@@ -44,10 +55,52 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # in Cargo.lock (in the tree via tauri). `rustls-no-provider` keeps a single TLS provider:
 # it uses the `ring` provider installed process-wide in `run()` (aws-lc-rs would add a second).
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
-uuid = { version = "1.23.1", features = ["v4"] }
+uuid = { version = "1.23.1", features = ["v4", "v7"] }
+# Kanonischer Content-Hash für die Sync-Engine (#38).
+sha2 = "0.11.3"
 itertools = "0.15.0"
 tar = "0.4.47"
 xz-native = "1.4.0"
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
+axum = "0.8.9"
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio", "server-auto"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
+rustls-pemfile = "2.2.0"
+qrcode = { version = "0.15.0", features = ["image"] }
+rqrr = "0.11.0"
+base64 = "0.23.1"
+mdns-sd = "0.23.1"
+# Interface enumeration to pick the real LAN address (not VPN) for pairing/mDNS.
+if-addrs = "0.15"
+# Robust URL encoding of the pairing QR payload (query-string serializer/parser).
+url = "2"
+
+# Native "Save as" dialog for the desktop backup export. Desktop-only: mobile keeps
+# the existing cache + share-sheet flow and must not pull in rfd/GTK.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-dialog = "2"
+
+# In-app self-update (#34). Windows-only: it deserialises `plugins.updater`, which is
+# defined only in `tauri.windows.conf.json`, and its capability is Windows-only too.
+# Gating the dependency keeps Linux/macOS/mobile from linking an unusable plugin.
+[target.'cfg(target_os = "windows")'.dependencies]
+tauri-plugin-updater = "2"
+
+# `gethostname` for the local device name (all unix, incl. Android/iOS) and O_NONBLOCK
+# for opening the desktop restore source (a FIFO must not block while the restore lock
+# is held). Already in the lock via tauri.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# reqwest 0.13 uses `rustls-platform-verifier` as its default verifier on Android
+# (system trust store). Without the JNI init in `lib.rs` it panics on the first HTTPS
+# certificate check ("Expect rustls-platform-verifier to be initialized"). Both crates
+# are already in Cargo.lock via reqwest; `jni` supplies the `#[jni_mangle]` entry point
+# that MainActivity.kt calls at startup.
+[target.'cfg(target_os = "android")'.dependencies]
+rustls-platform-verifier = "0.7.1"
+jni = { version = "0.22.4", default-features = false }
 
 # On-device testing uses `cargo tauri android dev`, which builds the dev profile. Without
 # this, the `image` decode/resize runs at opt-level 0 and photo processing takes ~20x

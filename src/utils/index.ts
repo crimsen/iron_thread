@@ -268,7 +268,7 @@ export const takeOpenedPatternPdfs = async (): Promise<StagedPdf[]> => {
  * @throws Backend error as string on failure.
  */
 export const attachPdfsToPattern = async (
-  patternId: number,
+  patternId: string,
   files: StagedPdf[],
 ): Promise<Pattern> => {
   await Promise.all(files.map((file) => generatePdfThumbnail(file.path)));
@@ -383,6 +383,14 @@ export const shareFile = async (path: string): Promise<void> => {
   }
 };
 
+/** Result of a backup export: the written archive and whether to share it. */
+export interface BackupExportResult {
+  /** Absolute path of the written archive. */
+  path: string;
+  /** `true` on mobile (hand to the system share sheet), `false` on desktop (saved). */
+  share: boolean;
+}
+
 /**
  * Create a full backup archive (database, media, settings) via the backend.
  *
@@ -390,11 +398,11 @@ export const shareFile = async (path: string): Promise<void> => {
  * current preferences (best effort — a failure must not block the export), then
  * invokes the `export_backup` command.
  * @param dateLabel Archive name label, `yyyy-MM-dd` (UTC).
- * @returns The archive path.
+ * @returns The written archive, or `null` when the user cancelled the desktop save dialog.
  */
 export const exportBackup = async (
   dateLabel = new Date().toISOString().slice(0, 10),
-): Promise<string> => {
+): Promise<BackupExportResult | null> => {
   try {
     const { load } = await import('@tauri-apps/plugin-store');
     const store = await load('settings.json', { defaults: {}, autoSave: true });
@@ -404,7 +412,7 @@ export const exportBackup = async (
     console.warn('exportBackup: could not flush the settings', e);
   }
   const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<string>('export_backup', { dateLabel });
+  return invoke<BackupExportResult | null>('export_backup', { dateLabel });
 };
 
 /** Metadata preview of a staged backup archive, shown before restoring. */
@@ -414,7 +422,13 @@ export interface RestorePreview {
   appVersion: string;
   formatVersion: number;
   fileCount: number;
-  counts: { patterns: number; fabrics: number; projects: number; files: number };
+  counts: {
+    patterns: number;
+    fabrics: number;
+    projects: number;
+    files: number;
+    knowledge?: number;
+  };
 }
 
 /**
@@ -444,6 +458,19 @@ const inboxPath = async (jobId: string): Promise<string> => {
 };
 
 /**
+ * Remove a staged inbox archive (best effort) — used when a prepare is abandoned.
+ * @param jobId Job id returned by {@link stageBackupFile}.
+ */
+export const discardStagedBackup = async (jobId: string): Promise<void> => {
+  try {
+    const { remove } = await import('@tauri-apps/plugin-fs');
+    await remove(await inboxPath(jobId));
+  } catch {
+    /* ignore cleanup errors */
+  }
+};
+
+/**
  * Validate a staged archive without touching the live data and return its preview.
  *
  * On failure the staged inbox file is deleted (best effort) so a retry starts clean.
@@ -454,14 +481,26 @@ export const commitRestore = async (jobId: string): Promise<RestorePreview> => {
   try {
     return await invoke<RestorePreview>('import_backup', { jobId });
   } catch (e) {
-    try {
-      const { remove } = await import('@tauri-apps/plugin-fs');
-      await remove(await inboxPath(jobId));
-    } catch {
-      /* ignore cleanup errors */
-    }
+    await discardStagedBackup(jobId);
     throw e;
   }
+};
+
+/** A backup chosen and prepared natively on desktop. */
+export interface PickedRestore {
+  /** Job id of the prepared restore. */
+  jobId: string;
+  /** Validated metadata preview shown before restoring. */
+  preview: RestorePreview;
+}
+
+/**
+ * Desktop only: open the native file picker, stage and validate the chosen backup,
+ * and return its job id + preview. Returns `null` when the user cancels the picker.
+ */
+export const pickRestoreBackup = async (): Promise<PickedRestore | null> => {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<PickedRestore | null>('pick_restore_backup');
 };
 
 /**

@@ -12,6 +12,7 @@ import { mount } from '@vue/test-utils';
 import { setActivePinia, createPinia } from 'pinia';
 import ProjectsList from 'src/components/projects/ProjectsList.vue';
 import { useProjectStore } from 'src/stores/projectStore';
+import { useSettingsStore } from 'src/stores/settingsStore';
 import type { Project } from 'src/types/extendenProject';
 
 // Hilfsfunktion, um alle ausstehenden Mikrotasks zu leeren
@@ -65,7 +66,9 @@ vi.mock('src/components/generic/LoadingOverlay.vue', () => ({
 
 const sampleProjects: Project[] = [
   {
-    id: 1,
+    id: '1',
+    personId: null,
+    folderId: null,
     name: 'Projekt A',
     size: 10,
     fabrics: [],
@@ -76,7 +79,9 @@ const sampleProjects: Project[] = [
     fabricCosts: [],
   },
   {
-    id: 2,
+    id: '2',
+    personId: null,
+    folderId: null,
     name: 'Projekt B',
     size: 20,
     fabrics: [],
@@ -93,6 +98,18 @@ const globalStubs = {
     'q-card': { template: '<div class="stub-card"><slot /></div>' },
     'q-card-section': { template: '<div class="stub-section"><slot /></div>' },
     'q-img': { template: '<img class="stub-img" />' },
+    'q-icon': { template: '<span class="stub-icon">{{ name }}</span>', props: ['name'] },
+    'q-list': { template: '<div class="stub-list"><slot /></div>' },
+    'q-item': { template: '<div class="stub-item"><slot /></div>' },
+    'q-item-section': { template: '<div class="stub-section"><slot /></div>' },
+    'q-item-label': { template: '<div class="stub-label"><slot /></div>' },
+    'q-avatar': { template: '<div class="stub-avatar"><slot /></div>' },
+    'q-btn-toggle': {
+      name: 'QBtnToggle',
+      props: ['modelValue', 'options'],
+      emits: ['update:modelValue'],
+      template: '<div class="stub-toggle" />',
+    },
     'q-input': {
       template:
         '<div class="stub-input"><span class="stub-model">{{ modelValue }}</span><label>{{ label }}</label></div>',
@@ -112,6 +129,7 @@ describe('ProjectsList.vue', () => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
     mockGetAll.mockResolvedValue([]);
+    useSettingsStore().projectView = 'grid';
   });
 
   function mountSync() {
@@ -165,5 +183,103 @@ describe('ProjectsList.vue', () => {
     mount(ProjectsList, { global: globalStubs });
     await flushPromises();
     expect(loadSpy).toHaveBeenCalledTimes(1);
+  });
+
+  // ─── Master-Detail: Aktivierung und Auswahl ─────────────────
+
+  it('leitet activate mit der Projekt-ID weiter', async () => {
+    mockGetAll.mockResolvedValue(sampleProjects);
+    const wrapper = await mountAndWait();
+
+    await wrapper.find('.stub-card').trigger('click');
+
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
+  });
+
+  it('markiert die ausgewaehlte Karte ueber selectedId', async () => {
+    mockGetAll.mockResolvedValue(sampleProjects);
+    const wrapper = await mountAndWait();
+
+    await wrapper.setProps({ selectedId: '2' });
+    await wrapper.vm.$nextTick();
+
+    const selected = wrapper.findAll('.selected-card');
+    expect(selected).toHaveLength(1);
+    expect(selected[0]!.text()).toContain('Projekt B');
+  });
+
+  it('rendert die Karten in einem Raster mit lesbarer Mindestbreite', async () => {
+    mockGetAll.mockResolvedValue(sampleProjects);
+    const wrapper = await mountAndWait();
+
+    expect(wrapper.find('.card-grid').exists()).toBe(true);
+  });
+
+  // ─── Ansicht-Umschalter: Raster ↔ Liste ─────────────────────
+
+  it('zeigt standardmaessig das Raster', async () => {
+    mockGetAll.mockResolvedValue(sampleProjects);
+    const wrapper = await mountAndWait();
+
+    expect(wrapper.find('.card-grid').exists()).toBe(true);
+    expect(wrapper.find('.stub-list').exists()).toBe(false);
+  });
+
+  it('schaltet ueber den Umschalter auf die kompakte Liste um', async () => {
+    mockGetAll.mockResolvedValue(sampleProjects);
+    const wrapper = await mountAndWait();
+
+    wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('.stub-list').exists()).toBe(true);
+    expect(wrapper.find('.card-grid').exists()).toBe(false);
+    expect(useSettingsStore().projectView).toBe('list');
+  });
+
+  it('leitet activate aus der Listenzeile weiter', async () => {
+    mockGetAll.mockResolvedValue(sampleProjects);
+    const wrapper = await mountAndWait();
+
+    wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
+    await wrapper.vm.$nextTick();
+
+    await wrapper.find('.stub-item').trigger('click');
+
+    expect(wrapper.emitted('activate')?.[0]).toEqual(['1']);
+  });
+
+  it('markiert die ausgewaehlte Listenzeile ueber selectedId', async () => {
+    mockGetAll.mockResolvedValue(sampleProjects);
+    const wrapper = await mountAndWait();
+
+    await wrapper.setProps({ selectedId: '2' });
+    wrapper.findComponent({ name: 'QBtnToggle' }).vm.$emit('update:modelValue', 'list');
+    await wrapper.vm.$nextTick();
+
+    const selected = wrapper.findAll('.stub-item.selected-card');
+    expect(selected).toHaveLength(1);
+    expect(selected[0]!.text()).toContain('Projekt B');
+  });
+
+  // ─── Fokus-Navigation: ↑/↓ ──────────────────────────────────
+
+  it('verschiebt den Fokus mit Pfeil runter/hoch', async () => {
+    mockGetAll.mockResolvedValue(sampleProjects);
+    const wrapper = mount(ProjectsList, { global: globalStubs, attachTo: document.body });
+    await flushPromises();
+    await wrapper.vm.$nextTick();
+
+    const cards = wrapper.findAll('[data-focusable-card]');
+    expect(cards).toHaveLength(2);
+
+    (cards[0]!.element as HTMLElement).focus();
+    await cards[0]!.trigger('keydown', { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(cards[1]!.element);
+
+    await cards[1]!.trigger('keydown', { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(cards[0]!.element);
+
+    wrapper.unmount();
   });
 });

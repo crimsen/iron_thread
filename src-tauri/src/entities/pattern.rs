@@ -35,12 +35,16 @@ impl EntityName for Entity {
 #[ts(rename = "Pattern")]
 #[ts(export_to = "../../src/types/pattern.ts")]
 pub struct Model {
-    pub id: i32,
+    pub id: String,
     pub name: Option<String>,
     pub designer: Option<String>,
-    pub price: Option<f32>,
+    pub price: Option<f64>,
     pub sizes: Option<String>,
     pub notes: Option<String>,
+    /// JSON array of category tags (`[{ "axis", "value" }]`), like `sizes`.
+    pub categories: Option<String>,
+    /// Ordner-Zuordnung (#28); `NULL` = ohne Ordner.
+    pub folder_id: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveColumn)]
@@ -51,6 +55,8 @@ pub enum Column {
     Price,
     Sizes,
     Notes,
+    Categories,
+    FolderId,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DerivePrimaryKey)]
@@ -59,9 +65,9 @@ pub enum PrimaryKey {
 }
 
 impl PrimaryKeyTrait for PrimaryKey {
-    type ValueType = i32;
+    type ValueType = String;
     fn auto_increment() -> bool {
-        true
+        false
     }
 }
 
@@ -75,12 +81,14 @@ impl ColumnTrait for Column {
     type EntityName = Entity;
     fn def(&self) -> ColumnDef {
         match self {
-            Self::Id => ColumnType::Integer.def(),
+            Self::Id => ColumnType::String(StringLen::None).def(),
             Self::Name => ColumnType::String(StringLen::None).def().null(),
             Self::Designer => ColumnType::String(StringLen::None).def().null(),
-            Self::Price => ColumnType::Float.def().null(),
+            Self::Price => ColumnType::Double.def().null(),
             Self::Sizes => ColumnType::Text.def().null(),
             Self::Notes => ColumnType::Text.def().null(),
+            Self::Categories => ColumnType::Text.def().null(),
+            Self::FolderId => ColumnType::String(StringLen::None).def().null(),
         }
     }
 }

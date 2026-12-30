@@ -177,18 +177,18 @@ const selectedPatterns = computed(() =>
 );
 
 /** Display name for a pattern, with an i18n fallback when unnamed. */
-const patternLabel = (pattern: { id: number; name?: string | null }): string =>
+const patternLabel = (pattern: { id: string; name?: string | null }): string =>
   pattern.name || t('patterns.unnamed', { id: pattern.id });
 
 /** Localize the stable "One Size" value; other values show verbatim. */
 const displayValue = (value: string): string => (value === ONE_SIZE ? t('sizes.oneSize') : value);
 
-const sizeFor = (id: number): string =>
+const sizeFor = (id: string): string =>
   modelValue.value.find((p) => p.patternId === id)?.size ?? '';
 
 /** The chosen size for a pattern, parsed back into group + value (null when unset). */
 const chosen = (
-  id: number,
+  id: string,
 ): { group: ReturnType<typeof parseSizeToken>['group']; value: string } | null => {
   const token = sizeFor(id);
   return token ? parseSizeToken(token) : null;
@@ -197,7 +197,7 @@ const chosen = (
 // ── Picker dialog ──────────────────────────────────────────
 
 /** Pattern id whose picker dialog is open (`null` = closed). */
-const dialogPatternId = ref<number | null>(null);
+const dialogPatternId = ref<string | null>(null);
 
 /** Draft chip selection and draft custom size; only committed on OK. */
 const draftToken = ref('');
@@ -215,7 +215,7 @@ const dialogGroups = computed(() =>
 );
 
 /** Open the dialog for a pattern, seeding the draft from its current size. */
-const openDialog = (id: number) => {
+const openDialog = (id: string) => {
   dialogPatternId.value = id;
   draftToken.value = sizeFor(id);
   draftCustom.value = '';
@@ -246,7 +246,7 @@ const confirmDialog = () => {
 };
 
 /** Update the selection, preserving sizes of kept patterns and dropping the rest. */
-const onSelectionChange = (ids: Array<number> | null) => {
+const onSelectionChange = (ids: Array<string> | null) => {
   const next = ids ?? [];
   modelValue.value = next.map((patternId) => ({
     patternId,

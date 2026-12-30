@@ -21,6 +21,11 @@ use tauri::{AppHandle, Manager, State};
 use crate::error::MyError;
 use crate::DbState;
 
+#[cfg(desktop)]
+use crate::utils::desktop_files::{
+    pick_save_path, publish_no_overwrite, remove_file_quiet, reserve_exclusive,
+};
+
 /// Settings keys bundled into `info.txt`, in a fixed order. A whitelist, so no
 /// unrelated preference leaks into the report.
 const SETTINGS_KEYS: [&str; 5] = [
@@ -51,16 +56,16 @@ fn collect_log_files(log_dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Bundle every `*.log` file under `log_dir` plus an in-memory `info.txt` into a
-/// `.tar.xz` at `out`. Returns the number of log files added.
+/// `.tar.xz` written to `file`. Returns the number of log files added and the file
+/// handle (so the caller can sync it before publishing).
 fn bundle_logs(
     log_dir: &Path,
     info: &str,
-    out: &Path,
-) -> Result<usize, MyError> {
+    file: fs::File,
+) -> Result<(usize, fs::File), MyError> {
     let logs = collect_log_files(log_dir);
     let count = logs.len();
 
-    let file = fs::File::create(out)?;
     let xz = xz_native::XzWriter::new(file, 6)
         .map_err(|e| MyError::Validation(format!("xz init failed: {e}")))?;
     let mut tar = tar::Builder::new(xz);
@@ -83,10 +88,11 @@ fn bundle_logs(
     }
 
     tar.finish()?;
-    tar.into_inner()?
+    let file = tar
+        .into_inner()?
         .finish()
         .map_err(|e| MyError::Validation(format!("xz finish failed: {e}")))?;
-    Ok(count)
+    Ok((count, file))
 }
 
 /// Technical fields written as `key: value` lines into `info.txt`.
@@ -182,6 +188,42 @@ fn read_settings(app_data_dir: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Current Unix time in seconds, or `0` when the clock is before the epoch.
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Collect the technical `info.txt` fields shared by both export commands.
+///
+/// Privacy: technical values only — never user content (see the module doc).
+async fn build_info_fields(
+    app: &AppHandle,
+    db: &DatabaseConnection,
+    log_dir: &Path,
+    app_data_dir: &Path,
+    user_agent: Option<String>,
+    exported_at_unix: u64,
+) -> InfoFields {
+    let db_path = app_data_dir.join("iron_thread.db");
+    let db_size_bytes = fs::metadata(&db_path).map(|m| m.len()).ok();
+    InfoFields {
+        exported_at_unix,
+        app_version: app.package_info().version.to_string(),
+        bundle_identifier: app.config().identifier.clone(),
+        platform: tauri_plugin_os::platform().to_string(),
+        os_version: tauri_plugin_os::version().to_string(),
+        user_agent: user_agent.filter(|s| !s.trim().is_empty()),
+        db_path: db_path.to_string_lossy().into_owned(),
+        db_size_bytes,
+        migrations: applied_migrations(db).await,
+        settings: read_settings(app_data_dir),
+        log_files: collect_log_files(log_dir).len(),
+    }
+}
+
 /// Bundle all log files plus an `info.txt` into a `.tar.xz` in the cache directory
 /// and return its path.
 ///
@@ -209,35 +251,121 @@ pub async fn export_debug_logs(
         .map_err(|e| MyError::Validation(format!("no app data dir: {e}")))?;
     fs::create_dir_all(&cache_dir)?;
 
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let ts = now_unix();
     let out = cache_dir.join(format!("iron-thread-logs-{ts}.tar.xz"));
 
-    let db_path = app_data_dir.join("iron_thread.db");
-    let db_size_bytes = fs::metadata(&db_path).map(|m| m.len()).ok();
+    let fields = build_info_fields(
+        &app,
+        &state.db,
+        &log_dir,
+        &app_data_dir,
+        user_agent,
+        ts,
+    )
+    .await;
 
-    let fields = InfoFields {
-        exported_at_unix: ts,
-        app_version: app.package_info().version.to_string(),
-        bundle_identifier: app.config().identifier.clone(),
-        platform: tauri_plugin_os::platform().to_string(),
-        os_version: tauri_plugin_os::version().to_string(),
-        user_agent: user_agent.filter(|s| !s.trim().is_empty()),
-        db_path: db_path.to_string_lossy().into_owned(),
-        db_size_bytes,
-        migrations: applied_migrations(&state.db).await,
-        settings: read_settings(&app_data_dir),
-        log_files: collect_log_files(&log_dir).len(),
-    };
-
-    let count = bundle_logs(&log_dir, &info_text(&fields), &out)?;
+    let file = fs::File::create(&out)?;
+    let (count, _file) = bundle_logs(&log_dir, &info_text(&fields), file)?;
     log::info!(
         "export_debug_logs: bundled {count} log file(s) into {}",
         out.display()
     );
     Ok(out.to_string_lossy().into_owned())
+}
+
+/// Save the log bundle to a user-chosen file (desktop only).
+///
+/// Returns `None` when the user cancels the native save dialog (nothing is written
+/// and no archive is generated); otherwise the saved path. Never overwrites an
+/// existing file.
+#[tauri::command]
+pub async fn save_debug_logs(
+    app: AppHandle,
+    state: State<'_, DbState>,
+    user_agent: Option<String>,
+) -> Result<Option<String>, MyError> {
+    save_debug_logs_impl(&app, &state.db, user_agent).await
+}
+
+#[cfg(desktop)]
+async fn save_debug_logs_impl(
+    app: &AppHandle,
+    db: &DatabaseConnection,
+    user_agent: Option<String>,
+) -> Result<Option<String>, MyError> {
+    let ts = now_unix();
+    let default_name = format!("iron-thread-logs-{ts}.tar.xz");
+    // Ask for the destination first: a cancel allocates nothing.
+    let Some(dest) = pick_save_path(app, default_name).await else {
+        return Ok(None);
+    };
+
+    let log_dir = app
+        .path()
+        .app_log_dir()
+        .map_err(|e| MyError::Validation(format!("no log dir: {e}")))?;
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| MyError::Validation(format!("no app data dir: {e}")))?;
+
+    let fields =
+        build_info_fields(app, db, &log_dir, &app_data_dir, user_agent, ts)
+            .await;
+    write_logs_archive(&log_dir, &info_text(&fields), &dest)?;
+    log::info!("save_debug_logs: archive saved");
+    Ok(Some(dest.to_string_lossy().into_owned()))
+}
+
+#[cfg(mobile)]
+async fn save_debug_logs_impl(
+    _app: &AppHandle,
+    _db: &DatabaseConnection,
+    _user_agent: Option<String>,
+) -> Result<Option<String>, MyError> {
+    Err(MyError::Validation(
+        "save_debug_logs is only available on desktop".into(),
+    ))
+}
+
+/// Build the archive into an exclusively reserved temp file next to `dest`, sync it,
+/// then publish it without overwriting. Only the temp file we created is removed.
+#[cfg(desktop)]
+fn write_logs_archive(
+    log_dir: &Path,
+    info: &str,
+    dest: &Path,
+) -> Result<(), MyError> {
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| {
+            MyError::Validation(format!(
+                "no destination folder for {}",
+                dest.display()
+            ))
+        })?;
+    let tmp = parent.join(format!(
+        ".iron-thread-logs-{}.tar.xz.partial",
+        uuid::Uuid::new_v4()
+    ));
+    // Reserve exclusively: never truncate or overwrite a colliding file.
+    let file = reserve_exclusive(&tmp)?;
+    let file = match bundle_logs(log_dir, info, file) {
+        Ok((_count, file)) => file,
+        Err(e) => {
+            remove_file_quiet(&tmp);
+            return Err(e);
+        }
+    };
+    // Sync the same handle, then close it before linking (Windows sharing).
+    let synced = file.sync_all();
+    drop(file);
+    if let Err(e) = synced {
+        remove_file_quiet(&tmp);
+        return Err(e.into());
+    }
+    publish_no_overwrite(&tmp, dest)
 }
 
 #[cfg(test)]
@@ -259,7 +387,8 @@ mod tests {
         fs::write(dir.join("ignore.txt"), b"not a log\n").unwrap();
         let out = dir.join("out.tar.xz");
 
-        let count = bundle_logs(&dir, "app_version: 0.1.0\n", &out)
+        let file = fs::File::create(&out).unwrap();
+        let (count, _file) = bundle_logs(&dir, "app_version: 0.1.0\n", file)
             .expect("bundle should succeed");
         assert_eq!(count, 2, "only *.log files are counted");
         assert!(out.exists());
@@ -372,6 +501,46 @@ mod tests {
         // Corrupt file: tolerated, falls back to `unknown`.
         fs::write(dir.join("settings.json"), b"{ not json").unwrap();
         assert!(read_settings(&dir).iter().all(|(_, v)| v == "unknown"));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn write_logs_archive_publishes_a_valid_archive_without_overwriting() {
+        let dir = temp_dir("desktop-save");
+        fs::write(dir.join("app.log"), b"current\n").unwrap();
+        let dest = dir.join("out.tar.xz");
+
+        write_logs_archive(&dir, "app_version: 1.0.0\n", &dest).unwrap();
+
+        // Valid .tar.xz holding info.txt + the log file.
+        let file = fs::File::open(&dest).unwrap();
+        let reader = xz_native::XzReader::new(std::io::BufReader::new(file));
+        let mut archive = tar::Archive::new(reader);
+        let names: Vec<String> = archive
+            .entries()
+            .unwrap()
+            .map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert!(names.iter().any(|n| n == "info.txt"));
+        assert!(names.iter().any(|n| n.ends_with("app.log")));
+
+        // No leftover temp file in the destination folder.
+        let leftovers = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".partial"))
+            .count();
+        assert_eq!(leftovers, 0, "temp file must be cleaned up");
+
+        // A second save to the same destination must refuse to overwrite.
+        let err = write_logs_archive(&dir, "app_version: 1.0.0\n", &dest)
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("already exists"),
+            "unexpected error: {err}"
+        );
 
         fs::remove_dir_all(&dir).ok();
     }

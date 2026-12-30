@@ -35,8 +35,8 @@
     <!-- File count badge -->
     <div
       v-if="fileCount > 1"
-      class="absolute-bottom-right text-caption bg-primary text-white q-px-xs"
-      style="border-radius: 4px 0 0 0; font-size: 10px; line-height: 1.4"
+      class="absolute-bottom-right text-caption bg-primary text-white q-px-xs border-radius-top-left"
+      style="font-size: 10px; line-height: 1.4"
     >
       +{{ fileCount - 1 }}
     </div>

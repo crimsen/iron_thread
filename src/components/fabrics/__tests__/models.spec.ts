@@ -38,7 +38,7 @@ describe('Fabric Models', () => {
   });
 
   it('emptyFabric hat id -1 und leere Felder', () => {
-    expect(emptyFabric.id).toBe(-1);
+    expect(emptyFabric.id).toBe('');
     expect(emptyFabric.name).toBeNull();
     expect(emptyFabric.projects).toEqual([]);
   });
@@ -53,7 +53,7 @@ describe('Fabric Models', () => {
 
   it('emitSave speichert über die fabricApi und schließt den Dialog', async () => {
     const { fabricApi } = await import('src/api/fabric');
-    const saved: Fabric = { ...emptyFabric, id: 1, name: 'Baumwolle' };
+    const saved: Fabric = { ...emptyFabric, id: '1', name: 'Baumwolle' };
     vi.mocked(fabricApi.save).mockResolvedValue(saved);
 
     const showDialog = ref(true);
@@ -65,8 +65,8 @@ describe('Fabric Models', () => {
 
   it('emitDelete löscht über die fabricApi', async () => {
     const { fabricApi } = await import('src/api/fabric');
-    vi.mocked(fabricApi.deleteFabric).mockResolvedValue({ id: 1, hidden: false });
-    const target: Fabric = { ...emptyFabric, id: 1, name: 'Baumwolle' };
+    vi.mocked(fabricApi.deleteFabric).mockResolvedValue({ id: '1', hidden: false });
+    const target: Fabric = { ...emptyFabric, id: '1', name: 'Baumwolle' };
 
     const hidden = await emitDelete(target);
 

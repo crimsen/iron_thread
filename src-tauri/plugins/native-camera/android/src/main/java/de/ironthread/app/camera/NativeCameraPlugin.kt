@@ -132,8 +132,53 @@ class NativeCameraPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("missing path")
             return
         }
+        val knowledgeRoot = invoke.getArgs().getString("knowledgeRoot", null)
+        Thread {
+            try {
+                val file = shareSource(File(path), knowledgeRoot?.let { File(it) })
+                activity.runOnUiThread { presentShare(invoke, file) }
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "Could not share the file")
+            }
+        }.start()
+    }
+
+    // Tauri's private app data directory is outside this app's FileProvider roots.
+    // Stage only flat, UUID-named Knowledge originals in the existing private cache.
+    private fun shareSource(original: File, knowledgeRoot: File?): File {
+        val source = original.canonicalFile
+        if (knowledgeRoot == null || source.parentFile != knowledgeRoot.canonicalFile) return original
+        val root = knowledgeRoot.canonicalFile
+        val extension = source.extension.lowercase()
+        val maxBytes = 50L * 1024 * 1024
+        val length = source.length()
+        if (root != File(knowledgeRoot.parentFile?.canonicalFile, "knowledge") ||
+            source.name != original.name ||
+            extension !in setOf("pdf", "jpg", "jpeg", "png") ||
+            UUID.fromString(source.nameWithoutExtension).toString() != source.nameWithoutExtension ||
+            !source.isFile || length !in 1L..maxBytes
+        ) throw IOException("Invalid knowledge attachment")
+
+        val cache = File(activity.cacheDir.canonicalFile, "knowledge-share")
+        if (cache.canonicalFile != cache ||
+            (!cache.isDirectory && !cache.mkdirs() && !cache.isDirectory) ||
+            cache.canonicalFile != cache
+        ) throw IOException("Could not prepare knowledge share cache")
+        val target = File(cache, source.name)
+        val temp = File.createTempFile("share-", ".tmp", cache)
         try {
-            val file = File(path)
+            source.copyTo(temp, overwrite = true)
+            if (temp.length() != length || !temp.renameTo(target)) {
+                throw IOException("Could not stage knowledge attachment")
+            }
+        } finally {
+            temp.delete()
+        }
+        return target
+    }
+
+    private fun presentShare(invoke: Invoke, file: File) {
+        try {
             val uri: Uri = FileProvider.getUriForFile(
                 activity,
                 "${activity.packageName}.fileprovider",

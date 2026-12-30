@@ -21,9 +21,9 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 /// Hard cap for a downloaded PDF. Bounds both disk use and the download duration.
 pub const MAX_PDF_BYTES: u64 = 50 * 1024 * 1024;
 /// The `%PDF-` header may start after a small offset (PDF spec allows it).
-const PDF_HEADER_SEARCH_BYTES: usize = 1024;
+pub(crate) const PDF_HEADER_SEARCH_BYTES: usize = 1024;
 /// Bytes at the end of the file scanned for the `%%EOF` trailer.
-const PDF_TRAILER_SEARCH_BYTES: usize = 2048;
+pub(crate) const PDF_TRAILER_SEARCH_BYTES: usize = 2048;
 /// Redirects followed at most this many times (each target is re-checked by reqwest).
 const MAX_REDIRECTS: usize = 5;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);

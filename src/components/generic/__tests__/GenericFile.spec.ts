@@ -12,6 +12,14 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import GenericFile from 'src/components/generic/GenericFile.vue';
 
+const { desktop, invoke, notify, openPath, shareFile } = vi.hoisted(() => ({
+  desktop: vi.fn(() => false),
+  invoke: vi.fn(),
+  notify: vi.fn(),
+  openPath: vi.fn(),
+  shareFile: vi.fn(() => Promise.resolve()),
+}));
+
 // Utils: Datei/Thumbnail-Handling, Link-Import und Öffnen mocken.
 vi.mock('src/utils', () => ({
   savePdfToDisk: vi.fn((file: File) => Promise.resolve(`/data/pattern/${file.name}`)),
@@ -20,19 +28,24 @@ vi.mock('src/utils', () => ({
   pdfThumbnailPath: vi.fn((p: string | null) =>
     p && /\.pdf$/i.test(p) ? p.replace(/\.pdf$/i, '.thumb.png') : null,
   ),
-  shareFile: vi.fn(() => Promise.resolve()),
+  shareFile,
   importPdfFromUrl: vi.fn(() =>
     Promise.resolve({ path: '/data/pattern/imported.pdf', name: 'imported.pdf' }),
   ),
 }));
 
 // `$q.notify` aus Quasar ersetzen (kein Quasar-Plugin in Vitest installiert).
-const notify = vi.hoisted(() => vi.fn());
-vi.mock('quasar', () => ({ useQuasar: () => ({ notify }) }));
+vi.mock('quasar', () => ({
+  useQuasar: () => ({ notify }),
+  Notify: { create: notify },
+}));
 
 vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: vi.fn((p: string) => `asset://${p}`),
+  invoke,
 }));
+vi.mock('@tauri-apps/plugin-opener', () => ({ openPath }));
+vi.mock('src/utils/nativeDesktop', () => ({ isNativeDesktop: desktop }));
 
 vi.mock('@tauri-apps/plugin-log', () => ({
   debug: vi.fn(),
@@ -79,6 +92,8 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe('GenericFile.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    desktop.mockReturnValue(false);
+    invoke.mockResolvedValue('/saved/copy.pdf');
   });
 
   it('zeigt einen Leerzustand, wenn keine PDFs vorhanden sind', () => {
@@ -249,6 +264,85 @@ describe('GenericFile.vue', () => {
     const preview = wrapper.find('.stub-pdf-preview');
     expect(preview.attributes('data-file')).toBe('/data/pattern/b.pdf');
     expect(preview.attributes('data-visible')).toBe('true');
+  });
+
+  it('öffnet PDFs unter Desktop separat in der System-App und kopiert nur gespeicherte PDFs', async () => {
+    desktop.mockReturnValue(true);
+    const wrapper = mount(GenericFile, {
+      props: {
+        modelValue: ['/data/pattern/original.pdf'],
+        names: { '/data/pattern/original.pdf': 'Hose 38.pdf' },
+        initialNewPaths: ['/data/pattern/pending.pdf'],
+      },
+      global: { stubs },
+    });
+    await flush();
+    await wrapper.vm.$nextTick();
+
+    const openButtons = wrapper.findAll('.stub-btn[aria-label="Öffnen"]');
+    const copyButtons = wrapper.findAll('.stub-btn[aria-label="Kopie speichern …"]');
+    expect(openButtons).toHaveLength(2);
+    expect(copyButtons).toHaveLength(1);
+
+    await openButtons[0]!.trigger('click');
+    await openButtons[1]!.trigger('click');
+    await copyButtons[0]!.trigger('click');
+
+    expect(openPath).toHaveBeenNthCalledWith(1, '/data/pattern/original.pdf');
+    expect(openPath).toHaveBeenNthCalledWith(2, '/data/pattern/pending.pdf');
+    expect(shareFile).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith('save_media_copy', {
+      source: '/data/pattern/original.pdf',
+      suggestedName: 'Hose 38.pdf',
+    });
+  });
+
+  it('behält mobil das Öffnen per shareFile und zeigt keine Kopie-Aktion', async () => {
+    const wrapper = mount(GenericFile, {
+      props: { modelValue: ['/data/pattern/original.pdf'] },
+      global: { stubs },
+    });
+
+    await wrapper.find('.stub-btn[data-icon="open_in_new"]').trigger('click');
+
+    expect(shareFile).toHaveBeenCalledWith('/data/pattern/original.pdf');
+    expect(wrapper.find('.stub-btn[data-icon="save_alt"]').exists()).toBe(false);
+  });
+
+  it('behandelt das Abbrechen des Desktop-Speicherdialogs ohne Erfolgsmeldung', async () => {
+    desktop.mockReturnValue(true);
+    invoke.mockResolvedValueOnce(null);
+    const wrapper = mount(GenericFile, {
+      props: { modelValue: ['/data/pattern/original.pdf'] },
+      global: { stubs },
+    });
+
+    await wrapper.find('.stub-btn[aria-label="Kopie speichern …"]').trigger('click');
+
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('meldet Desktop-Öffnungs- und Speicherfehler getrennt', async () => {
+    desktop.mockReturnValue(true);
+    openPath.mockRejectedValueOnce(new Error('viewer unavailable'));
+    invoke.mockRejectedValueOnce(new Error('save failed'));
+    const wrapper = mount(GenericFile, {
+      props: { modelValue: ['/data/pattern/original.pdf'] },
+      global: { stubs },
+    });
+
+    await wrapper.find('.stub-btn[aria-label="Öffnen"]').trigger('click');
+    await wrapper.find('.stub-btn[aria-label="Kopie speichern …"]').trigger('click');
+    await flush();
+
+    expect(notify).toHaveBeenNthCalledWith(1, {
+      type: 'negative',
+      message: 'Die Datei konnte nicht geöffnet werden.',
+    });
+    expect(notify).toHaveBeenNthCalledWith(2, {
+      type: 'negative',
+      message: 'Die Kopie konnte nicht gespeichert werden. Wähle einen anderen Namen oder Ort.',
+    });
   });
 
   // ═════════════════════════════════════════════════════════

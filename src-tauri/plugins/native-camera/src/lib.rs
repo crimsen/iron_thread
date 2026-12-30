@@ -126,12 +126,19 @@ async fn share_file<R: Runtime>(
 ) -> Result<(), String> {
     #[cfg(mobile)]
     {
+        #[cfg(target_os = "android")]
+        let knowledge_root = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("knowledge");
+        #[cfg(target_os = "android")]
+        let payload = serde_json::json!({ "path": path, "knowledgeRoot": knowledge_root });
+        #[cfg(target_os = "ios")]
+        let payload = serde_json::json!({ "path": path });
         app.native_camera()
             .handle
-            .run_mobile_plugin::<()>(
-                "shareFile",
-                serde_json::json!({ "path": path }),
-            )
+            .run_mobile_plugin::<()>("shareFile", payload)
             .map_err(|e| e.to_string())
     }
     #[cfg(not(mobile))]
