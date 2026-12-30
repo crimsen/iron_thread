@@ -16,6 +16,18 @@ Verwalte deine Schnittmuster und füge mehrere PDFs mit eigenen Namen hinzu. PDF
 Deine Nähprojekte
 Ordne einem Projekt Stoffe und Schnittmuster zu und halte die verwendete Stoffmenge fest. Sieh, welcher Stoff noch verfügbar ist und welche Stoffkosten zu einem Projekt gehören. Auch Projekte können Fotos und mehrzeilige Notizen erhalten.
 
+Personen und Maße
+Lege Personen mit Foto, Körpermaßen und Notizen an und verknüpfe sie mit Projekten.
+
+Wissensdatenbank
+Sammle eigene Notizen und Nachschlage-Einträge mit PDF- und Bild-Anhängen – etwa Nähtipps, Maße oder Merkzettel.
+
+Ordnen und finden
+Lege Einträge in Ordnern ab, vergib Kategorien und finde sie mit Suche und Filtern schnell wieder.
+
+Geräte im WLAN verbinden
+Koppel zwei Geräte im selben WLAN per QR-Code und gleiche sie ohne Cloud ab. Ein Code-Abgleich auf beiden Geräten schützt vor fremden Geräten.
+
 Deine Daten sichern
 Erstelle in den Einstellungen ein Backup und stelle es später wieder her: Einträge, Fotos und Einstellungen landen in einem Archiv, das du über das Teilen-Menü an einen Ort deiner Wahl gibst. Beim Wiederherstellen ersetzt du nach Bestätigung alle lokalen App-Daten.
 
@@ -23,7 +35,7 @@ Passend für dich
 Wähle zwischen Deutsch und Englisch, hellem und dunklem Erscheinungsbild sowie verschiedenen Längeneinheiten und Währungen. Auch die Bildschirmausrichtung ist wählbar. Fotos kannst du aufnehmen oder auswählen; ihre Speicherqualität ist einstellbar.
 
 Lokal und ohne App-Konto
-Die Verwaltung funktioniert offline. Iron Thread betreibt keinen eigenen Server für deine Stoff- und Projektdaten. Beim Import eines PDFs aus einem Link ruft die App nur die von dir eingegebene Adresse ab; weitere Daten werden nicht gesendet. Ein manuelles Backup erstellst du selbst und gibst es über das Teilen-Menü weiter. Android kann App-Daten abhängig von deinen Systemeinstellungen sichern. Wenn du Dateien teilst oder mit anderen Apps öffnest, gelten auch deren Datenverarbeitung und Einstellungen.
+Die Verwaltung funktioniert offline. Iron Thread betreibt keinen eigenen Server für deine Stoff- und Projektdaten. Beim Import eines PDFs aus einem Link ruft die App nur die von dir eingegebene Adresse ab; weitere Daten werden nicht gesendet. Die Geräte-Verbindung läuft direkt im lokalen WLAN. Ein manuelles Backup erstellst du selbst und gibst es über das Teilen-Menü weiter. Android kann App-Daten abhängig von deinen Systemeinstellungen sichern. Wenn du Dateien teilst oder mit anderen Apps öffnest, gelten auch deren Datenverarbeitung und Einstellungen.
 
 Stoffe, die noch in Projekten verwendet werden, lassen sich ausblenden und wiederherstellen. Nicht mehr verwendete ausgeblendete Stoffe können auf Wunsch automatisch gelöscht werden.
 

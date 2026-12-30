@@ -49,7 +49,7 @@ iron-thread/
 ├── src-tauri/           # Backend (Rust, Tauri 2, SeaORM, SQLite)
 │   ├── src/commands/    #   Tauri commands (get/save/delete …)
 │   ├── src/dtos/        #   Data transfer objects + business logic
-│   ├── src/entities/    #   SeaORM entities (auto-generated)
+│   ├── src/entities/    #   SeaORM entities (hand-maintained)
 │   └── migration/       #   Database migrations
 └── quasar.config.ts     # Quasar/Vite configuration
 ```
@@ -67,11 +67,16 @@ iron-thread/
 cargo install tauri-cli --version "^2.1.0" --locked
 ```
 
-Optionally, install the SeaORM CLI to create migration files:
+Optionally, install the SeaORM CLI to apply migrations to a local reference database:
 
 ```bash
 cargo install sea-orm-cli --version "^2" --locked
 ```
+
+> The SeaORM entities in `src-tauri/src/entities/` are **hand-maintained** — the
+> migrations are the source of truth. Do not regenerate them with
+> `sea-orm-cli generate entity`; when the schema changes, add a migration and edit
+> the entity by hand in the same change.
 
 ### Platform-specific prerequisites
 
